@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -8,6 +9,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import * as Notifications from "expo-notifications";
+import { SALE_ALERT_CHANNEL, SALE_ALERT_SOUND } from "@/lib/sale-alerts";
 import { useRouter } from "expo-router";
 import { CheckCircleIcon as CheckCircle } from "phosphor-react-native/src/icons/CheckCircle";
 import { ClockCounterClockwiseIcon as ClockCounterClockwise } from "phosphor-react-native/src/icons/ClockCounterClockwise";
@@ -472,14 +474,17 @@ export default function SalesScreen() {
           content: {
             title: `بيع جديد · ${total} ج.م`,
             body,
-            sound: "cha_ching.wav",
+            sound: SALE_ALERT_SOUND,
             data: {
               type: "sale_alert",
               route: `/sales/${r.saleIds[0]}`,
               id: r.saleIds[0],
             },
           },
-          trigger: null,
+          // Android 8+ plays the CHANNEL's sound, not content.sound: without
+          // the "sales" channel this landed on "default" and rang the system
+          // tone instead of cha_ching. iOS plays content.sound immediately.
+          trigger: Platform.OS === "android" ? { channelId: SALE_ALERT_CHANNEL } : null,
         }).catch(() => {});
       }
 

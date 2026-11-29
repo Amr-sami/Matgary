@@ -5479,6 +5479,165 @@
     }
   },
   "mobile": {
+    "guide": {
+      "intro": {
+        "title": "Welcome to\nyour store.",
+        "body": "One minute to show you what every icon on this screen does.",
+        "show": "Show me around",
+        "later": "Later"
+      },
+      "done": {
+        "title": "All set.",
+        "body": "That's it. You can replay this guide any time from More.",
+        "cta": "Start selling"
+      },
+      "skip": "Skip",
+      "next": "Next",
+      "finish": "Done",
+      "replay": "Replay the app guide",
+      "steps": {
+        "sales": {
+          "title": "Sell from here.",
+          "body": "Tap the blue button to ring up a sale, then send the invoice as a PDF, on WhatsApp, or print it."
+        },
+        "inventory": {
+          "title": "Your stock.",
+          "body": "Every product and its quantity, stocktakes, and a heads-up before anything runs out."
+        },
+        "add-product": {
+          "title": "Add a product.",
+          "body": "Name, price and photo — or scan the barcode. It shows up in stock and sales right away."
+        },
+        "purchases": {
+          "title": "Your purchases.",
+          "body": "Record stock coming in from suppliers; quantities and costs update automatically."
+        },
+        "insights": {
+          "title": "Your numbers.",
+          "body": "Profit & loss and reports for any period."
+        },
+        "more": {
+          "title": "Everything else.",
+          "body": "Customers on credit, expenses, your team and attendance, and settings."
+        },
+        "ai": {
+          "title": "Ask Amr.",
+          "body": "Your assistant. Ask about any number in your store in your own words."
+        },
+        "bell": {
+          "title": "Notifications.",
+          "body": "Low-stock alerts, late check-ins and your daily summary all land here."
+        }
+      }
+    },
+    "bold": {
+      "back": "Back",
+      "forgot": {
+        "title": "Forgot your\npassword?",
+        "sentTitle": "Check your\ninbox."
+      },
+      "reset": {
+        "title": "New\npassword."
+      },
+      "welcome": {
+        "headline": "Sell.\nTrack.\nProfit.",
+        "body": "A complete system for your store, right from your phone: sales, stock, customers, profit and your team.",
+        "create": "Create your store",
+        "signIn": "I have an account · Sign in",
+        "demo": "Try a demo store first"
+      },
+      "login": {
+        "title": "Welcome\nback.",
+        "noAccount": "New to TheStoro?",
+        "create": "Create your store"
+      },
+      "twoFactor": {
+        "title": "Verification\ncode."
+      },
+      "signup": {
+        "counter": "0{n} / 02",
+        "step1Title": "Who are\nyou?",
+        "step2Title": "What's your\nstore called?",
+        "passwordRule": "At least 8 characters",
+        "handleHint": "Your staff sign in with it, e.g. {example}. We make it from your store name — you can change it."
+      },
+      "ready": {
+        "title": "Ready.",
+        "body": "Five screens, one minute. See where everything lives before you start.",
+        "presetTitle": "How do you want to start?",
+        "startTour": "Start the tour",
+        "skip": "Skip and go straight in"
+      },
+      "tour": {
+        "counter": "0{n} / 0{total}",
+        "skip": "Skip",
+        "next": "Next",
+        "done": "Start",
+        "illustration": "Illustration with sample data",
+        "slides": [
+          {
+            "title": "Sell in\nseconds.",
+            "body": "Send the invoice as a PDF or on WhatsApp, or print it on 58/80 mm paper."
+          },
+          {
+            "title": "Know your\nstock.",
+            "body": "Quantities update with every sale, and a stocktake catches any difference."
+          },
+          {
+            "title": "Your real\nprofit.",
+            "body": "After every discount, return and expense — for any period."
+          },
+          {
+            "title": "Ask\nAmr.",
+            "body": "In your own words. He answers with numbers from your store."
+          },
+          {
+            "title": "Your day on\nWhatsApp.",
+            "body": "A summary every night at the time you choose, even when you're away."
+          }
+        ],
+        "illus": {
+          "sales": "Sales",
+          "search": "Search or scan a barcode",
+          "total": "Total · {n} items",
+          "complete": "Complete sale",
+          "inventory": "Inventory",
+          "watches": "Watches",
+          "glasses": "Sunglasses",
+          "left": "{n} left",
+          "lowStock": "{n} left · Low stock",
+          "pnl": "Profit & loss",
+          "periods": [
+            "Today",
+            "Week",
+            "Month",
+            "Year"
+          ],
+          "grossSales": "Gross sales",
+          "discounts": "Discounts",
+          "returns": "Returns",
+          "cogs": "Cost of goods",
+          "opex": "Operating expenses",
+          "netProfit": "Net profit",
+          "amr": "Amr",
+          "amrSub": "Your smart assistant",
+          "amrQuestion": "Which customer owes us the most?",
+          "amrAnswer": "Mahmoud Hassan — {amount} across 3 invoices, the oldest from 24 days ago.",
+          "customers": [
+            "Mahmoud Hassan",
+            "Sara Adel",
+            "Al Nour Shop"
+          ],
+          "digestFrom": "TheStoro",
+          "digestTitle": "Today's summary — {store}",
+          "digestSales": "Sales: {amount} from 14 invoices",
+          "digestTop": "Top product: {name}",
+          "digestAlert": "Heads-up: 2 products are running low",
+          "digestSchedule": "Send time · every day",
+          "digestTime": "11:00 PM"
+        }
+      }
+    },
     "voice": {
       "micLabel": "Record a voice message",
       "recording": "Recording",

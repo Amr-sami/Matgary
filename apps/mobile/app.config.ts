@@ -69,7 +69,15 @@ const config: ExpoConfig = {
   // OTA updates (doc 06 §9.7). `enabled` and `url` are only set when the EAS
   // project exists; a build without a project id has updates off, which is
   // what a local dev-client build wants anyway.
-  runtimeVersion: { policy: "fingerprint" },
+  // Development builds (dev client) load JS from Metro and never take an OTA
+  // update, so they get a fixed runtime version: the fingerprint differs
+  // between this Mac and the EAS worker (fresh node_modules, generated
+  // android/), and EAS stops a build on that mismatch. Preview/production
+  // keep the fingerprint policy.
+  // STORO_DEV_CLIENT_BUILD comes from eas.json's development profile `env`,
+  // which the CLI applies both locally and on the worker (EAS_BUILD_PROFILE is
+  // only set on the worker, so it cannot be used for this).
+  runtimeVersion: process.env.STORO_DEV_CLIENT_BUILD === "1" ? "development" : { policy: "fingerprint" },
   ...(EAS_PROJECT_ID
     ? {
         updates: {

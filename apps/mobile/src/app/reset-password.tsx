@@ -1,29 +1,22 @@
 import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { LightningIcon as Lightning } from "phosphor-react-native/src/icons/Lightning";
 import { ApiError } from "@matgary/api-client";
 
 import { t } from "@/i18n";
 import { api } from "@/api/client";
-import { useSession } from "@/stores/session";
-import { DottedGround } from "@/components/DottedGround";
-import { Logo } from "@/components/Logo";
-import { Button } from "@/components/ui/Button";
-import { Field } from "@/components/ui/Field";
-import { LanguagePill } from "@/components/ui/LanguagePill";
-import { RTL, RTL_TEXT } from "@/theme/rtl";
-import { colors, fonts, radius, spacing } from "@/theme/tokens";
+import {
+  BoldBody,
+  BoldButton,
+  BoldError,
+  BoldField,
+  BoldHeading,
+  BoldHint,
+  BoldScreen,
+  BoldTop,
+  boldStyles,
+} from "@/components/auth/Bold";
+import { colors } from "@/theme/tokens";
 
 /**
  * Native port of apps/web/app/[lang]/(auth)/reset-password/page.tsx.
@@ -37,8 +30,9 @@ import { colors, fonts, radius, spacing } from "@/theme/tokens";
  * `+native-intent.ts` to strip the `/ar|/en` prefix — so a tap on that email
  * lands on the web. Wiring universal links (AASA + assetlinks.json on the web
  * origin, app.config.ts entries, +native-intent redirect) is app-level work
- * tracked separately. Same frame as forgot-password.tsx: centred block, one
- * heading, a short form.
+ * tracked separately. Same "Bold type" frame as forgot-password.tsx
+ * (components/auth/Bold.tsx): big heading per state, underline fields, the
+ * action pinned below.
  *
  * Flow mirrors the web exactly:
  *   1. On mount, GET /api/account/password/reset/validate?token=… so a dead
@@ -59,7 +53,6 @@ const MIN_PASSWORD = 8;
 type TokenState = "checking" | "valid" | "invalid";
 
 export default function ResetPasswordScreen() {
-  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ token?: string | string[] }>();
   const rawToken = params.token;
   const token = (Array.isArray(rawToken) ? rawToken[0] : rawToken) ?? "";
@@ -72,30 +65,6 @@ export default function ResetPasswordScreen() {
   const [tokenState, setTokenState] = useState<TokenState>(token ? "checking" : "invalid");
 
   const canSubmit = password.length >= MIN_PASSWORD && confirm.length > 0;
-
-  const startDemo = useSession((s) => s.startDemo);
-  const signingIn = useSession((s) => s.signingIn);
-
-  // Demo pill — the same flow login.tsx runs. startDemo never throws: a
-  // failure lands in session.signInError, which login renders in its own box.
-  // This screen has no box under the pill, so read it back once and show it
-  // here; the value is fresh because startDemo clears it before it starts.
-  //
-  // Unlike the (public) screens, this route is declared OUTSIDE both
-  // Stack.Protected guards in _layout.tsx, so a status flip to "signedIn" does
-  // not drop it from the navigator — we have to leave it ourselves, the way
-  // service-paused and onboarding enter the app home.
-  const [demoError, setDemoError] = useState<string | null>(null);
-  const onDemo = async () => {
-    setDemoError(null);
-    await startDemo();
-    const s = useSession.getState();
-    if (s.status === "signedIn") {
-      router.replace("/");
-      return;
-    }
-    setDemoError(s.signInError);
-  };
 
   const goToLogin = () => router.replace("/login");
   const goToForgot = () => router.replace("/forgot-password");
@@ -168,218 +137,110 @@ export default function ResetPasswordScreen() {
     }
   };
 
-  const renderBody = () => {
+  // Each state picks its heading, body and pinned action; the frame is shared.
+  const view = (() => {
     if (tokenState === "checking") {
-      return (
-        <View style={styles.form} accessibilityLiveRegion="polite">
-          <ActivityIndicator color={colors.accent} />
-          <Text style={styles.note}>{t("auth.reset.checkingLink")}</Text>
-        </View>
-      );
+      return {
+        title: t("mobile.bold.reset.title"),
+        body: (
+          <View style={styles.checking} accessibilityLiveRegion="polite">
+            <ActivityIndicator color={colors.accent} />
+            <BoldBody>{t("auth.reset.checkingLink")}</BoldBody>
+          </View>
+        ),
+        footer: null,
+      };
     }
-
     if (tokenState === "invalid") {
-      return (
-        <View style={styles.form} accessibilityLiveRegion="polite">
-          {/* The web composes `{invalidLinkPrefix} <Link>{invalidLinkAction}</Link>.`
-              as one sentence; here the action is the Button below, so the box
-              carries a self-contained sentence instead of a dangling prefix. */}
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{t("auth.reset.invalidLink")}</Text>
+      return {
+        title: t("auth.reset.invalidTitle"),
+        body: (
+          <View style={styles.block} accessibilityLiveRegion="polite">
+            <BoldError>{t("auth.reset.invalidLink")}</BoldError>
           </View>
-          {/* The button names the ACTION the sentence above asks for. */}
-          <Button label={t("auth.reset.requestNewLink")} onPress={goToForgot} />
-          <Pressable accessibilityRole="button" style={styles.back} onPress={goToLogin}>
-            <Text style={styles.backText}>{t("auth.forgot.backToLogin")}</Text>
-          </Pressable>
-        </View>
-      );
+        ),
+        // The button names the ACTION the sentence above asks for.
+        footer: <BoldButton label={t("auth.reset.requestNewLink")} onPress={goToForgot} />,
+      };
     }
-
     if (done) {
-      return (
-        <View style={styles.form} accessibilityLiveRegion="polite">
-          <Text style={styles.successText}>{t("auth.reset.successMsg")}</Text>
-          <Text style={styles.note}>{t("auth.reset.successBody")}</Text>
-          <Button label={t("auth.reset.continueToLogin")} onPress={goToLogin} />
-          <Text style={styles.redirecting}>{t("auth.reset.redirecting")}</Text>
-        </View>
-      );
-    }
-
-    return (
-      <View style={styles.form}>
-        <Field
-          label={t("auth.reset.newPasswordLabel")}
-          testID="reset-password"
-          value={password}
-          onChangeText={setPassword}
-          secure
-          autoCapitalize="none"
-          autoCorrect={false}
-          textContentType="newPassword"
-          returnKeyType="next"
-        />
-        <Field
-          label={t("auth.reset.confirmLabel")}
-          testID="reset-confirm"
-          value={confirm}
-          onChangeText={setConfirm}
-          secure
-          autoCapitalize="none"
-          autoCorrect={false}
-          textContentType="newPassword"
-          returnKeyType="go"
-          onSubmitEditing={() => void onSubmit()}
-        />
-
-        {error ? (
-          <View style={styles.errorBox} accessibilityLiveRegion="polite">
-            <Text style={styles.errorText}>{error}</Text>
+      return {
+        title: t("auth.reset.successMsg"),
+        body: (
+          <View style={styles.block} accessibilityLiveRegion="polite">
+            <BoldBody>{t("auth.reset.successBody")}</BoldBody>
+            <View style={{ height: 8 }} />
+            <BoldBody>{t("auth.reset.redirecting")}</BoldBody>
           </View>
-        ) : null}
-
-        <Button
+        ),
+        footer: <BoldButton label={t("auth.reset.continueToLogin")} onPress={goToLogin} />,
+      };
+    }
+    return {
+      title: t("mobile.bold.reset.title"),
+      body: (
+        <>
+          <View style={styles.sub}>
+            <BoldBody>{t("auth.reset.subhead")}</BoldBody>
+          </View>
+          <View style={[boldStyles.stack, styles.form]}>
+            <BoldField
+              label={t("auth.reset.newPasswordLabel")}
+              testID="reset-password"
+              value={password}
+              onChangeText={setPassword}
+              secure
+              autoCapitalize="none"
+              autoCorrect={false}
+              textContentType="newPassword"
+              returnKeyType="next"
+              hint={
+                <BoldHint tone={password.length >= MIN_PASSWORD ? "ok" : "muted"}>
+                  {t("mobile.bold.signup.passwordRule")}
+                </BoldHint>
+              }
+            />
+            <BoldField
+              label={t("auth.reset.confirmLabel")}
+              testID="reset-confirm"
+              value={confirm}
+              onChangeText={setConfirm}
+              secure
+              autoCapitalize="none"
+              autoCorrect={false}
+              textContentType="newPassword"
+              returnKeyType="go"
+              onSubmitEditing={() => void onSubmit()}
+            />
+          </View>
+          {error ? <BoldError>{error}</BoldError> : null}
+        </>
+      ),
+      footer: (
+        <BoldButton
+          testID="reset-submit"
           label={t("auth.reset.submit")}
-          loading={signingIn || busy}
+          loading={busy}
           disabled={!canSubmit}
           onPress={() => void onSubmit()}
         />
-
-        <Pressable accessibilityRole="button" style={styles.back} onPress={goToLogin}>
-          <Text style={styles.backText}>{t("auth.forgot.backToLogin")}</Text>
-        </Pressable>
-      </View>
-    );
-  };
+      ),
+    };
+  })();
 
   return (
-    <View style={styles.root}>
-      <DottedGround />
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={[
-            styles.content,
-            { paddingTop: insets.top + spacing.md, paddingBottom: insets.bottom + 32 },
-          ]}
-          keyboardShouldPersistTaps="handled"
-        >
-          <View style={styles.topBar}>
-            <Pressable
-              style={styles.demoPill}
-              accessibilityRole="button"
-              disabled={signingIn || busy}
-              onPress={() => void onDemo()}
-            >
-              <Lightning size={16} color={colors.onAccent} weight="fill" />
-              <Text numberOfLines={1} style={styles.demoPillText}>
-                {t(signingIn ? "auth.demo.busy" : "auth.demo.cta")}
-              </Text>
-            </Pressable>
-            <LanguagePill />
-          </View>
-
-          {demoError ? (
-            <View style={[styles.errorBox, styles.demoError]} accessibilityLiveRegion="polite">
-              <Text style={styles.errorText}>{demoError}</Text>
-            </View>
-          ) : null}
-
-          <View style={styles.centre}>
-            <View style={styles.brand}>
-              <Logo size="md" />
-            </View>
-
-            {/* A dead link gets its own heading; "choose a new password" above an
-                "invalid link" error contradicted itself. */}
-            <Text style={styles.heading}>
-              {tokenState === "invalid" ? t("auth.reset.invalidTitle") : t("auth.reset.title")}
-            </Text>
-            {tokenState === "invalid" ? null : <Text style={styles.subheading}>{t("auth.reset.subhead")}</Text>}
-
-            {renderBody()}
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </View>
+    <BoldScreen footer={view.footer ?? undefined}>
+      <BoldTop onBack={goToLogin} testIDBack="reset-back" />
+      <BoldHeading style={styles.heading}>{view.title}</BoldHeading>
+      {view.body}
+    </BoldScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg, ...RTL },
-  flex: { flex: 1 },
-  content: { paddingHorizontal: spacing.xxl, flexGrow: 1 },
-  topBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.md,
-  },
-  demoPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    backgroundColor: colors.accent,
-    paddingHorizontal: spacing.lg,
-    minHeight: 44,
-    borderRadius: radius.full,
-    flexShrink: 1,
-  },
-  demoPillText: { ...RTL_TEXT, fontFamily: fonts.bold, fontSize: 14, color: colors.onAccent },
-  demoError: { marginTop: spacing.md },
-  centre: { flex: 1 },
-  // Same marginTop as login.tsx/signup.tsx/forgot-password.tsx `brand`, so
-  // the logo sits at one height across all four auth screens.
-  brand: { alignItems: "center", marginTop: spacing.xxl * 1.5, marginBottom: spacing.xxl },
-  heading: {
-    fontFamily: fonts.bold,
-    fontSize: 32,
-    color: colors.text,
-    textAlign: "center",
-  },
-  subheading: {
-    fontFamily: fonts.regular,
-    fontSize: 16,
-    color: colors.textSecondary,
-    textAlign: "center",
-    marginTop: spacing.xs,
-  },
-  form: { gap: spacing.lg, marginTop: spacing.xxl },
-  successText: {
-    fontFamily: fonts.medium,
-    fontSize: 16,
-    lineHeight: 26,
-    color: colors.successStrong,
-    textAlign: "center",
-  },
-  note: {
-    fontFamily: fonts.regular,
-    fontSize: 14,
-    lineHeight: 22,
-    color: colors.textSecondary,
-    textAlign: "center",
-  },
-  redirecting: {
-    fontFamily: fonts.regular,
-    fontSize: 12,
-    lineHeight: 18,
-    color: colors.textSecondary,
-    textAlign: "center",
-  },
-  errorBox: {
-    backgroundColor: colors.dangerLight,
-    borderRadius: radius.md,
-    padding: spacing.md,
-  },
-  errorText: {
-    fontFamily: fonts.medium,
-    fontSize: 14,
-    color: colors.danger,
-    textAlign: "center",
-  },
-  back: { alignItems: "center", minHeight: 44, justifyContent: "center" },
-  backText: { ...RTL_TEXT, fontFamily: fonts.regular, fontSize: 14, color: colors.textSecondary },
+  heading: { marginTop: 28 },
+  sub: { marginTop: 8 },
+  form: { marginTop: 36, marginBottom: 16 },
+  block: { marginTop: 16 },
+  checking: { marginTop: 24, flexDirection: "row", alignItems: "center", gap: 12 },
 });

@@ -62,7 +62,7 @@ initSentry();
 observeBootData(queryClient);
 
 function RootLayout() {
-  // The four weights `fonts` in theme/tokens.ts names, required by file. The
+  // The weights `fonts` in theme/tokens.ts names, required by file. The
   // package barrel exports all eight, and Metro bundles every `require()` it
   // sees — importing the named constants shipped 375 KB of TTFs nothing loads.
   const [fontsLoaded] = useFonts({
@@ -70,6 +70,9 @@ function RootLayout() {
     Cairo_500Medium: require("@expo-google-fonts/cairo/500Medium/Cairo_500Medium.ttf"),
     Cairo_600SemiBold: require("@expo-google-fonts/cairo/600SemiBold/Cairo_600SemiBold.ttf"),
     Cairo_700Bold: require("@expo-google-fonts/cairo/700Bold/Cairo_700Bold.ttf"),
+    // Display weights for the Bold welcome / sign-in / sign-up / tour headings.
+    Cairo_800ExtraBold: require("@expo-google-fonts/cairo/800ExtraBold/Cairo_800ExtraBold.ttf"),
+    Cairo_900Black: require("@expo-google-fonts/cairo/900Black/Cairo_900Black.ttf"),
   });
 
   const status = useSession((s) => s.status);

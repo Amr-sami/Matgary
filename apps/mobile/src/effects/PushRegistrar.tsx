@@ -204,7 +204,8 @@ async function register(userId: string, opts: { prompt: boolean }): Promise<void
       await Notifications.setNotificationChannelAsync(ANDROID_CHANNEL, {
         name: t("mobile.push.channelDefault"),
         importance: Notifications.AndroidImportance.HIGH,
-        sound: "default",
+        // No `sound` key = the system default. expo-notifications reads
+        // "default" as a res/raw file name and logs "Custom sound not found".
       });
       // Transfers (doc 15 spec 13 §4.7): the server sends every collection_*
       // push with channelId "collections". Created unconditionally — not behind
@@ -213,7 +214,8 @@ async function register(userId: string, opts: { prompt: boolean }): Promise<void
       await Notifications.setNotificationChannelAsync(COLLECTIONS_CHANNEL, {
         name: t("mobile.push.channelCollections"),
         importance: Notifications.AndroidImportance.HIGH,
-        sound: "default",
+        // No `sound` key = the system default. expo-notifications reads
+        // "default" as a res/raw file name and logs "Custom sound not found".
       });
       // Sale alerts (doc 16 §4): every sale push carries channelId "sales".
       // Created unconditionally so it exists before the first sale rings.
@@ -283,7 +285,7 @@ export async function ensureCriticalChannel(): Promise<void> {
   await Notifications.setNotificationChannelAsync(CRITICAL_CHANNEL, {
     name: t("mobile.push.channelCritical"),
     importance: Notifications.AndroidImportance.HIGH,
-    sound: "default",
+    // No `sound` key = the system default (see register()).
     vibrationPattern: [0, 200, 100, 200],
   });
 }

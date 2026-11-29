@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import { NotificationBell } from "./NotificationBell";
 import { OfflineChip } from "./OfflineChip";
 import { t } from "@/i18n";
+import { guideRef } from "@/stores/guide";
 import { colors, spacing } from "@/theme/tokens";
 
 /** The custom AI-bot icon (bundled PNG). `tintColor` lets us keep one asset
@@ -27,6 +28,7 @@ export function HeaderAccessories() {
           outer `spacer` keeps the OfflineChip distant on the far side. */}
       <View style={styles.actions}>
         <Pressable
+          ref={guideRef("ai")}
           onPress={() => router.push("/ai-chat")}
           accessibilityRole="button"
           accessibilityLabel={t("mobile.insights.ai.title")}
@@ -41,7 +43,10 @@ export function HeaderAccessories() {
             // asset blue without us shipping a pre-coloured variant.
           />
         </Pressable>
-        <NotificationBell />
+        {/* Wrapped so the first-visit guide can find the bell (stores/guide.ts). */}
+        <View ref={guideRef("bell")} collapsable={false}>
+          <NotificationBell />
+        </View>
       </View>
     </View>
   );

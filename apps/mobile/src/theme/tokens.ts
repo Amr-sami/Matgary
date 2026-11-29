@@ -79,6 +79,9 @@ export const fonts = {
   medium: "Cairo_500Medium",
   semibold: "Cairo_600SemiBold",
   bold: "Cairo_700Bold",
+  /** Display weights — the Bold auth/onboarding headings only. */
+  extrabold: "Cairo_800ExtraBold",
+  black: "Cairo_900Black",
 } as const;
 
 /**

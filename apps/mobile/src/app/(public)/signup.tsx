@@ -1,16 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { LightningIcon as Lightning } from "phosphor-react-native/src/icons/Lightning";
 
 import { ApiError, auth } from "@matgary/api-client";
 import { dictionaries } from "@matgary/i18n";
@@ -19,25 +9,30 @@ import { getLocale, t } from "@/i18n";
 import { api, deviceMeta } from "@/api/client";
 import { getInstallId } from "@/auth/installId";
 import { useGoBack } from "@/lib/nav";
+import { handleFromStoreName, sanitizeHandleInput } from "@matgary/domain/store-handle/handle";
 import { useSession } from "@/stores/session";
-import { DottedGround } from "@/components/DottedGround";
-import { Logo } from "@/components/Logo";
-import { Button } from "@/components/ui/Button";
-import { Field } from "@/components/ui/Field";
-import { LanguagePill } from "@/components/ui/LanguagePill";
-import { RTL, RTL_TEXT } from "@/theme/rtl";
-import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
+import {
+  BoldBody,
+  BoldButton,
+  BoldError,
+  BoldField,
+  BoldHeading,
+  BoldHint,
+  BoldScreen,
+  BoldTop,
+  boldStyles,
+} from "@/components/auth/Bold";
+import { RTL_TEXT } from "@/theme/rtl";
+import { colors, fonts } from "@/theme/tokens";
 
 /**
- * Native port of public__signup.png.
+ * Sign up — "Bold type" direction (components/auth/Bold.tsx).
  *
- * Same composition as login.tsx — demo pill and language toggle above, dotted
- * ground, wordmark, display heading, fields, primary button, rule, secondary —
- * with one addition the capture shows: a two-segment step indicator under the
- * subheading. The web is a two-step wizard (account, then store), and the
- * capture is the first step.
- *
- * Every string is lifted from apps/web/dictionaries/ar.json (`auth.signup.*`).
+ * The web's two-step wizard (account, then store) with a "01 / 02" counter,
+ * one big question per step, and the primary action pinned to the bottom.
+ * Validation, availability probes and the signup call are unchanged; field
+ * copy still comes from `auth.signup.*` so the wording matches the web.
+ * On success a new tenant goes to /onboarding (ready screen + tour).
  */
 /**
  * The auth.signup subtree, read at render time so the language switch applies.
@@ -129,8 +124,6 @@ function useAvailability(
 }
 
 export default function SignupScreen() {
-  const insets = useSafeAreaInsets();
-
   const [step, setStep] = useState<1 | 2>(1);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -138,10 +131,12 @@ export default function SignupScreen() {
   const [storeName, setStoreName] = useState("");
   const [storeHandle, setStoreHandle] = useState("");
   const [handleEdited, setHandleEdited] = useState(false);
+  // Raw Arabic being typed into the handle box — converted as a whole on each
+  // keystroke ("كورنر" → corner, not k·o·r·n·r); the box shows the Latin
+  // handle again on blur.
+  const [handleDraft, setHandleDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const startDemo = useSession((s) => s.startDemo);
-  const signingIn = useSession((s) => s.signingIn);
 
   const emailStatus = useAvailability(
     "/api/account/email/check",
@@ -156,9 +151,12 @@ export default function SignupScreen() {
     isHandle,
   );
 
+  // The staff-login handle follows the store name (Arabic names are spelled
+  // in Latin letters — lib/store-handle.ts) until the owner edits it; with no
+  // usable store name yet, it falls back to the e-mail's local part.
   useEffect(() => {
-    if (!handleEdited) setStoreHandle(suggestHandle(email));
-  }, [email, handleEdited]);
+    if (!handleEdited) setStoreHandle(handleFromStoreName(storeName) || suggestHandle(email));
+  }, [email, storeName, handleEdited]);
 
   const goToStep2 = () => {
     setError(null);
@@ -182,17 +180,6 @@ export default function SignupScreen() {
   };
 
   const [submitting, setSubmitting] = useState(false);
-
-  // Demo pill — the same flow login.tsx runs. startDemo never throws: a
-  // failure lands in session.signInError, which login renders in its own box.
-  // This screen has no box under the pill, so read it back once and show it
-  // here; the value is fresh because startDemo clears it before it starts.
-  const [demoError, setDemoError] = useState<string | null>(null);
-  const onDemo = async () => {
-    setDemoError(null);
-    await startDemo();
-    setDemoError(useSession.getState().signInError);
-  };
 
   const submit = async () => {
     setError(null);
@@ -223,241 +210,174 @@ export default function SignupScreen() {
     }
   };
 
-  const goToLogin = useGoBack("/login");
+  const goToWelcome = useGoBack("/welcome");
+
+  const back = () => {
+    setError(null);
+    if (step === 2) setStep(1);
+    else goToWelcome();
+  };
+
+  const step1Disabled =
+    !email.trim() ||
+    password.length < 8 ||
+    password !== passwordConfirm ||
+    emailStatus === "checking" ||
+    emailStatus === "taken" ||
+    emailStatus === "invalid";
+
+  const step2Disabled =
+    !storeName.trim() ||
+    !storeHandle.trim() ||
+    handleStatus === "checking" ||
+    handleStatus === "taken" ||
+    handleStatus === "invalid";
 
   return (
-    <View style={styles.root}>
-      <DottedGround />
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={[
-            styles.content,
-            { paddingTop: insets.top + spacing.md, paddingBottom: insets.bottom + 32 },
-          ]}
-          keyboardShouldPersistTaps="handled"
-        >
-          <View style={styles.topBar}>
-            <Pressable
-              style={styles.demoPill}
-              accessibilityRole="button"
-              disabled={signingIn || submitting}
-              onPress={() => void onDemo()}
-            >
-              <Lightning size={16} color={colors.onAccent} weight="fill" />
-              <Text numberOfLines={1} style={styles.demoPillText}>
-                {t(signingIn ? "auth.demo.busy" : "auth.demo.cta")}
-              </Text>
-            </Pressable>
-            <LanguagePill />
-          </View>
-
-          {demoError ? (
-            <View style={[styles.errorBox, styles.demoError]} accessibilityLiveRegion="polite">
-              <Text style={styles.errorText}>{demoError}</Text>
-            </View>
-          ) : null}
-
-          <View style={styles.brand}>
-            <Logo size="md" />
-          </View>
-
-          <Text style={styles.heading}>{T().title}</Text>
-          <Text style={styles.subheading}>
-            {step === 1 ? T().step1Sub : T().step2Sub}
-          </Text>
-
-          {/* Decorative: the subheading above already says which step this is,
-              so the dots are hidden from the screen reader rather than read
-              out as two unlabelled views. */}
-          <View
-            style={styles.steps}
-            importantForAccessibility="no-hide-descendants"
-            accessibilityElementsHidden
-          >
-            <View style={[styles.step, step === 1 ? styles.stepOn : styles.stepOff]} />
-            <View style={[styles.step, step === 2 ? styles.stepOn : styles.stepOff]} />
-          </View>
-
+    <BoldScreen
+      footer={
+        <>
           {step === 1 ? (
-            <View style={styles.form}>
-              <View style={styles.fieldGroup}>
-                <Field
-                  label={T().emailLabel}
-                  testID="signup-email"
-                  placeholder={T().emailPlaceholder}
-                  value={email}
-                  onChangeText={setEmail}
-                  // Always Latin: keep the caret at the end in Arabic (see login.tsx).
-                  ltr
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="email-address"
-                  textContentType="emailAddress"
-                  returnKeyType="next"
-                />
-                {emailStatus === "available" ? (
-                  <Text style={[styles.hint, styles.hintOk]}>{T().emailAvailable}</Text>
-                ) : null}
-                {emailStatus === "taken" ? (
-                  <Text style={[styles.hint, styles.hintBad]}>{T().emailTaken}</Text>
-                ) : null}
-              </View>
-
-              <Field
-                label={T().passwordLabel}
-                testID="signup-password"
-                placeholder={T().passwordPlaceholder}
-                value={password}
-                onChangeText={setPassword}
-                secure
-                autoCapitalize="none"
-                textContentType="newPassword"
-                returnKeyType="next"
-              />
-
-              <Field
-                label={T().passwordConfirmLabel}
-                testID="signup-password-confirm"
-                placeholder={T().passwordConfirmPlaceholder}
-                value={passwordConfirm}
-                onChangeText={setPasswordConfirm}
-                secure
-                autoCapitalize="none"
-                textContentType="newPassword"
-                returnKeyType="go"
-                onSubmitEditing={goToStep2}
-              />
-
-              {error ? (
-                <View style={styles.errorBox} accessibilityLiveRegion="polite">
-                  <Text style={styles.errorText}>{error}</Text>
-                </View>
-              ) : null}
-
-              <Button
-                label={T().next}
-                onPress={goToStep2}
-                disabled={
-                  signingIn ||
-                  !email.trim() ||
-                  password.length < 8 ||
-                  password !== passwordConfirm ||
-                  emailStatus === "checking" ||
-                  emailStatus === "taken" ||
-                  emailStatus === "invalid"
-                }
-              />
-            </View>
+            <BoldButton testID="signup-next" label={T().next} onPress={goToStep2} disabled={step1Disabled} />
           ) : (
-            <View style={styles.form}>
-              <Field
-                label={T().storeNameLabel}
-                testID="signup-store-name"
-                placeholder={T().storeNamePlaceholder}
-                value={storeName}
-                onChangeText={setStoreName}
-                textContentType="organizationName"
-                returnKeyType="next"
-              />
-
-              <View style={styles.fieldGroup}>
-                <Field
-                  label={T().handleLabel}
-                  testID="signup-store-handle"
-                  placeholder={T().handlePlaceholder}
-                  value={storeHandle}
-                  onChangeText={(value) => {
-                    setStoreHandle(value.toLowerCase().replace(/[^a-z0-9-]/g, ""));
-                    setHandleEdited(true);
-                  }}
-                  // Filtered to [a-z0-9-] above, so it is a Latin code by
-                  // construction — same caret rule as the e-mail.
-                  ltr
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  maxLength={40}
-                  returnKeyType="go"
-                  onSubmitEditing={submit}
-                />
-                <Text style={styles.hint}>
-                  {T().handleHint}{" "}
-                  <Text style={styles.hintStrong}>
-                    ahmed@
-                    {handleStatus === "invalid" || !storeHandle
-                      ? "yourstore"
-                      : storeHandle}
-                  </Text>
-                </Text>
-                {handleStatus === "available" ? (
-                  <Text style={[styles.hint, styles.hintOk]}>{T().handleAvailable}</Text>
-                ) : null}
-                {handleStatus === "taken" ? (
-                  <Text style={[styles.hint, styles.hintBad]}>{T().handleTaken}</Text>
-                ) : null}
-                {handleStatus === "invalid" && storeHandle.length >= 2 ? (
-                  <Text style={[styles.hint, styles.hintBad]}>{T().handleInvalid}</Text>
-                ) : null}
-              </View>
-
-              {error ? (
-                <View style={styles.errorBox} accessibilityLiveRegion="polite">
-                  <Text style={styles.errorText}>{error}</Text>
-                </View>
-              ) : null}
-
-              <View style={styles.stepButtons}>
-                <Button
-                  label={T().previous}
-                  variant="outline"
-                  style={styles.stepButton}
-                  onPress={() => {
-                    setError(null);
-                    setStep(1);
-                  }}
-                />
-                <Button
-                  label={T().submit}
-                  style={styles.stepButton}
-                  onPress={() => void submit()}
-                  loading={signingIn || submitting}
-                  disabled={
-                    !storeName.trim() ||
-                    !storeHandle.trim() ||
-                    handleStatus === "checking" ||
-                    handleStatus === "taken" ||
-                    handleStatus === "invalid"
-                  }
-                />
-              </View>
-            </View>
+            <BoldButton
+              testID="signup-submit"
+              label={T().submit}
+              onPress={() => void submit()}
+              loading={submitting}
+              disabled={step2Disabled}
+            />
           )}
+          <Text style={styles.footerLine}>
+            {T().haveAccountQ}{" "}
+            <Text style={styles.inlineLink} accessibilityRole="link" onPress={() => router.push("/login")}>
+              {T().signIn}
+            </Text>
+          </Text>
+        </>
+      }
+    >
+      <BoldTop
+        onBack={submitting ? undefined : back}
+        testIDBack="signup-back"
+        counter={t("mobile.bold.signup.counter", { n: step })}
+      />
 
-          {/* Consent footer — App Store 5.1.1 / Play User Data both want the
-              legal documents linked where the account is created. The two
-              documents render natively at /legal/[doc], which sits outside
-              the (public) guard so it is reachable before login.
+      <BoldHeading style={styles.heading}>
+        {t(step === 1 ? "mobile.bold.signup.step1Title" : "mobile.bold.signup.step2Title")}
+      </BoldHeading>
+      <View style={styles.sub}>
+        <BoldBody>{step === 1 ? T().step1Sub : T().step2Sub}</BoldBody>
+      </View>
 
-              The sentence is ONE dictionary template with {terms}/{privacy}
-              placeholders so each locale keeps its own word order and
-              typography (Arabic "و" attaches to the next word). The two
-              names ARE the affordance now — rendered blue + underlined and
-              tappable inline. No separate pill row. accessibilityRole="link"
-              on the nested <Text> keeps the screen-reader semantics even
-              though the parent is a text block. */}
+      {step === 1 ? (
+        <View style={[boldStyles.stack, styles.form]}>
+          <BoldField
+            label={T().emailLabel}
+            testID="signup-email"
+            placeholder={T().emailPlaceholder}
+            value={email}
+            onChangeText={setEmail}
+            ltr
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="email-address"
+            textContentType="emailAddress"
+            returnKeyType="next"
+            hint={
+              emailStatus === "available" ? (
+                <BoldHint tone="ok">{T().emailAvailable}</BoldHint>
+              ) : emailStatus === "taken" ? (
+                <BoldHint tone="bad">{T().emailTaken}</BoldHint>
+              ) : undefined
+            }
+          />
+          <BoldField
+            label={T().passwordLabel}
+            testID="signup-password"
+            value={password}
+            onChangeText={setPassword}
+            secure
+            autoCapitalize="none"
+            textContentType="newPassword"
+            returnKeyType="next"
+            hint={
+              <BoldHint tone={password.length >= 8 ? "ok" : "muted"}>
+                {t("mobile.bold.signup.passwordRule")}
+              </BoldHint>
+            }
+          />
+          <BoldField
+            label={T().passwordConfirmLabel}
+            testID="signup-password-confirm"
+            value={passwordConfirm}
+            onChangeText={setPasswordConfirm}
+            secure
+            autoCapitalize="none"
+            textContentType="newPassword"
+            returnKeyType="go"
+            onSubmitEditing={goToStep2}
+          />
+        </View>
+      ) : (
+        <View style={[boldStyles.stack, styles.form]}>
+          <BoldField
+            label={T().storeNameLabel}
+            testID="signup-store-name"
+            placeholder={T().storeNamePlaceholder}
+            value={storeName}
+            onChangeText={setStoreName}
+            textContentType="organizationName"
+            returnKeyType="next"
+          />
+          <BoldField
+            label={T().handleLabel}
+            testID="signup-store-handle"
+            placeholder={T().handlePlaceholder}
+            value={handleDraft ?? storeHandle}
+            onBlur={() => setHandleDraft(null)}
+            onChangeText={(value) => {
+              // Arabic typed here is spelled in Latin letters instead of being
+              // dropped by the [a-z0-9-] filter (@matgary/domain store-handle).
+              setHandleDraft(/[\u0600-\u06FF]/.test(value) ? value : null);
+              setStoreHandle(sanitizeHandleInput(value));
+              setHandleEdited(true);
+            }}
+            // Latin once converted; a raw Arabic draft reads right-to-left.
+            ltr={handleDraft === null}
+            autoCapitalize="none"
+            autoCorrect={false}
+            maxLength={40}
+            returnKeyType="go"
+            onSubmitEditing={submit}
+            hint={
+              <>
+                <BoldHint>
+                  {t("mobile.bold.signup.handleHint", {
+                    example: `ahmed@${handleStatus === "invalid" || !storeHandle ? "yourstore" : storeHandle}`,
+                  })}
+                </BoldHint>
+                {handleStatus === "available" ? <BoldHint tone="ok">{T().handleAvailable}</BoldHint> : null}
+                {handleStatus === "taken" ? <BoldHint tone="bad">{T().handleTaken}</BoldHint> : null}
+                {handleStatus === "invalid" && storeHandle.length >= 2 ? (
+                  <BoldHint tone="bad">{T().handleInvalid}</BoldHint>
+                ) : null}
+              </>
+            }
+          />
+
+          {/* Consent — App Store 5.1.1 / Play User Data want the legal
+              documents linked where the account is created. ONE dictionary
+              template with {terms}/{privacy} so each locale keeps its own
+              word order. */}
           <Text style={styles.consent} accessibilityRole="text">
             {renderTemplate(t("mobile.legal.consent"), {
               terms: (
                 <Text
                   key="terms"
-                  style={styles.consentInlineLink}
+                  style={styles.inlineLink}
                   accessibilityRole="link"
-                  accessibilityLabel={t("mobile.legal.termsLabel")}
-                  onPress={() =>
-                    router.push({ pathname: "/legal/terms", params: { from: "signup" } })
-                  }
+                  onPress={() => router.push({ pathname: "/legal/terms", params: { from: "signup" } })}
                 >
                   {t("mobile.legal.termsLabel")}
                 </Text>
@@ -465,38 +385,24 @@ export default function SignupScreen() {
               privacy: (
                 <Text
                   key="privacy"
-                  style={styles.consentInlineLink}
+                  style={styles.inlineLink}
                   accessibilityRole="link"
-                  accessibilityLabel={t("mobile.legal.privacyLabel")}
-                  onPress={() =>
-                    router.push({ pathname: "/legal/privacy", params: { from: "signup" } })
-                  }
+                  onPress={() => router.push({ pathname: "/legal/privacy", params: { from: "signup" } })}
                 >
                   {t("mobile.legal.privacyLabel")}
                 </Text>
               ),
             })}
           </Text>
+        </View>
+      )}
 
-          <View style={styles.rule} />
-
-          {/* "Already have an account? Sign in" — one inline sentence with
-              the trailing word as the blue tappable link, mirroring the
-              signup template. Replaces the prior outline button. */}
-          <Text style={styles.noAccountInline}>
-            {T().haveAccountQ}{" "}
-            <Text
-              style={styles.consentInlineLink}
-              accessibilityRole="link"
-              accessibilityLabel={T().signIn}
-              onPress={goToLogin}
-            >
-              {T().signIn}
-            </Text>
-          </Text>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </View>
+      {error ? (
+        <View style={styles.error}>
+          <BoldError>{error}</BoldError>
+        </View>
+      ) : null}
+    </BoldScreen>
   );
 }
 
@@ -542,111 +448,24 @@ function signupMessage(e: unknown): string {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg, ...RTL },
-  flex: { flex: 1 },
-  content: { paddingHorizontal: spacing.xxl, flexGrow: 1 },
-  topBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.md,
-  },
-  demoPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    backgroundColor: colors.accent,
-    paddingHorizontal: spacing.lg,
-    minHeight: 44,
-    borderRadius: radius.full,
-    flexShrink: 1,
-  },
-  demoPillText: { ...RTL_TEXT, fontFamily: fonts.bold, fontSize: 14, color: colors.onAccent },
-  demoError: { marginTop: spacing.md },
-  brand: { alignItems: "center", marginTop: spacing.xxl * 1.5, marginBottom: spacing.xxl },
-  heading: {
-    fontFamily: fonts.bold,
-    fontSize: 32,
-    color: colors.text,
-    textAlign: "center",
-  },
-  subheading: {
-    fontFamily: fonts.regular,
-    fontSize: 16,
-    color: colors.textSecondary,
-    textAlign: "center",
-    marginTop: spacing.xs,
-  },
-  // The web's `h-1.5 w-8 rounded-full`, gap-2, mt-3.
-  steps: {
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: spacing.sm,
-    marginTop: spacing.md,
-  },
-  step: { height: 6, width: 32, borderRadius: radius.full },
-  stepOn: { backgroundColor: colors.accent },
-  // The web's `bg-accent/30`. Opacity rather than a new hex, so the inactive
-  // segment cannot drift away from the accent token it is derived from.
-  stepOff: { backgroundColor: colors.accent, opacity: 0.3 },
-  form: { gap: spacing.lg, marginTop: spacing.xxl },
-  // A field plus the small status line under it, tight enough that the line
-  // reads as belonging to the field rather than to the next one.
-  fieldGroup: { gap: spacing.xs },
-  hint: {
-    fontFamily: fonts.regular,
-    fontSize: 12,
-    color: colors.textSecondary,
-    ...RTL_TEXT,
-  },
-  hintStrong: { ...RTL_TEXT, fontFamily: fonts.medium, color: colors.text },
-  // #27AE60 is only 2.87:1 on white and fails AA as text — tokens.ts §success.
-  hintOk: { color: colors.successStrong },
-  hintBad: { color: colors.danger },
-  stepButtons: { flexDirection: "row", gap: spacing.sm },
-  stepButton: { flex: 1 },
-  errorBox: {
-    backgroundColor: colors.dangerLight,
-    borderRadius: radius.md,
-    padding: spacing.md,
-  },
-  // Centred like login/forgot/reset-password errorText — the four auth
-  // screens share one banner treatment.
-  errorText: {
-    fontFamily: fonts.medium,
-    fontSize: 14,
-    color: colors.danger,
-    textAlign: "center",
-  },
+  heading: { marginTop: 28 },
+  sub: { marginTop: 8 },
+  form: { marginTop: 32 },
+  error: { marginTop: 20 },
   consent: {
+    ...RTL_TEXT,
     fontFamily: fonts.regular,
     fontSize: 12,
     lineHeight: 20,
     color: colors.textSecondary,
-    textAlign: "center",
-    marginTop: spacing.lg,
-    paddingHorizontal: spacing.sm,
   },
-  // Inline link style used both in the consent sentence (Terms / Privacy)
-  // and in the "Already have an account? Sign in" tail. Accent-coloured +
-  // underlined so the affordance reads at a glance even without pill chrome.
-  consentInlineLink: {
-    fontFamily: fonts.semibold,
-    color: colors.accent,
-    textDecorationLine: "underline",
-    textDecorationColor: colors.accent,
-  },
-  rule: {
-    height: 1,
-    backgroundColor: colors.border,
-    marginVertical: spacing.xl,
-  },
-  noAccountInline: {
+  inlineLink: { fontFamily: fonts.bold, color: colors.accent },
+  footerLine: {
     fontFamily: fonts.regular,
     fontSize: 14,
     lineHeight: 22,
     color: colors.textSecondary,
     textAlign: "center",
-    marginBottom: spacing.lg,
+    marginTop: 6,
   },
 });

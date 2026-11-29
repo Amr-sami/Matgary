@@ -7,7 +7,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "phosphor-react-native/src/icons/ArrowCounterClockwise";
@@ -19,6 +19,7 @@ import { dashboard as dashboardApi } from "@matgary/api-client";
 import { api } from "@/api/client";
 import { usePullRefresh } from "@/components/layout/usePullRefresh";
 import { HeaderAccessories } from "@/components/shell/HeaderAccessories";
+import { FirstVisitGuide } from "@/components/guide/FirstVisitGuide";
 import { money, shortDate } from "@/lib/format";
 import { useSnapshotAge } from "@/offline/hydrate";
 import { AwaitingCollectionsCard } from "@/components/dashboard/AwaitingCollectionsCard";
@@ -88,6 +89,9 @@ export default function DashboardScreen() {
   // behind the error (doc 06 §6.2 — staleness is said, not concealed).
   const snapshotAge = useSnapshotAge();
   const pull = usePullRefresh(() => refetch(), isRefetching);
+  // The first-visit guide scrolls Home to the top so the header icons it
+  // points at are on screen.
+  const scrollRef = useRef<ScrollView>(null);
 
   // The web formats through Intl; doc 06 §4.3 requires a deterministic
   // formatter on device, because Hermes ships a trimmed ICU and the same
@@ -95,7 +99,9 @@ export default function DashboardScreen() {
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
+      <FirstVisitGuide onStart={() => scrollRef.current?.scrollTo({ y: 0, animated: false })} />
       <ScrollView
+        ref={scrollRef}
         style={styles.scroll}
         contentContainerStyle={[styles.content, { paddingTop: spacing.lg }]}
         refreshControl={

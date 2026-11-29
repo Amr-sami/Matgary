@@ -1,29 +1,7 @@
 import { useState, type ReactNode } from "react";
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { router, useIsFocused } from "expo-router";
-import type { Icon } from "phosphor-react-native";
-import { ChartBarIcon as ChartBar } from "phosphor-react-native/src/icons/ChartBar";
-import { ClockCounterClockwiseIcon as ClockCounterClockwise } from "phosphor-react-native/src/icons/ClockCounterClockwise";
-import { GearIcon as Gear } from "phosphor-react-native/src/icons/Gear";
-import { ListChecksIcon as ListChecks } from "phosphor-react-native/src/icons/ListChecks";
-import { PackageIcon as Package } from "phosphor-react-native/src/icons/Package";
-import { PlusCircleIcon as PlusCircle } from "phosphor-react-native/src/icons/PlusCircle";
-import { ReceiptIcon as Receipt } from "phosphor-react-native/src/icons/Receipt";
-import { ShieldCheckIcon as ShieldCheck } from "phosphor-react-native/src/icons/ShieldCheck";
-import { ShoppingCartIcon as ShoppingCart } from "phosphor-react-native/src/icons/ShoppingCart";
-import { StorefrontIcon as Storefront } from "phosphor-react-native/src/icons/Storefront";
-import { TruckIcon as Truck } from "phosphor-react-native/src/icons/Truck";
-import { UsersIcon as Users } from "phosphor-react-native/src/icons/Users";
-import { WalletIcon as Wallet } from "phosphor-react-native/src/icons/Wallet";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, auth } from "@matgary/api-client";
 import { dictionaries } from "@matgary/i18n";
@@ -31,74 +9,61 @@ import { dictionaries } from "@matgary/i18n";
 import { getLocale, t, useLocale } from "@/i18n";
 import { api } from "@/api/client";
 import { useSession } from "@/stores/session";
-import { DottedGround } from "@/components/DottedGround";
-import { Logo } from "@/components/Logo";
-import { Button } from "@/components/ui/Button";
-import { RTL, RTL_TEXT, directionStyle } from "@/theme/rtl";
-import { colors, fonts, radius, spacing, MIN_TOUCH } from "@/theme/tokens";
+import {
+  BoldBody,
+  BoldButton,
+  BoldError,
+  BoldHeading,
+  BoldLink,
+  BoldScreen,
+  BoldTop,
+  NextArrow,
+  boldStyles,
+} from "@/components/auth/Bold";
+import { TourIllustration } from "@/components/onboarding/TourIllustrations";
+import { RTL_TEXT, directionStyle } from "@/theme/rtl";
+import { MIN_TOUCH, colors, fonts, spacing } from "@/theme/tokens";
 
 /**
- * Native port of apps/web/app/[lang]/(auth)/onboarding/OnboardingContent.tsx.
+ * After sign-up: the "Ready." screen, then a 5-slide tour — "Bold type"
+ * direction (components/auth/Bold.tsx).
  *
- * Step 1 picks a starting preset, step 2 reviews next steps, then a 13-slide
- * full-screen tour. Skip / Finish on the tour submits and lands on the
- * dashboard. Submit is POST /api/v1/onboarding/complete — the bearer twin of
- * the web's completeOnboardingAction, sharing lib/onboarding/complete.ts — so
- * the "cornerstore" preset seeds the starter catalog from the app exactly as
- * it does from the browser. Error codes are the action's, mapped onto
- * `auth.onboarding.errors.*`.
+ * The ready screen keeps the one real decision of the web's onboarding — the
+ * starting preset ("cornerstore" seeds the starter catalog, "blank" does not)
+ * — and offers the tour or a straight skip. Skip, from the ready screen or
+ * any slide, and Start on the last slide all submit the same call:
+ * POST /api/v1/onboarding/complete (the bearer twin of the web's
+ * completeOnboardingAction), then land on the dashboard.
+ *
+ * Also reachable from More → replay, where submitting again is harmless.
  *
  * The whole flow renders inside `Takeover`, a full-window Modal, so the tab
- * bar of the surrounding Tabs navigator never shows under a step flow.
+ * bar of the surrounding Tabs navigator never shows under it.
  */
 
 type Preset = "cornerstore" | "blank";
-type Step = 1 | 2;
 
 /** The auth.onboarding subtree, read at render time so the language switch applies. */
 const T = () => dictionaries[getLocale()].auth.onboarding;
-
-/** Where each step-2 tip's `link` token lands (same order as the web's TIP_HREFS). */
-const TIP_ROUTES = {
-  cornerstore: ["/add-product", "/sales", "/settings"],
-  blank: ["/settings", "/add-product", "/sales"],
-} as const;
-
-/** One icon per tour slide, same order as `auth.onboarding.tour.slides`. */
-const TOUR_ICONS: Icon[] = [
-  Storefront,
-  Package,
-  PlusCircle,
-  ShoppingCart,
-  Users,
-  ChartBar,
-  Receipt,
-  Truck,
-  ListChecks,
-  Wallet,
-  ShieldCheck,
-  ClockCounterClockwise,
-  Gear,
-];
+const SLIDES = () => dictionaries[getLocale()].mobile.bold.tour.slides;
 
 export default function OnboardingScreen() {
   useLocale();
-  const insets = useSafeAreaInsets();
   const me = useSession((s) => s.me);
   const refreshMe = useSession((s) => s.refreshMe);
   const qc = useQueryClient();
 
-  const [step, setStep] = useState<Step>(1);
   const [preset, setPreset] = useState<Preset>("cornerstore");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [tourActive, setTourActive] = useState(false);
-  const [tourSlide, setTourSlide] = useState(0);
+  /** null = the ready screen; 0..4 = a tour slide. */
+  const [slide, setSlide] = useState<number | null>(null);
 
   const dict = T();
   const shopName = me?.tenant.name ?? "";
 
   const submit = async () => {
+    if (submitting) return;
     setError(null);
     if (!shopName.trim()) {
       setError(dict.errors.shopNameRequired);
@@ -111,13 +76,9 @@ export default function OnboardingScreen() {
         shopName: shopName.trim(),
         locale: getLocale(),
       });
-      // The seed just wrote categories / brands / attributes / attribute
-      // values and the shop name, so every tenant-scoped read the tabs made
-      // before the wizard finished is stale — products, categories, brands,
-      // ['attributes', categoryId], ['dashboard'] counts, shop settings, /me.
-      // The whole tenant changed; invalidate everything rather than keep a
-      // key list in step with each screen. The session store keeps its own
-      // copy of /me, hence refreshMe as well.
+      // The seed rewrote categories / brands / attributes and the shop name,
+      // so every tenant-scoped read made before this is stale. Invalidate
+      // everything; the session store keeps its own copy of /me.
       void qc.invalidateQueries();
       void refreshMe().catch(() => {});
       router.replace("/");
@@ -128,132 +89,201 @@ export default function OnboardingScreen() {
     }
   };
 
-  // Android back: one level up the wizard; on step 1 it stays put — this is
-  // a gate, the same as the web's.
-  const onBack = tourActive
-    ? () => setTourActive(false)
-    : step === 2
-      ? () => setStep(1)
-      : () => {};
-
-  if (tourActive) {
-    return (
-      <Takeover onBack={onBack}>
-        <Tour
-          slide={tourSlide}
-          onSlide={setTourSlide}
-          onExit={() => setTourActive(false)}
-          onDone={submit}
-          submitting={submitting}
-          error={error}
-        />
-      </Takeover>
-    );
-  }
-
-  const stepHeader = `${t("auth.onboarding.stepCounter", {
-    n: step,
-    total: dict.stepLabels.length,
-  })} · ${dict.stepLabels[step - 1] ?? ""}`;
-  const tips = dict.step2.tips[preset];
+  // Android back: one slide back; from the first slide, to the ready screen;
+  // on the ready screen it stays put — this is a gate, as on the web.
+  const onBack = slide === null ? () => {} : () => setSlide(slide === 0 ? null : slide - 1);
 
   return (
     <Takeover onBack={onBack}>
-      <View style={styles.root}>
-        <DottedGround />
-        <ScrollView
-          style={styles.flex}
-          contentContainerStyle={[
-            styles.content,
-            { paddingTop: insets.top + spacing.xl, paddingBottom: insets.bottom + spacing.xxl },
-          ]}
-          keyboardShouldPersistTaps="handled"
-        >
-          <View style={styles.logoRow}>
-            <Logo />
-          </View>
-
-          <View style={styles.card}>
-            <View style={styles.progress}>
-              <View style={styles.dots}>
-                {[1, 2].map((n) => (
-                  <View
-                    key={n}
-                    style={[styles.dot, step >= n ? styles.dotOn : styles.dotOff]}
-                  />
-                ))}
-              </View>
-              <Text style={styles.stepHeader}>{stepHeader}</Text>
-            </View>
-
-            {step === 1 ? (
-              <View style={styles.section}>
-                <Text style={styles.title}>{dict.step1.title}</Text>
-                <Text style={styles.subhead}>{dict.step1.subhead}</Text>
-
-                <PresetOption
-                  selected={preset === "cornerstore"}
-                  title={dict.step1.cornerstoreTitle}
-                  body={dict.step1.cornerstoreBody}
-                  onPress={() => setPreset("cornerstore")}
-                />
-                <PresetOption
-                  selected={preset === "blank"}
-                  title={dict.step1.blankTitle}
-                  body={dict.step1.blankBody}
-                  onPress={() => setPreset("blank")}
-                />
-
-                <Button label={dict.step1.next} onPress={() => setStep(2)} />
-              </View>
-            ) : (
-              <View style={styles.section}>
-                <Text style={styles.title}>{dict.step2.title}</Text>
-                <Text style={styles.subhead}>
-                  {preset === "cornerstore"
-                    ? dict.step2.subheadCornerstore
-                    : dict.step2.subheadBlank}
-                </Text>
-
-                <View style={styles.tips}>
-                  {tips.map((tip, i) => (
-                    <Pressable
-                      key={i}
-                      style={styles.tipRow}
-                      onPress={() => router.push(TIP_ROUTES[preset][i] ?? "/")}
-                      accessibilityRole="link"
-                      accessibilityLabel={`${tip.before}${tip.link}${tip.after}`}
-                    >
-                      <Text style={styles.tip}>
-                        {tip.before}
-                        <Text style={styles.tipLink}>{tip.link}</Text>
-                        {tip.after}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-
-                {error && <Text style={styles.error}>{error}</Text>}
-
-                <Button
-                  label={dict.step2.next}
-                  onPress={() => {
-                    setTourSlide(0);
-                    setTourActive(true);
-                  }}
-                />
-                <Button
-                  label={dict.step2.back}
-                  variant="ghost"
-                  onPress={() => setStep(1)}
-                  disabled={submitting}
-                />
-              </View>
-            )}
-          </View>
-        </ScrollView>
-      </View>
+      {slide === null ? (
+        <ReadyScreen
+          shopName={shopName}
+          preset={preset}
+          onPreset={setPreset}
+          onTour={() => setSlide(0)}
+          onSkip={() => void submit()}
+          submitting={submitting}
+          error={error}
+        />
+      ) : (
+        <TourSlide
+          index={slide}
+          shopName={shopName}
+          onNext={() => (slide === SLIDES().length - 1 ? void submit() : setSlide(slide + 1))}
+          onSkip={() => void submit()}
+          submitting={submitting}
+          error={error}
+        />
+      )}
     </Takeover>
+  );
+}
+
+function ReadyScreen({
+  shopName,
+  preset,
+  onPreset,
+  onTour,
+  onSkip,
+  submitting,
+  error,
+}: {
+  shopName: string;
+  preset: Preset;
+  onPreset: (p: Preset) => void;
+  onTour: () => void;
+  onSkip: () => void;
+  submitting: boolean;
+  error: string | null;
+}) {
+  const dict = T();
+  return (
+    <BoldScreen
+      footer={
+        <View style={boldStyles.actions}>
+          <BoldButton testID="onboarding-start-tour" label={t("mobile.bold.ready.startTour")} onPress={onTour} disabled={submitting} />
+          <BoldButton
+            testID="onboarding-skip"
+            label={t("mobile.bold.ready.skip")}
+            variant="outline"
+            onPress={onSkip}
+            loading={submitting}
+          />
+        </View>
+      }
+    >
+      <BoldTop />
+      <View style={styles.readyMiddle}>
+        {shopName ? <Text style={styles.storeLine}>✓  {shopName}</Text> : null}
+        <BoldHeading size={76}>{t("mobile.bold.ready.title")}</BoldHeading>
+        <View style={{ height: spacing.md }} />
+        <BoldBody>{t("mobile.bold.ready.body")}</BoldBody>
+      </View>
+
+      <Text style={styles.presetTitle}>{t("mobile.bold.ready.presetTitle")}</Text>
+      <View style={styles.presets}>
+        <PresetOption
+          selected={preset === "cornerstore"}
+          title={dict.step1.cornerstoreTitle}
+          body={dict.step1.cornerstoreBody}
+          onPress={() => onPreset("cornerstore")}
+        />
+        <PresetOption
+          selected={preset === "blank"}
+          title={dict.step1.blankTitle}
+          body={dict.step1.blankBody}
+          onPress={() => onPreset("blank")}
+        />
+      </View>
+      {error ? (
+        <View style={{ marginTop: spacing.lg }}>
+          <BoldError>{error}</BoldError>
+        </View>
+      ) : null}
+    </BoldScreen>
+  );
+}
+
+/** Outline-only choice: a ring that fills with a dot, no tinted row. */
+function PresetOption({
+  selected,
+  title,
+  body,
+  onPress,
+}: {
+  selected: boolean;
+  title: string;
+  body: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ selected }}
+      style={[styles.option, selected && styles.optionOn]}
+    >
+      <View style={[styles.radio, selected && styles.radioOn]}>{selected ? <View style={styles.radioDot} /> : null}</View>
+      <View style={styles.flex}>
+        <Text style={styles.optionTitle}>{title}</Text>
+        <Text style={styles.optionBody}>{body}</Text>
+      </View>
+    </Pressable>
+  );
+}
+
+function TourSlide({
+  index,
+  shopName,
+  onNext,
+  onSkip,
+  submitting,
+  error,
+}: {
+  index: number;
+  shopName: string;
+  onNext: () => void;
+  onSkip: () => void;
+  submitting: boolean;
+  error: string | null;
+}) {
+  const insets = useSafeAreaInsets();
+  const slides = SLIDES();
+  const total = slides.length;
+  const last = index === total - 1;
+  const current = slides[index];
+
+  return (
+    <View style={[styles.tourRoot, { paddingTop: insets.top + spacing.sm }]}>
+      <BoldTop
+        counter={t("mobile.bold.tour.counter", { n: index + 1, total })}
+        end={
+          last ? (
+            <View />
+          ) : (
+            <BoldLink testID="tour-skip" label={t("mobile.bold.tour.skip")} color={colors.text} onPress={onSkip} disabled={submitting} />
+          )
+        }
+      />
+
+      <BoldHeading size={44} style={styles.tourHeading}>
+        {current?.title}
+      </BoldHeading>
+      <View style={styles.tourBody}>
+        <BoldBody>{current?.body}</BoldBody>
+      </View>
+
+      <View style={styles.tourNav}>
+        <View style={styles.dashes} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {slides.map((_, i) => (
+            <View
+              key={i}
+              style={[
+                styles.dash,
+                { width: i === index ? 22 : 8, backgroundColor: i <= index ? colors.accent : "#D6D1C7" },
+              ]}
+            />
+          ))}
+        </View>
+        <Pressable
+          testID="tour-next"
+          onPress={onNext}
+          disabled={submitting}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityState={{ busy: submitting }}
+          style={styles.next}
+        >
+          <Text style={styles.nextText}>{t(last ? "mobile.bold.tour.done" : "mobile.bold.tour.next")}</Text>
+          <NextArrow />
+        </Pressable>
+      </View>
+      {error ? <BoldError>{error}</BoldError> : null}
+
+      <View style={styles.illustration}>
+        <TourIllustration index={index} storeName={shopName} />
+      </View>
+    </View>
   );
 }
 
@@ -330,373 +360,45 @@ function Takeover({ onBack, children }: { onBack: () => void; children: ReactNod
   );
 }
 
-function PresetOption({
-  selected,
-  title,
-  body,
-  onPress,
-}: {
-  selected: boolean;
-  title: string;
-  body: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityState={{ selected }}
-      style={({ pressed }) => [
-        styles.option,
-        selected && styles.optionOn,
-        pressed && styles.optionPressed,
-      ]}
-    >
-      <View style={[styles.radio, selected && styles.radioOn]}>
-        {selected && <View style={styles.radioDot} />}
-      </View>
-      <View style={styles.flex}>
-        <Text style={styles.optionTitle}>{title}</Text>
-        <Text style={styles.optionBody}>{body}</Text>
-      </View>
-    </Pressable>
-  );
-}
-
-function Tour({
-  slide,
-  onSlide,
-  onExit,
-  onDone,
-  submitting,
-  error,
-}: {
-  slide: number;
-  onSlide: (n: number) => void;
-  onExit: () => void;
-  onDone: () => void;
-  submitting: boolean;
-  error: string | null;
-}) {
-  const insets = useSafeAreaInsets();
-  const tour = T().tour;
-  const total = tour.slides.length;
-  const current = tour.slides[slide];
-  const SlideIcon = TOUR_ICONS[slide] ?? Storefront;
-  const last = slide === total - 1;
-
-  return (
-    <View
-      style={[
-        styles.tourRoot,
-        { paddingTop: insets.top + spacing.md, paddingBottom: insets.bottom + spacing.lg },
-      ]}
-    >
-      <View style={styles.tourTop}>
-        <Pressable
-          onPress={onExit}
-          disabled={submitting}
-          hitSlop={8}
-          style={styles.tourTextBtn}
-          accessibilityRole="button"
-        >
-          <Text style={styles.tourTextBtnLabel}>{tour.back}</Text>
-        </Pressable>
-        <Text style={styles.tourCounter}>
-          {t("mobile.onboarding.slideCounter", { n: slide + 1, total })}
-        </Text>
-        {/* Skip submits from any slide; the Finish button's spinner only
-            exists on the last one, so the request shows its progress here. */}
-        <Pressable
-          onPress={onDone}
-          disabled={submitting}
-          hitSlop={8}
-          style={styles.tourTextBtn}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: submitting, busy: submitting }}
-        >
-          {submitting ? (
-            <ActivityIndicator size="small" color={colors.accent} />
-          ) : (
-            <Text style={styles.tourTextBtnLabel}>{tour.skip}</Text>
-          )}
-        </Pressable>
-      </View>
-
-      <ScrollView
-        style={styles.flex}
-        contentContainerStyle={styles.tourBody}
-        showsVerticalScrollIndicator={false}
-      >
-        <Text style={styles.tourHeading}>{tour.title}</Text>
-        <Text style={styles.tourSubhead}>{tour.subhead}</Text>
-
-        <View style={styles.tourIllustration}>
-          <View style={styles.tourIconRing}>
-            <SlideIcon size={44} color={colors.card} weight="fill" />
-          </View>
-        </View>
-
-        <View style={styles.tourTag}>
-          <Text style={styles.tourTagText}>{current?.tag}</Text>
-        </View>
-        <Text style={styles.tourTitle}>{current?.title}</Text>
-        <Text style={styles.tourText}>{current?.body}</Text>
-
-        {error && <Text style={styles.error}>{error}</Text>}
-      </ScrollView>
-
-      <View style={styles.tourDots}>
-        {tour.slides.map((_, i) => (
-          <Pressable
-            key={i}
-            onPress={() => onSlide(i)}
-            disabled={submitting}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: i === slide }}
-            accessibilityLabel={t("mobile.onboarding.slideCounter", { n: i + 1, total })}
-            hitSlop={{ top: 16, bottom: 16, left: 2, right: 2 }}
-            style={styles.tourDotHit}
-          >
-            <View
-              style={[styles.tourDot, i === slide ? styles.tourDotOn : styles.tourDotOff]}
-            />
-          </Pressable>
-        ))}
-      </View>
-
-      <View style={styles.tourNav}>
-        <View style={styles.flex}>
-          <Button
-            label={tour.prev}
-            variant="outline"
-            onPress={() => onSlide(Math.max(0, slide - 1))}
-            disabled={slide === 0 || submitting}
-          />
-        </View>
-        <View style={styles.flex}>
-          <Button
-            label={last ? tour.finish : tour.next}
-            onPress={last ? onDone : () => onSlide(Math.min(total - 1, slide + 1))}
-            loading={last && submitting}
-            disabled={submitting}
-          />
-        </View>
-      </View>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg, ...RTL },
+  root: { flex: 1, backgroundColor: colors.bg },
   flex: { flex: 1 },
-  content: { paddingHorizontal: spacing.xl, flexGrow: 1, justifyContent: "center" },
-  logoRow: { alignItems: "center", marginBottom: spacing.xl },
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.xxl,
-    gap: spacing.lg,
-  },
-  progress: { alignItems: "center", gap: spacing.sm },
-  dots: { flexDirection: "row", gap: spacing.sm },
-  dot: { height: 8, width: 32, borderRadius: radius.full },
-  dotOn: { backgroundColor: colors.accent },
-  dotOff: { backgroundColor: colors.border },
-  stepHeader: {
-    fontFamily: fonts.regular,
-    fontSize: 12,
-    color: colors.textSecondary,
-    ...RTL_TEXT,
-  },
-  section: { gap: spacing.md },
-  title: {
-    fontFamily: fonts.bold,
-    fontSize: 22,
-    color: colors.text,
-    textAlign: "center",
-  },
-  subhead: {
-    fontFamily: fonts.regular,
-    fontSize: 14,
-    color: colors.textSecondary,
-    textAlign: "center",
-    marginBottom: spacing.sm,
-  },
+  readyMiddle: { paddingTop: 36, paddingBottom: 28 },
+  storeLine: { ...RTL_TEXT, fontFamily: fonts.bold, fontSize: 15, color: colors.successStrong, marginBottom: 4 },
+  presetTitle: { ...RTL_TEXT, fontFamily: fonts.bold, fontSize: 13, color: colors.textSecondary, marginBottom: spacing.sm },
+  presets: { gap: spacing.sm },
   option: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: spacing.md,
-    padding: spacing.lg,
-    borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.card,
+    borderRadius: 6,
+    padding: spacing.md,
     minHeight: MIN_TOUCH,
-    ...RTL,
   },
-  optionOn: { borderColor: colors.accent, backgroundColor: colors.accentLight },
-  optionPressed: { opacity: 0.85 },
+  optionOn: { borderColor: colors.text },
   radio: {
     width: 20,
     height: 20,
-    borderRadius: radius.full,
-    borderWidth: 2,
-    borderColor: colors.textSecondary,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: "#B0AAA0",
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 2,
+    marginTop: 3,
   },
   radioOn: { borderColor: colors.accent },
-  radioDot: {
-    width: 10,
-    height: 10,
-    borderRadius: radius.full,
-    backgroundColor: colors.accent,
-  },
-  optionTitle: {
-    fontFamily: fonts.semibold,
-    fontSize: 15,
-    color: colors.text,
-    ...RTL_TEXT,
-  },
-  optionBody: {
-    fontFamily: fonts.regular,
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.textSecondary,
-    marginTop: 2,
-    ...RTL_TEXT,
-  },
-  tips: {
-    gap: spacing.sm,
-    backgroundColor: colors.neutralTint,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-  },
-  tipRow: { minHeight: MIN_TOUCH, justifyContent: "center" },
-  tip: {
-    fontFamily: fonts.regular,
-    fontSize: 14,
-    color: colors.text,
-    lineHeight: 22,
-    ...RTL_TEXT,
-  },
-  tipLink: {
-    ...RTL_TEXT,
-    fontFamily: fonts.semibold,
-    color: colors.accent,
-    textDecorationLine: "underline",
-  },
-  error: {
-    fontFamily: fonts.medium,
-    fontSize: 13,
-    color: colors.danger,
-    backgroundColor: colors.dangerLight,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    textAlign: "center",
-  },
-
-  // ── Tour ────────────────────────────────────────────────────────────────
-  tourRoot: {
-    flex: 1,
-    backgroundColor: colors.bg,
-    paddingHorizontal: spacing.xl,
-    ...RTL,
-  },
-  tourTop: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    ...RTL,
-  },
-  tourTextBtn: {
-    minHeight: MIN_TOUCH,
-    justifyContent: "center",
-    paddingHorizontal: spacing.sm,
-  },
-  tourTextBtnLabel: {
-    ...RTL_TEXT,
-    fontFamily: fonts.medium,
-    fontSize: 14,
-    color: colors.accent,
-  },
-  tourCounter: {
-    ...RTL_TEXT,
-    fontFamily: fonts.medium,
-    fontSize: 13,
-    color: colors.textSecondary,
-  },
-  tourBody: { flexGrow: 1, justifyContent: "center", gap: spacing.md, paddingVertical: spacing.lg },
-  tourHeading: {
-    fontFamily: fonts.bold,
-    fontSize: 20,
-    color: colors.text,
-    textAlign: "center",
-  },
-  tourSubhead: {
-    fontFamily: fonts.regular,
-    fontSize: 13,
-    color: colors.textSecondary,
-    textAlign: "center",
-  },
-  tourIllustration: {
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.accentLight,
-    borderRadius: radius.xl,
-    paddingVertical: spacing.xxl * 2,
-    marginVertical: spacing.md,
-  },
-  tourIconRing: {
-    width: 88,
-    height: 88,
-    borderRadius: radius.full,
-    backgroundColor: colors.accent,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  tourTag: {
-    alignSelf: "center",
-    backgroundColor: colors.accentLight,
-    borderRadius: radius.full,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-  },
-  tourTagText: {
-    ...RTL_TEXT,
-    fontFamily: fonts.semibold,
-    fontSize: 12,
-    color: colors.accent,
-  },
-  tourTitle: {
-    fontFamily: fonts.bold,
-    fontSize: 20,
-    color: colors.text,
-    textAlign: "center",
-  },
-  tourText: {
-    fontFamily: fonts.regular,
-    fontSize: 15,
-    color: colors.textSecondary,
-    lineHeight: 24,
-    textAlign: "center",
-  },
-  tourDots: {
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-    gap: spacing.xs,
-    marginBottom: spacing.lg,
-    flexWrap: "wrap",
-    minHeight: MIN_TOUCH,
-  },
-  tourDotHit: { minHeight: MIN_TOUCH, justifyContent: "center" },
-  tourDot: { height: 6, borderRadius: radius.full },
-  tourDotOn: { width: 18, backgroundColor: colors.accent },
-  tourDotOff: { width: 6, backgroundColor: colors.border },
-  tourNav: { flexDirection: "row", gap: spacing.md, ...RTL },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent },
+  optionTitle: { ...RTL_TEXT, fontFamily: fonts.bold, fontSize: 15, color: colors.text },
+  optionBody: { ...RTL_TEXT, fontFamily: fonts.regular, fontSize: 13, lineHeight: 20, color: colors.textSecondary },
+  tourRoot: { flex: 1, backgroundColor: colors.bg, paddingHorizontal: spacing.xxl },
+  tourHeading: { marginTop: 22 },
+  tourBody: { marginTop: 10 },
+  tourNav: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 18, minHeight: MIN_TOUCH },
+  dashes: { flexDirection: "row", gap: 4 },
+  dash: { height: 3 },
+  next: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: MIN_TOUCH },
+  nextText: { fontFamily: fonts.extrabold, fontSize: 17, color: colors.accent },
+  illustration: { flex: 1, marginTop: 18, minHeight: 280 },
 });

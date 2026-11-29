@@ -1,49 +1,39 @@
 import { useEffect, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { LightningIcon as Lightning } from "phosphor-react-native/src/icons/Lightning";
 
-import { DottedGround } from "@/components/DottedGround";
-import { Logo } from "@/components/Logo";
-import { Button } from "@/components/ui/Button";
-import { Field } from "@/components/ui/Field";
-import { LanguagePill } from "@/components/ui/LanguagePill";
-import { t, useLocale } from "@/i18n";
+import {
+  BoldButton,
+  BoldError,
+  BoldField,
+  BoldHeading,
+  BoldLink,
+  BoldScreen,
+  BoldTop,
+  boldStyles,
+} from "@/components/auth/Bold";
+import { t } from "@/i18n";
+import { useGoBack } from "@/lib/nav";
 import { useSession } from "@/stores/session";
-import { RTL, RTL_TEXT } from "@/theme/rtl";
-import { colors, fonts, radius, spacing } from "@/theme/tokens";
+import { colors, fonts } from "@/theme/tokens";
 
 /**
- * Native port of public__login.png.
+ * Sign in — "Bold type" direction (see components/auth/Bold.tsx).
  *
- * Doc 04 calls this "the strongest screen in the product", whose composition
- * sets the tone for the rest of the app: the demo pill and language toggle
- * above, dotted-grid ground, wordmark, large display heading, generous rounded
- * fields, then a solid primary over an outlined secondary with a rule between.
- *
- * Every string is lifted from apps/web/dictionaries/ar.json (`auth.login.*`)
- * rather than retyped, so the two clients cannot drift apart in wording.
+ * Reached from the welcome screen. Big two-line greeting, underline fields,
+ * the primary action pinned to the bottom. The demo entry moved to the
+ * welcome screen. Field labels and errors still come from `auth.login.*`, so
+ * the wording matches the web.
  */
 /** Module scope, so it survives remounts but not a reload. See the effect below. */
 let autoLoginAttempted = false;
 
 export default function LoginScreen() {
-  const insets = useSafeAreaInsets();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
 
   const signIn = useSession((s) => s.signIn);
-  const startDemo = useSession((s) => s.startDemo);
-  const locale = useLocale((s) => s.locale);
+  const goBack = useGoBack("/welcome");
   const signingIn = useSession((s) => s.signingIn);
   const error = useSession((s) => s.signInError);
   const challenge = useSession((s) => s.challenge);
@@ -90,194 +80,87 @@ export default function LoginScreen() {
     }
   }, [signIn]);
 
+  const submit = () => {
+    if (canSubmit && !signingIn) void signIn(identifier, password);
+  };
+
   return (
-    <View style={styles.root}>
-      <DottedGround />
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={[
-            styles.content,
-            { paddingTop: insets.top + spacing.md, paddingBottom: insets.bottom + 32 },
-          ]}
-          keyboardShouldPersistTaps="handled"
-        >
-          <View style={styles.topBar}>
-            <Pressable
-              style={styles.demoPill}
-              accessibilityRole="button"
-              disabled={signingIn}
-              onPress={() => void startDemo()}
-            >
-              <Lightning size={16} color={colors.onAccent} weight="fill" />
-              <Text numberOfLines={1} style={styles.demoPillText}>
-                {t("auth.demo.cta")}
-              </Text>
-            </Pressable>
-            <LanguagePill />
-          </View>
-
-          <View style={styles.brand}>
-            <Logo size="md" locale={locale} />
-          </View>
-
-          <Text style={styles.heading}>{t("auth.login.title")}</Text>
-          <Text style={styles.subheading}>{t("auth.login.subhead")}</Text>
-
-          <View style={styles.form}>
-            <Field
-              label={t("auth.login.identifierLabel")}
-              testID="login-identifier"
-              placeholder={t("auth.login.identifierPlaceholder")}
-              value={identifier}
-              onChangeText={setIdentifier}
-              // The identifier is always Latin (e-mail or "cashier@store"). In
-              // Arabic the box is right-aligned, so an LTR run puts the caret
-              // mid-string on tap; clearing and retyping then interleaves the
-              // old and new value ("amr@matgary.localamr@matgary.local", e2e).
-              // `ltr` fixes the caret; select-all on focus makes a retype
-              // replace the prefilled value instead of appending to it.
-              ltr
-              selectTextOnFocus
-              autoCapitalize="none"
-              autoCorrect={false}
-              // NOT keyboardType="email-address": staff sign in with a
-              // synthetic identifier like "cashier@amr-store", which has no
-              // TLD, and the email keyboard's autocorrect fights it.
-              textContentType="username"
-              returnKeyType="next"
-            />
-
-            <Field
-              label={t("auth.login.passwordLabel")}
-              testID="login-password"
-              // Dev builds prefill this field; select-all on focus so a retyped
-              // password replaces it instead of appending (Android keyboards).
-              selectTextOnFocus
-              value={password}
-              onChangeText={setPassword}
-              secure
-              autoCapitalize="none"
-              textContentType="password"
-              returnKeyType="go"
-              onSubmitEditing={() => {
-                if (canSubmit && !signingIn) void signIn(identifier, password);
-              }}
-            />
-
-            {error ? (
-              <View style={styles.errorBox} accessibilityLiveRegion="polite">
-                <Text style={styles.errorText}>{error}</Text>
-              </View>
-            ) : null}
-
-            <Button
-              label={t("auth.login.submit")}
-              loading={signingIn}
-              disabled={!canSubmit}
-              onPress={() => void signIn(identifier, password)}
-            />
-
-            <Pressable
-              accessibilityRole="button"
-              style={styles.forgot}
-              onPress={() => router.push("/forgot-password")}
-            >
-              <Text style={styles.forgotText}>{t("auth.login.forgot")}</Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.rule} />
-
-          {/* Compact inline sentence — "Don't have an account? Create a
-              new account" with the trailing phrase as the blue underlined
-              link. Replaces the previous full-width outlined button so the
-              signup affordance stays secondary to the primary Sign-in CTA. */}
-          <Text style={styles.noAccountInline}>
-            {t("auth.login.noAccount")}{" "}
+    <BoldScreen
+      footer={
+        <>
+          <BoldButton
+            testID="login-submit"
+            label={t("auth.login.submit")}
+            loading={signingIn}
+            disabled={!canSubmit}
+            onPress={submit}
+          />
+          <Text style={styles.noAccount}>
+            {t("mobile.bold.login.noAccount")}{" "}
             <Text
               style={styles.inlineLink}
               accessibilityRole="link"
-              accessibilityLabel={t("auth.login.createAccount")}
               onPress={() => router.push("/signup")}
             >
-              {t("auth.login.createAccount")}
+              {t("mobile.bold.login.create")}
             </Text>
           </Text>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </View>
+        </>
+      }
+    >
+      <BoldTop onBack={goBack} testIDBack="login-back" />
+
+      <BoldHeading style={styles.heading}>{t("mobile.bold.login.title")}</BoldHeading>
+
+      <View style={[boldStyles.stack, styles.form]}>
+        <BoldField
+          label={t("auth.login.identifierLabel")}
+          testID="login-identifier"
+          placeholder={t("auth.login.identifierPlaceholder")}
+          value={identifier}
+          onChangeText={setIdentifier}
+          // Always Latin (e-mail or "cashier@store"): LTR run, caret at the end.
+          // Select-all on focus so a retype replaces a prefilled value.
+          ltr
+          selectTextOnFocus
+          autoCapitalize="none"
+          autoCorrect={false}
+          // NOT keyboardType="email-address": staff identifiers like
+          // "cashier@amr-store" have no TLD and the email keyboard fights them.
+          textContentType="username"
+          returnKeyType="next"
+        />
+        <BoldField
+          label={t("auth.login.passwordLabel")}
+          testID="login-password"
+          selectTextOnFocus
+          value={password}
+          onChangeText={setPassword}
+          secure
+          autoCapitalize="none"
+          textContentType="password"
+          returnKeyType="go"
+          onSubmitEditing={submit}
+        />
+      </View>
+
+      <BoldLink label={t("auth.login.forgot")} onPress={() => router.push("/forgot-password")} />
+
+      {error ? <BoldError>{error}</BoldError> : null}
+    </BoldScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg, ...RTL },
-  flex: { flex: 1 },
-  content: { paddingHorizontal: spacing.xxl, flexGrow: 1 },
-  topBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.md,
-  },
-  demoPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    backgroundColor: colors.accent,
-    paddingHorizontal: spacing.lg,
-    minHeight: 44,
-    borderRadius: radius.full,
-    flexShrink: 1,
-  },
-  demoPillText: { ...RTL_TEXT, fontFamily: fonts.bold, fontSize: 14, color: colors.onAccent },
-  brand: { alignItems: "center", marginTop: spacing.xxl * 1.5, marginBottom: spacing.xxl },
-  heading: {
-    fontFamily: fonts.bold,
-    fontSize: 32,
-    color: colors.text,
-    textAlign: "center",
-  },
-  subheading: {
-    fontFamily: fonts.regular,
-    fontSize: 16,
-    color: colors.textSecondary,
-    textAlign: "center",
-    marginTop: spacing.xs,
-  },
-  form: { gap: spacing.lg, marginTop: spacing.xxl },
-  errorBox: {
-    backgroundColor: colors.dangerLight,
-    borderRadius: radius.md,
-    padding: spacing.md,
-  },
-  errorText: {
-    fontFamily: fonts.medium,
-    fontSize: 14,
-    color: colors.danger,
-    textAlign: "center",
-  },
-  forgot: { alignItems: "center", minHeight: 44, justifyContent: "center" },
-  forgotText: { ...RTL_TEXT, fontFamily: fonts.regular, fontSize: 14, color: colors.textSecondary },
-  rule: {
-    height: 1,
-    backgroundColor: colors.border,
-    marginVertical: spacing.xl,
-  },
-  noAccountInline: {
+  heading: { marginTop: 28 },
+  form: { marginTop: 36, marginBottom: 8 },
+  noAccount: {
     fontFamily: fonts.regular,
     fontSize: 14,
     lineHeight: 22,
     color: colors.textSecondary,
     textAlign: "center",
-    marginBottom: spacing.lg,
+    marginTop: 6,
   },
-  inlineLink: {
-    fontFamily: fonts.semibold,
-    color: colors.accent,
-    textDecorationLine: "underline",
-    textDecorationColor: colors.accent,
-  },
+  inlineLink: { fontFamily: fonts.bold, color: colors.accent },
 });

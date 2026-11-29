@@ -31,9 +31,12 @@ export function LanguagePill({
   style,
   // Shared e2e contract: every public screen's pill answers to this one id.
   testID = "language-pill",
+  onDark = false,
 }: {
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  /** White glyph + label, for the blue welcome screen. */
+  onDark?: boolean;
 }) {
   const locale = useLocale((s) => s.locale);
   const setLocale = useLocale((s) => s.setLocale);
@@ -56,8 +59,8 @@ export function LanguagePill({
       onPress={() => void setLocale(target)}
       style={({ pressed }) => [styles.pill, pressed && styles.pressed, style]}
     >
-      <Globe size={20} color={colors.textSecondary} />
-      <Text numberOfLines={1} style={styles.label}>
+      <Globe size={20} color={onDark ? "#FFFFFF" : colors.textSecondary} />
+      <Text numberOfLines={1} style={[styles.label, onDark && styles.labelOnDark]}>
         {shortLabel}
       </Text>
     </Pressable>
@@ -83,4 +86,5 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.textSecondary,
   },
+  labelOnDark: { color: "#FFFFFF" },
 });

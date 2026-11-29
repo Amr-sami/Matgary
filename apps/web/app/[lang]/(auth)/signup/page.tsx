@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
+import { handleFromStoreName, sanitizeHandleInput } from "@matgary/domain/store-handle/handle";
 import { signupAction } from "../actions";
 import type { SignupErrorCode, SignupField } from "@/lib/auth/create-account";
 
@@ -61,7 +62,13 @@ export default function SignupPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [passwordConfirm, setPasswordConfirm] = useState("");
+  const [storeName, setStoreName] = useState("");
   const [storeHandle, setStoreHandle] = useState("");
+  // While Arabic is being typed into the handle box we keep the raw text on
+  // screen and convert the whole of it on every keystroke — converting letter
+  // by letter would spell "كورنر" as "kornr" instead of "corner". On blur the
+  // box shows the Latin handle.
+  const [handleDraft, setHandleDraft] = useState<string | null>(null);
   const [handleEdited, setHandleEdited] = useState(false);
   const [handleStatus, setHandleStatus] = useState<
     "idle" | "checking" | "available" | "taken" | "invalid"
@@ -99,11 +106,15 @@ export default function SignupPage() {
     setStep(2);
   };
 
+  // The staff-login handle follows the store name — Arabic names spelled in
+  // Latin letters ("الحناوي ستور" → elhenawystore), shared with the mobile
+  // app via @matgary/domain — until the owner edits it. With no usable store
+  // name yet it falls back to the e-mail's local part.
   useEffect(() => {
     if (!handleEdited) {
-      setStoreHandle(suggestHandle(email));
+      setStoreHandle(handleFromStoreName(storeName) || suggestHandle(email));
     }
-  }, [email, handleEdited]);
+  }, [email, storeName, handleEdited]);
 
   useEffect(() => {
     const trimmed = email.trim().toLowerCase();
@@ -297,6 +308,8 @@ export default function SignupPage() {
             placeholder={t.storeNamePlaceholder}
             required={step === 2}
             autoComplete="organization"
+            value={storeName}
+            onChange={(e) => setStoreName(e.target.value)}
             error={errorField === "storeName" ? error ?? undefined : undefined}
           />
 
@@ -316,11 +329,14 @@ export default function SignupPage() {
                 minLength={2}
                 maxLength={40}
                 placeholder={t.handlePlaceholder}
-                value={storeHandle}
+                value={handleDraft ?? storeHandle}
+                onBlur={() => setHandleDraft(null)}
                 onChange={(e) => {
-                  setStoreHandle(
-                    e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""),
-                  );
+                  // Arabic typed here is spelled in Latin letters instead of
+                  // being dropped by the [a-z0-9-] filter.
+                  const raw = e.target.value;
+                  setHandleDraft(/[\u0600-\u06FF]/.test(raw) ? raw : null);
+                  setStoreHandle(sanitizeHandleInput(raw));
                   setHandleEdited(true);
                 }}
                 className="flex-1 px-3 py-2.5 bg-transparent focus:outline-none text-text-primary"

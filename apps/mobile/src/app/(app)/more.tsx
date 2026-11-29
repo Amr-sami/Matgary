@@ -5,6 +5,7 @@ import { CalendarBlankIcon as CalendarBlank } from "phosphor-react-native/src/ic
 import { ClipboardTextIcon as ClipboardText } from "phosphor-react-native/src/icons/ClipboardText";
 import { ClockCounterClockwiseIcon as ClockCounterClockwise } from "phosphor-react-native/src/icons/ClockCounterClockwise";
 import { CloudArrowUpIcon as CloudArrowUp } from "phosphor-react-native/src/icons/CloudArrowUp";
+import { CompassIcon as Compass } from "phosphor-react-native/src/icons/Compass";
 import { CreditCardIcon as CreditCard } from "phosphor-react-native/src/icons/CreditCard";
 import { GearIcon as Gear } from "phosphor-react-native/src/icons/Gear";
 import { HandCoinsIcon as HandCoins } from "phosphor-react-native/src/icons/HandCoins";
@@ -22,6 +23,7 @@ import { Screen } from "@/components/layout/Screen";
 import { ChevronForward } from "@/components/ui/Chevron";
 import { Card } from "@/components/ui/Card";
 import { useSession } from "@/stores/session";
+import { useGuide } from "@/stores/guide";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing } from "@/theme/tokens";
 import { t } from "@/i18n";
@@ -142,6 +144,21 @@ export default function MoreScreen() {
           );
         })}
       </View>
+
+      {/* Replays the first-visit icon guide on Home (components/guide). */}
+      <Pressable
+        style={styles.row}
+        accessibilityRole="button"
+        testID="more-replay-guide"
+        onPress={() => {
+          useGuide.getState().open();
+          router.navigate("/");
+        }}
+      >
+        <Compass size={22} color={colors.accent} />
+        <Text style={styles.rowLabel}>{t("mobile.guide.replay")}</Text>
+        <ChevronForward size={16} color={colors.textSecondary} />
+      </Pressable>
 
       <Pressable
         style={[styles.row, styles.signOut]}

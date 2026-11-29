@@ -17,6 +17,7 @@ import { useSession } from "@/stores/session";
 import { colors, fonts, radius, spacing } from "@/theme/tokens";
 import { RTL_TEXT } from "@/theme/rtl";
 import { t } from "@/i18n";
+import { GUIDE_STEPS, guideRef, type GuideKey } from "@/stores/guide";
 
 // User-supplied cart-plus asset (apps/mobile/assets/images/add-shopping-cart.png,
 // 2026-10-25). Monochrome glyph on transparent background — the FAB tints it to
@@ -260,6 +261,7 @@ export function BottomNav({ state, navigation }: TabBarProps) {
             return (
               <SalesFab
                 key={item.route}
+                guideTarget={guideRef("sales")}
                 label={item.label}
                 isActive={isActive}
                 onPress={onPress}
@@ -272,6 +274,7 @@ export function BottomNav({ state, navigation }: TabBarProps) {
           return (
             <Pressable
               key={item.route}
+              ref={isGuideKey(item.route) ? guideRef(item.route) : undefined}
               style={styles.item}
               accessibilityRole="tab"
               accessibilityState={{ selected: isActive }}
@@ -299,13 +302,17 @@ export function BottomNav({ state, navigation }: TabBarProps) {
   );
 }
 
+const isGuideKey = (route: string): route is GuideKey => (GUIDE_STEPS as readonly string[]).includes(route);
+
 interface SalesFabProps {
+  /** First-visit guide anchor (stores/guide.ts). */
+  guideTarget?: (node: View | null) => void;
   label: string;
   isActive: boolean;
   onPress: () => void;
 }
 
-function SalesFab({ label, isActive, onPress }: SalesFabProps) {
+function SalesFab({ guideTarget, label, isActive, onPress }: SalesFabProps) {
   // RN's built-in Animated handles a one-value scale spring on its own native
   // driver — no need to pull in react-native-reanimated / worklets (that
   // transitive dep tree collides with Metro's hoisted semver v6, which lacks
@@ -323,6 +330,7 @@ function SalesFab({ label, isActive, onPress }: SalesFabProps) {
     }).start();
   return (
     <Pressable
+      ref={guideTarget}
       style={styles.fabItem}
       accessibilityRole="button"
       accessibilityState={{ selected: isActive }}
