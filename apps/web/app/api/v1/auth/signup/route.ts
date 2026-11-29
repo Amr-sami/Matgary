@@ -25,6 +25,8 @@ const bodySchema = z.object({
   password: z.unknown(),
   storeName: z.unknown(),
   storeHandle: z.unknown(),
+  country: z.unknown().optional(),
+  region: z.unknown().optional(),
   locale: z.enum(["ar", "en"]).optional(),
   deviceName: z.string().max(120).optional(),
   platform: z.enum(["ios", "android", "web"]).optional(),
@@ -74,6 +76,8 @@ export async function POST(req: Request) {
       password: body.password,
       storeName: body.storeName,
       storeHandle: body.storeHandle,
+      country: body.country,
+      region: body.region,
     },
     body.locale ?? "ar",
   );

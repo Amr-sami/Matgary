@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { Check, Loader2, X } from "@/lib/icons";
 import { Button } from "@/components/ui/Button";
@@ -8,8 +8,20 @@ import { Input } from "@/components/ui/Input";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { handleFromStoreName, sanitizeHandleInput } from "@matgary/domain/store-handle/handle";
+import { ARAB_COUNTRIES, findCountry } from "@matgary/domain/geo/arab-countries";
+import { Flag, LocationSelect } from "@/components/auth/LocationPicker";
 import { signupAction } from "../actions";
 import type { SignupErrorCode, SignupField } from "@/lib/auth/create-account";
+
+/** The browser's region if it is an Arab country ("ar-SA" → SA), else Egypt. */
+function browserCountry(): string {
+  if (typeof navigator === "undefined") return "EG";
+  for (const tag of navigator.languages ?? [navigator.language]) {
+    const region = tag.split("-")[1];
+    if (findCountry(region)) return region.toUpperCase();
+  }
+  return "EG";
+}
 
 // Suggest a store handle from the email's local part.
 function suggestHandle(email: string): string {
@@ -22,7 +34,10 @@ function suggestHandle(email: string): string {
 }
 
 export default function SignupPage() {
-  const { auth } = useDictionary();
+  const dict = useDictionary();
+  const { auth } = dict;
+  // Step-3 copy is shared with the mobile app's sign-up.
+  const loc = dict.mobile.bold.signup;
   const locale = useLocale();
   const t = auth.signup;
   const [isPending, startTransition] = useTransition();
@@ -48,6 +63,8 @@ export default function SignupPage() {
         return t.emailTaken;
       case "HANDLE_TAKEN":
         return t.handleTaken;
+      case "LOCATION_INVALID":
+        return loc.locationInvalid;
       case "RATE_LIMITED":
         return t.errors.rateLimited;
       case "AUTO_LOGIN_FAILED":
@@ -58,7 +75,16 @@ export default function SignupPage() {
     }
   }
 
-  const [step, setStep] = useState<1 | 2>(1);
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [countryCode, setCountryCode] = useState("EG");
+  const [regionId, setRegionId] = useState<string | null>(null);
+  const [countryTouched, setCountryTouched] = useState(false);
+  const country = findCountry(countryCode)!;
+  const kind = loc.kind[country.kind];
+  const countryOptions = useMemo(
+    () => ARAB_COUNTRIES.map((c) => ({ id: c.code, ar: c.ar, en: c.en, lead: <Flag code={c.code} /> })),
+    [],
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [passwordConfirm, setPasswordConfirm] = useState("");
@@ -105,6 +131,24 @@ export default function SignupPage() {
     }
     setStep(2);
   };
+
+  const goToStep3 = () => {
+    setError(null);
+    setErrorField(null);
+    if (!storeName.trim()) {
+      setError(t.errors.storeNameRequired);
+      setErrorField("storeName");
+      return;
+    }
+    // Default the country from the browser's region on the way in (navigator
+    // is client-only, so this is done here rather than at first render).
+    if (!countryTouched) setCountryCode(browserCountry());
+    setStep(3);
+  };
+
+  // Which step owns a field, so a server error lands where it can be fixed.
+  const stepFor = (field: string | null): 1 | 2 | 3 =>
+    field === "email" || field === "password" ? 1 : field === "storeName" || field === "storeHandle" ? 2 : 3;
 
   // The staff-login handle follows the store name — Arabic names spelled in
   // Latin letters ("الحناوي ستور" → elhenawystore), shared with the mobile
@@ -179,6 +223,14 @@ export default function SignupPage() {
 
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    // Enter in an earlier step's field moves on instead of submitting.
+    if (step === 1) return goToStep2();
+    if (step === 2) return goToStep3();
+    if (!regionId) {
+      setError(loc.locationInvalid);
+      setErrorField("location");
+      return;
+    }
     setError(null);
     setErrorField(null);
     const formData = new FormData(e.currentTarget);
@@ -193,7 +245,9 @@ export default function SignupPage() {
           return;
         }
         setError(messageFor(res.code));
-        setErrorField((res.field as SignupField | undefined) ?? null);
+        const field = (res.field as SignupField | undefined) ?? null;
+        setErrorField(field);
+        if (field) setStep(stepFor(field));
         return;
       }
       // Full reload defeats Next's router cache, which can otherwise show
@@ -226,7 +280,7 @@ export default function SignupPage() {
       <div className="text-center mb-6">
         <h1 className="text-2xl font-bold text-text-primary">{t.title}</h1>
         <p className="text-sm text-text-secondary mt-1">
-          {step === 1 ? t.step1Sub : t.step2Sub}
+          {step === 1 ? t.step1Sub : step === 2 ? t.step2Sub : loc.step3Sub}
         </p>
         <div className="flex items-center justify-center gap-2 mt-3">
           <span
@@ -234,6 +288,9 @@ export default function SignupPage() {
           />
           <span
             className={`h-1.5 w-8 rounded-full ${step === 2 ? "bg-accent" : "bg-accent/30"}`}
+          />
+          <span
+            className={`h-1.5 w-8 rounded-full ${step === 3 ? "bg-accent" : "bg-accent/30"}`}
           />
         </div>
       </div>
@@ -391,10 +448,79 @@ export default function SignupPage() {
               {t.previous}
             </Button>
             <Button
+              type="button"
+              className="flex-1"
+              onClick={goToStep3}
+              disabled={handleStatus === "taken" || handleStatus === "invalid" || handleStatus === "checking"}
+            >
+              {t.next}
+            </Button>
+          </div>
+        </div>
+
+        <div className={step === 3 ? "space-y-4" : "hidden"}>
+          <input type="hidden" name="country" value={country.code} />
+          <input type="hidden" name="region" value={regionId ?? ""} />
+          <LocationSelect
+            testId="signup-country"
+            locale={locale}
+            label={loc.countryLabel}
+            placeholder={loc.countrySheet}
+            searchPlaceholder={loc.search}
+            emptyText={loc.noResults}
+            note={loc.countryNote.replace("{n}", String(ARAB_COUNTRIES.length))}
+            options={countryOptions}
+            value={country.code}
+            lead={<Flag code={country.code} />}
+            onChange={(code) => {
+              if (code !== country.code) setRegionId(null);
+              setCountryCode(code);
+              setCountryTouched(true);
+            }}
+          />
+          <LocationSelect
+            key={country.code}
+            testId="signup-region"
+            locale={locale}
+            label={kind.label}
+            placeholder={kind.pick}
+            searchPlaceholder={loc.search}
+            emptyText={loc.noResults}
+            note={`${locale === "ar" ? country.ar : country.en} · ${country.divisions.length} ${kind.plural}`}
+            options={country.divisions}
+            value={regionId}
+            onChange={(id) => {
+              setRegionId(id);
+              if (errorField === "location") {
+                setError(null);
+                setErrorField(null);
+              }
+            }}
+            error={errorField === "location" ? error ?? undefined : undefined}
+          />
+
+          {error && !errorField && (
+            <p className="text-sm text-danger">{error}</p>
+          )}
+
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              className="flex-1"
+              onClick={() => {
+                setError(null);
+                setErrorField(null);
+                setStep(2);
+              }}
+            >
+              {t.previous}
+            </Button>
+            <Button
               type="submit"
               className="flex-1"
               loading={isPending}
-              disabled={handleStatus === "taken" || handleStatus === "invalid" || handleStatus === "checking"}
+              disabled={!regionId}
             >
               {t.submit}
             </Button>

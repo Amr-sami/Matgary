@@ -73,6 +73,8 @@ export async function signupAction(formData: FormData): Promise<SignupResult> {
       password: formData.get("password"),
       storeName: formData.get("storeName"),
       storeHandle: formData.get("storeHandle"),
+      country: formData.get("country") ?? undefined,
+      region: formData.get("region") ?? undefined,
     },
     locale,
   );

@@ -5555,11 +5555,59 @@
         "title": "Verification\ncode."
       },
       "signup": {
-        "counter": "0{n} / 02",
+        "counter": "0{n} / 03",
         "step1Title": "Who are\nyou?",
         "step2Title": "What's your\nstore called?",
         "passwordRule": "At least 8 characters",
-        "handleHint": "Your staff sign in with it, e.g. {example}. We make it from your store name — you can change it."
+        "handleHint": "Your staff sign in with it, e.g. {example}. We make it from your store name — you can change it.",
+        "step3Title": "Where's your\nstore?",
+        "step3Sub": "Pick your country and governorate.",
+        "countryLabel": "Country",
+        "countryFromDevice": "Picked from your phone's settings — you can change it.",
+        "countrySheet": "Choose country",
+        "countryNote": "{n} Arab countries",
+        "search": "Search",
+        "searchNote": "Search in Arabic or English",
+        "noResults": "No results",
+        "divisionCount": "{country} · {n}",
+        "kind": {
+          "governorate": {
+            "label": "Governorate",
+            "pick": "Choose governorate",
+            "plural": "governorates"
+          },
+          "region": {
+            "label": "Region",
+            "pick": "Choose region",
+            "plural": "regions"
+          },
+          "emirate": {
+            "label": "Emirate",
+            "pick": "Choose emirate",
+            "plural": "emirates"
+          },
+          "municipality": {
+            "label": "Municipality",
+            "pick": "Choose municipality",
+            "plural": "municipalities"
+          },
+          "state": {
+            "label": "State",
+            "pick": "Choose state",
+            "plural": "states"
+          },
+          "district": {
+            "label": "District",
+            "pick": "Choose district",
+            "plural": "districts"
+          },
+          "island": {
+            "label": "Island",
+            "pick": "Choose island",
+            "plural": "islands"
+          }
+        },
+        "locationInvalid": "Pick your country and governorate from the list."
       },
       "ready": {
         "title": "Ready.",

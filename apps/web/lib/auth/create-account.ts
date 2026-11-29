@@ -13,6 +13,7 @@ import {
 import { DEFAULT_MESSAGE_TEMPLATE } from "@/lib/settings.defaults";
 import { ensureSubscription } from "@/lib/repo/subscriptions";
 import type { Locale } from "@/lib/i18n/config";
+import { findCountry } from "@matgary/domain/geo/arab-countries";
 
 /**
  * Create an owner account and its store.
@@ -39,6 +40,18 @@ export const signupSchema = z.object({
     .min(2)
     .max(40)
     .regex(/^[a-z0-9][a-z0-9-]*[a-z0-9]$/),
+  // Sign-up step 03 — where the store is. ISO code of one of the 22 Arab
+  // League countries plus a division id from @matgary/domain/geo. Optional so
+  // a client that predates the step still signs up; when sent, both must be
+  // present and the division must belong to the country.
+  country: z.string().length(2).toUpperCase().optional(),
+  region: z.string().min(1).max(60).optional(),
+}).superRefine((v, ctx) => {
+  if (v.country === undefined && v.region === undefined) return;
+  const country = findCountry(v.country);
+  if (!country || !country.divisions.some((d) => d.id === v.region)) {
+    ctx.addIssue({ code: "custom", path: ["location"], message: "LOCATION_INVALID" });
+  }
 });
 
 export type SignupInput = z.infer<typeof signupSchema>;
@@ -51,10 +64,11 @@ export type SignupErrorCode =
   | "HANDLE_INVALID"
   | "EMAIL_TAKEN"
   | "HANDLE_TAKEN"
+  | "LOCATION_INVALID"
   | "AUTO_LOGIN_FAILED"
   | "INTERNAL";
 
-export type SignupField = "email" | "password" | "storeName" | "storeHandle";
+export type SignupField = "email" | "password" | "storeName" | "storeHandle" | "location";
 
 export type CreateAccountResult =
   | { ok: true; userId: string; email: string; tenantId: string }
@@ -69,6 +83,8 @@ export function signupCodeForField(field: SignupField | undefined): SignupErrorC
       return "WEAK_PASSWORD";
     case "storeName":
       return "STORE_NAME_REQUIRED";
+    case "location":
+      return "LOCATION_INVALID";
     case "storeHandle":
     default:
       return "HANDLE_INVALID";
@@ -82,11 +98,12 @@ export async function createAccount(
   const parsed = signupSchema.safeParse(raw);
   if (!parsed.success) {
     const first = parsed.error.issues[0];
-    const field = first?.path[0] as SignupField | undefined;
+    const head = first?.path[0];
+    const field = (head === "country" || head === "region" ? "location" : head) as SignupField | undefined;
     return { ok: false, code: signupCodeForField(field), field };
   }
 
-  const { email, password, storeName, storeHandle } = parsed.data;
+  const { email, password, storeName, storeHandle, country, region } = parsed.data;
 
   const [existing] = await db
     .select({ id: users.id })
@@ -117,7 +134,7 @@ export async function createAccount(
 
     const [tenant] = await tx
       .insert(tenants)
-      .values({ name: storeName, slug })
+      .values({ name: storeName, slug, country: country ?? null, region: region ?? null })
       .returning({ id: tenants.id });
 
     await tx.execute(sql`select set_config('app.tenant_id', ${tenant.id}, true)`);

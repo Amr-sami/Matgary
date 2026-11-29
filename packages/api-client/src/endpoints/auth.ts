@@ -203,6 +203,10 @@ export interface SignupInput {
   storeName: string;
   /** Becomes the @-suffix of every staff login. [a-z0-9-], 2..40. */
   storeHandle: string;
+  /** ISO 3166-1 alpha-2 (Arab League) — sign-up step 03. Send with `region`. */
+  country?: string;
+  /** Division id within `country` (@matgary/domain/geo/arab-countries). */
+  region?: string;
   locale?: "ar" | "en";
   deviceName?: string;
   platform?: "ios" | "android" | "web";
@@ -232,7 +236,7 @@ export async function signup(client: ApiClient, input: SignupInput): Promise<Log
  * bodySchema): device meta plus `locale`, which seeds the ephemeral owner's
  * language so the trial store's copy matches the app's.
  */
-export type DemoInput = Omit<SignupInput, "email" | "password" | "storeName" | "storeHandle">;
+export type DemoInput = Omit<SignupInput, "email" | "password" | "storeName" | "storeHandle" | "country" | "region">;
 
 /**
  * Open the trial store: an ephemeral owner on a fresh clone of the demo

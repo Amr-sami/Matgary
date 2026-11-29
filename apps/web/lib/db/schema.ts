@@ -159,6 +159,11 @@ export const tenants = pgTable(
     currency: text("currency").notNull().default("EGP"),
     language: text("language").notNull().default("ar"),
     timezone: text("timezone").notNull().default("Africa/Cairo"),
+    /** ISO 3166-1 alpha-2 of the store's country (Arab League only) — sign-up
+     *  step 03. NULL on stores created before that step. */
+    country: text("country"),
+    /** First-level division id within `country` (@matgary/domain geo). */
+    region: text("region"),
     /** H12 — non-null marks the tenant scheduled for hard deletion. Login
      *  + middleware show a banner with the countdown; the cron sidecar
      *  enforces the cutoff. */

@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
+import { getLocales } from "expo-localization";
 
 import { ApiError, auth } from "@matgary/api-client";
 import { dictionaries } from "@matgary/i18n";
@@ -10,6 +11,8 @@ import { api, deviceMeta } from "@/api/client";
 import { getInstallId } from "@/auth/installId";
 import { useGoBack } from "@/lib/nav";
 import { handleFromStoreName, sanitizeHandleInput } from "@matgary/domain/store-handle/handle";
+import { ARAB_COUNTRIES, findCountry } from "@matgary/domain/geo/arab-countries";
+import { BoldSelect, FlagMark, PickerSheet } from "@/components/auth/BoldPicker";
 import { useSession } from "@/stores/session";
 import {
   BoldBody,
@@ -24,6 +27,8 @@ import {
 } from "@/components/auth/Bold";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts } from "@/theme/tokens";
+import { CheckIcon as Check } from "phosphor-react-native/src/icons/Check";
+import { MapPinIcon as MapPin } from "phosphor-react-native/src/icons/MapPin";
 
 /**
  * Sign up — "Bold type" direction (components/auth/Bold.tsx).
@@ -56,6 +61,13 @@ function suggestHandle(email: string): string {
     .replace(/[^a-z0-9-]/g, "")
     .replace(/^-+|-+$/g, "");
   return cleaned.length >= 2 ? cleaned : "";
+}
+
+/** The phone's region if it is an Arab country (else Egypt), and whether it came from the phone. */
+function initialCountry(): { code: string; fromDevice: boolean } {
+  const region = getLocales()[0]?.regionCode ?? null;
+  const hit = findCountry(region);
+  return hit ? { code: hit.code, fromDevice: true } : { code: "EG", fromDevice: false };
 }
 
 type Availability = "idle" | "checking" | "available" | "taken" | "invalid";
@@ -124,7 +136,21 @@ function useAvailability(
 }
 
 export default function SignupScreen() {
-  const [step, setStep] = useState<1 | 2>(1);
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const locale = getLocale();
+  const [initial] = useState(initialCountry);
+  const [countryCode, setCountryCode] = useState(initial.code);
+  const [countryTouched, setCountryTouched] = useState(false);
+  const [divisionId, setDivisionId] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<"country" | "division" | null>(null);
+  const country = findCountry(countryCode)!;
+  const division = country.divisions.find((x) => x.id === divisionId);
+  const name = (x: { ar: string; en: string }) => (locale === "ar" ? x.ar : x.en);
+  const kind = (k: "label" | "pick" | "plural") => t(`mobile.bold.signup.kind.${country.kind}.${k}`);
+  const countryItems = useMemo(
+    () => ARAB_COUNTRIES.map((c) => ({ id: c.code, ar: c.ar, en: c.en, lead: <FlagMark code={c.code} /> })),
+    [],
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [passwordConfirm, setPasswordConfirm] = useState("");
@@ -181,12 +207,23 @@ export default function SignupScreen() {
 
   const [submitting, setSubmitting] = useState(false);
 
-  const submit = async () => {
+  const goToStep3 = () => {
     setError(null);
     if (!storeName.trim()) {
       setError(T().errors.storeNameRequired);
       return;
     }
+    setStep(3);
+  };
+
+  const submit = async () => {
+    setError(null);
+    if (!storeName.trim()) {
+      setError(T().errors.storeNameRequired);
+      setStep(2);
+      return;
+    }
+    if (!division) return;
     setSubmitting(true);
     try {
       await auth.signup(api, {
@@ -194,6 +231,8 @@ export default function SignupScreen() {
         password,
         storeName: storeName.trim(),
         storeHandle: storeHandle.trim().toLowerCase(),
+        country: country.code,
+        region: division.id,
         platform: deviceMeta.platform,
         appVersion: deviceMeta.appVersion,
         installId: await getInstallId(),
@@ -214,7 +253,8 @@ export default function SignupScreen() {
 
   const back = () => {
     setError(null);
-    if (step === 2) setStep(1);
+    if (step === 3) setStep(2);
+    else if (step === 2) setStep(1);
     else goToWelcome();
   };
 
@@ -239,13 +279,15 @@ export default function SignupScreen() {
         <>
           {step === 1 ? (
             <BoldButton testID="signup-next" label={T().next} onPress={goToStep2} disabled={step1Disabled} />
+          ) : step === 2 ? (
+            <BoldButton testID="signup-next-2" label={T().next} onPress={goToStep3} disabled={step2Disabled} />
           ) : (
             <BoldButton
               testID="signup-submit"
               label={T().submit}
               onPress={() => void submit()}
               loading={submitting}
-              disabled={step2Disabled}
+              disabled={step2Disabled || !division}
             />
           )}
           <Text style={styles.footerLine}>
@@ -264,10 +306,10 @@ export default function SignupScreen() {
       />
 
       <BoldHeading style={styles.heading}>
-        {t(step === 1 ? "mobile.bold.signup.step1Title" : "mobile.bold.signup.step2Title")}
+        {t(`mobile.bold.signup.step${step}Title`)}
       </BoldHeading>
       <View style={styles.sub}>
-        <BoldBody>{step === 1 ? T().step1Sub : T().step2Sub}</BoldBody>
+        <BoldBody>{step === 1 ? T().step1Sub : step === 2 ? T().step2Sub : t("mobile.bold.signup.step3Sub")}</BoldBody>
       </View>
 
       {step === 1 ? (
@@ -319,7 +361,7 @@ export default function SignupScreen() {
             onSubmitEditing={goToStep2}
           />
         </View>
-      ) : (
+      ) : step === 2 ? (
         <View style={[boldStyles.stack, styles.form]}>
           <BoldField
             label={T().storeNameLabel}
@@ -348,8 +390,8 @@ export default function SignupScreen() {
             autoCapitalize="none"
             autoCorrect={false}
             maxLength={40}
-            returnKeyType="go"
-            onSubmitEditing={submit}
+            returnKeyType="next"
+            onSubmitEditing={goToStep3}
             hint={
               <>
                 <BoldHint>
@@ -365,6 +407,37 @@ export default function SignupScreen() {
               </>
             }
           />
+
+        </View>
+      ) : (
+        <View style={[boldStyles.stack, styles.form]}>
+          <BoldSelect
+            testID="signup-country"
+            label={t("mobile.bold.signup.countryLabel")}
+            value={name(country)}
+            placeholder={t("mobile.bold.signup.countrySheet")}
+            lead={<FlagMark code={country.code} size={20} />}
+            onPress={() => setSheet("country")}
+            hint={
+              initial.fromDevice && !countryTouched ? <BoldHint>{t("mobile.bold.signup.countryFromDevice")}</BoldHint> : undefined
+            }
+          />
+          <BoldSelect
+            testID="signup-division"
+            label={kind("label")}
+            value={division ? name(division) : undefined}
+            placeholder={kind("pick")}
+            icon={<MapPin size={22} color={colors.textSecondary} />}
+            onPress={() => setSheet("division")}
+          />
+          {division && storeName.trim() ? (
+            <View style={styles.summary}>
+              <Check size={16} color={colors.successStrong} weight="bold" />
+              <Text style={styles.summaryText} numberOfLines={1}>
+                {`${storeName.trim()} · ${name(division)}${locale === "ar" ? "، " : ", "}${name(country)}`}
+              </Text>
+            </View>
+          ) : null}
 
           {/* Consent — App Store 5.1.1 / Play User Data want the legal
               documents linked where the account is created. ONE dictionary
@@ -396,6 +469,38 @@ export default function SignupScreen() {
           </Text>
         </View>
       )}
+
+      <PickerSheet
+        testID="sheet-country"
+        visible={sheet === "country"}
+        title={t("mobile.bold.signup.countrySheet")}
+        note={t("mobile.bold.signup.countryNote", { n: ARAB_COUNTRIES.length })}
+        items={countryItems}
+        selectedId={country.code}
+        onClose={() => setSheet(null)}
+        onSelect={(code) => {
+          if (code !== countryCode) setDivisionId(null);
+          setCountryCode(code);
+          setCountryTouched(true);
+          setSheet(null);
+        }}
+      />
+      <PickerSheet
+        testID="sheet-division"
+        visible={sheet === "division"}
+        title={kind("pick")}
+        note={`${t("mobile.bold.signup.divisionCount", {
+          country: name(country),
+          n: `${country.divisions.length} ${kind("plural")}`,
+        })}`}
+        items={country.divisions}
+        selectedId={divisionId ?? undefined}
+        onClose={() => setSheet(null)}
+        onSelect={(id) => {
+          setDivisionId(id);
+          setSheet(null);
+        }}
+      />
 
       {error ? (
         <View style={styles.error}>
@@ -436,6 +541,8 @@ function signupMessage(e: unknown): string {
       return t("mobile.signup.handleRule");
     case "STORE_NAME_REQUIRED":
       return t("auth.signup.errors.storeNameRequired");
+    case "LOCATION_INVALID":
+      return t("mobile.bold.signup.locationInvalid");
   }
   switch (e.kind) {
     case "offline":
@@ -452,6 +559,8 @@ const styles = StyleSheet.create({
   sub: { marginTop: 8 },
   form: { marginTop: 32 },
   error: { marginTop: 20 },
+  summary: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: -8 },
+  summaryText: { ...RTL_TEXT, flexShrink: 1, fontFamily: fonts.bold, fontSize: 14, color: colors.successStrong },
   consent: {
     ...RTL_TEXT,
     fontFamily: fonts.regular,
