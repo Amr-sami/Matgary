@@ -119,7 +119,7 @@ function rangeWindow(key: Range): { from: string; to: string } | null {
  * fixed on the web (session-record §1g); two-up is the correct layout here.
  */
 export default function InsightsScreen() {
-  const canUseAi = useSession((st) => st.me?.permissions?.includes("use_ai_agent") ?? false);
+  const canUseAi = useSession((st) => Boolean(st.me?.isOwner) || (st.me?.permissions?.includes("use_ai_agent") ?? false));
   const router = useRouter();
   // `insights?tab=deep|staff` deep-links straight to a tab (notifications, dev probes).
   const params = useLocalSearchParams<{ tab?: string; range?: string; report?: string }>();

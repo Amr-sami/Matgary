@@ -26,6 +26,8 @@ import { fanoutEvent } from "@/lib/notifications/dispatch";
 import { loadInsightsOverview } from "@/lib/repo/insights";
 import { listOwnerUserIds, wasAlreadyDispatched } from "@/lib/notifications/dedupe";
 import { logger } from "@/lib/logger";
+import { sendStoreReportEmail } from "@/lib/reports/send-report";
+import type { ReportPeriod } from "@/lib/reports/store-report";
 
 /** Defaults when a tenant has no tenant_report_settings row yet. These
  *  match the row's column defaults verbatim so the behavior is identical
@@ -131,6 +133,21 @@ function dayBefore(year: number, month: number, day: number): { period: string; 
   };
 }
 
+/** The PDF report email rides on the same once-per-period gate as the push.
+ *  A failure is logged and never blocks the other tenants or the push. */
+async function emailReport(tenantId: string, period: ReportPeriod): Promise<void> {
+  try {
+    await sendStoreReportEmail(tenantId, period);
+  } catch (err) {
+    logger.error({
+      event: "cron.reports_tick.email_failed",
+      tenantId,
+      period,
+      reason: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
 export async function POST(req: NextRequest) {
   const blocked = await guardCronRequest(req, { bucket: "cron.reports_tick" });
   if (blocked) return blocked;
@@ -210,6 +227,7 @@ export async function POST(req: NextRequest) {
             link,
           });
           daily += 1;
+          await emailReport(t.id, "daily");
         }
       }
 
@@ -227,6 +245,7 @@ export async function POST(req: NextRequest) {
             link,
           });
           weekly += 1;
+          await emailReport(t.id, "weekly");
         }
       }
 
@@ -244,6 +263,7 @@ export async function POST(req: NextRequest) {
             link,
           });
           monthly += 1;
+          await emailReport(t.id, "monthly");
         }
       }
     } catch (err) {

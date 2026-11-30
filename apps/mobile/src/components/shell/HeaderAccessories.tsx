@@ -21,7 +21,7 @@ const CHAT_AI_ICON = require("../../../assets/images/ai-bot.png");
 export function HeaderAccessories() {
   const router = useRouter();
   // The AI agent is for the admin level and the owner (use_ai_agent).
-  const canUseAi = useSession((st) => st.me?.permissions?.includes("use_ai_agent") ?? false);
+  const canUseAi = useSession((st) => Boolean(st.me?.isOwner) || (st.me?.permissions?.includes("use_ai_agent") ?? false));
   return (
     <View style={styles.row}>
       <OfflineChip />

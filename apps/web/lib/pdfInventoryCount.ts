@@ -176,7 +176,7 @@ function fmtInt(n: number): string {
 }
 
 function fmtMoney(n: number, currency: string): string {
-  const sign = n < 0 ? "−" : n > 0 ? "+" : "";
+  const sign = n < 0 ? "-" : n > 0 ? "+" : "";
   const abs = Math.abs(n).toLocaleString("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -186,7 +186,7 @@ function fmtMoney(n: number, currency: string): string {
 
 function fmtAdj(n: number): string {
   if (n === 0) return "0";
-  return n > 0 ? `+${fmtInt(n)}` : `−${fmtInt(Math.abs(n))}`;
+  return n > 0 ? `+${fmtInt(n)}` : `-${fmtInt(Math.abs(n))}`;
 }
 
 function fmtDate(iso: string | null): string {

@@ -16,6 +16,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission } from "@/lib/api/auth-helpers";
 import { logActivity } from "@/lib/repo/activity";
+import { sendCountResultEmail } from "@/lib/reports/send-count-result";
 import {
   confirmCount,
   InventoryCountConflictError,
@@ -57,6 +58,10 @@ export async function POST(
         netAdjustment: result.reconciliations.reduce((a, b) => a + b.adjustment, 0),
       },
     });
+
+    // Owner + admins get the count result and its PDF by email. Not awaited:
+    // the count is already applied and the client shouldn't wait on SMTP.
+    void sendCountResultEmail(r.ctx.tenantId, result.countId);
 
     return NextResponse.json(result);
   } catch (err) {

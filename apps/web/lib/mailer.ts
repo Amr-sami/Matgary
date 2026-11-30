@@ -14,6 +14,8 @@ interface SendInput {
   subject: string;
   text: string;
   html?: string;
+  /** Files to attach (e.g. a report PDF). */
+  attachments?: Array<{ filename: string; content: Uint8Array | Buffer; contentType?: string }>;
 }
 
 let cachedTransport: nodemailer.Transporter | null | undefined;
@@ -65,6 +67,11 @@ export async function sendMail(input: SendInput): Promise<MailerSendResult> {
       subject: input.subject,
       text: input.text,
       html: input.html,
+      attachments: input.attachments?.map((f) => ({
+        filename: f.filename,
+        content: Buffer.from(f.content),
+        contentType: f.contentType,
+      })),
     });
     return { delivered: true };
   } catch (err) {
