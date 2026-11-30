@@ -5,7 +5,8 @@ import { useSession } from "next-auth/react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/Button";
 import { CheckCircle, AlertCircle, Receipt, Clock } from "@/lib/icons";
-import type { PlanKey } from "@/lib/payments/plans";
+import { BASE_MONTHLY_EGP, isPeriodPlanKey, type PlanKey } from "@/lib/payments/plans";
+import { PeriodPlanCards } from "@/components/pricing/PeriodPlanCards";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 
 interface PublicPlan {
@@ -19,6 +20,10 @@ interface PublicPlan {
   featuresAr: string[];
   featuresEn: string[];
   sortOrder: number;
+  periodMonths: number;
+  priceEgp: number;
+  listPriceEgp: number | null;
+  badge: string | null;
 }
 
 interface SubscriptionData {
@@ -55,9 +60,20 @@ export default function BillingPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Back from the hosted payment page (EasyKash redirectUrl → ?payment=return).
+  // The provider's signed callback activates the plan; this only explains
+  // the short wait and re-reads the status a few seconds later.
+  const [returnedFromPayment, setReturnedFromPayment] = useState(false);
 
   const refresh = async () => {
     setLoading(true);
+    const returned =
+      typeof window !== "undefined" && new URLSearchParams(window.location.search).get("payment") === "return";
+    setReturnedFromPayment(returned);
+    if (returned) {
+      // Ask the provider directly before reading status (EasyKash).
+      await fetch("/api/billing/easykash/confirm", { method: "POST" }).catch(() => null);
+    }
     try {
       const [meRes, plansRes] = await Promise.all([
         fetch("/api/billing/me", { cache: "no-store" }),
@@ -136,7 +152,7 @@ export default function BillingPage() {
 
   return (
     <AppShell title={t.title}>
-      <div className="max-w-4xl mx-auto space-y-6">
+      <div className="max-w-6xl mx-auto space-y-6">
         <header>
           <h1 className="text-2xl font-bold text-text-primary">{t.title}</h1>
           <p className="text-sm text-text-secondary mt-1">{t.subtitle}</p>
@@ -150,6 +166,15 @@ export default function BillingPage() {
 
         {isOwner && loading && (
           <p className="text-sm text-text-secondary">{t.loading}</p>
+        )}
+
+        {isOwner && data && returnedFromPayment && data.status !== "active" && (
+          <div className="bg-bg-card border border-accent rounded-2xl p-4 flex items-center justify-between gap-3">
+            <p className="text-sm text-text-primary">{t.paymentReturn.confirming}</p>
+            <Button variant="secondary" onClick={() => refresh()} disabled={loading}>
+              {t.paymentReturn.refresh}
+            </Button>
+          </div>
         )}
 
         {isOwner && data && (
@@ -209,69 +234,37 @@ export default function BillingPage() {
               )}
             </div>
 
-            {/* Plan picker */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {plans
-                .filter((p) => p.purchasable || p.key === "multi_branch")
-                .map((plan) => {
-                  const k = plan.key;
-                  const content = planContent(k);
-                  if (!content) return null;
-                  const isCurrent = data.plan === k && data.status === "active";
-                  return (
-                    <div
-                      key={k}
-                      className="bg-bg-card border border-border rounded-2xl p-5 flex flex-col"
-                    >
-                      <div className="mb-3">
-                        <h3 className="text-lg font-bold text-text-primary">
-                          {content.label}
-                        </h3>
-                        <p className="text-xs text-text-secondary mt-0.5">
-                          {content.tagline}
-                        </p>
-                      </div>
-                      <div className="mb-4">
-                        {plan.purchasable ? (
-                          <p className="text-3xl font-extrabold text-accent">
-                            {plan.monthlyEgp}{" "}
-                            <span className="text-sm font-normal text-text-secondary">
-                              {t.perMonth}
-                            </span>
-                          </p>
-                        ) : (
-                          <p className="text-sm text-text-secondary">
-                            {k === "multi_branch" ? t.comingSoon : t.dash}
-                          </p>
-                        )}
-                      </div>
-                      <ul className="space-y-1.5 mb-4 flex-1">
-                        {content.features.map((f: string) => (
-                          <li
-                            key={f}
-                            className="text-sm text-text-secondary flex items-start gap-2"
-                          >
-                            <CheckCircle className="w-4 h-4 text-accent shrink-0 mt-0.5" />
-                            <span>{f}</span>
-                          </li>
-                        ))}
-                      </ul>
-                      {plan.purchasable && (
-                        <Button
-                          onClick={() => subscribe(k)}
-                          disabled={isCurrent || busy || !data.paymobConfigured}
-                          loading={busy}
-                          className="w-full"
-                        >
-                          {isCurrent
-                            ? t.actions.currentPlan
-                            : t.actions.subscribeNow}
-                        </Button>
-                      )}
-                    </div>
-                  );
-                })}
-            </div>
+            {/* Plan picker — the same six period cards as the public pricing
+                section (components/pricing/PeriodPlanCards.tsx). Prices and
+                which plans are on sale come from platform_plans. */}
+            <PeriodPlanCards
+              plans={plans
+                .filter((p) => p.purchasable && isPeriodPlanKey(p.key))
+                .map((p) => ({
+                  key: p.key,
+                  periodMonths: p.periodMonths,
+                  priceEgp: p.priceEgp,
+                  listPriceEgp: p.listPriceEgp,
+                  badge: p.badge,
+                }))}
+              copy={dict.pricing.period}
+              baseMonthlyEgp={BASE_MONTHLY_EGP}
+              action={(plan, highlighted) => {
+                const isCurrent = data.plan === plan.key && data.status === "active";
+                return (
+                  <Button
+                    onClick={() => subscribe(plan.key as PlanKey)}
+                    disabled={isCurrent || busy || !data.paymobConfigured}
+                    loading={busy}
+                    variant={highlighted ? "primary" : "secondary"}
+                    className="w-full"
+                  >
+                    {isCurrent ? dict.pricing.period.ctaCurrent : dict.pricing.period.ctaSubscribe}
+                  </Button>
+                );
+              }}
+            />
+            <p className="text-xs text-text-secondary text-center">{dict.pricing.period.priceLocked}</p>
 
             {error && (
               <div className="bg-danger-light text-danger rounded-lg p-3 text-sm">

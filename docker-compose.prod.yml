@@ -223,6 +223,11 @@ services:
       # one notification per employee per day (dedupe via link embedding
       # YYYY-MM-DD). Every 5 min so a late detection arrives promptly.
       ATTENDANCE_LATE_SWEEP_CRON: "*/5 * * * *"
+      # Renewal reminders with a pay link (apps/web/lib/billing/reminders.ts):
+      # 10/7/3/1 days before a trial or paid period ends, then 1/3/7 days
+      # after. Once a day, 07:00 UTC = 09:00–10:00 Cairo. Idempotent
+      # (billing_reminders_sent), so a re-run never double-sends.
+      BILLING_REMINDERS_CRON: "0 7 * * *"
     entrypoint:
       - sh
       - -c
@@ -261,8 +266,9 @@ services:
           echo "$$REPORTS_TICK_CRON /usr/local/bin/poke-cron.sh /api/cron/reports-tick reports-tick >> /var/log/cron.log 2>&1"
           echo "$$LOW_STOCK_SWEEP_CRON /usr/local/bin/poke-cron.sh /api/cron/low-stock-sweep low-stock-sweep >> /var/log/cron.log 2>&1"
           echo "$$ATTENDANCE_LATE_SWEEP_CRON /usr/local/bin/poke-cron.sh /api/cron/attendance-late-sweep attendance-late-sweep >> /var/log/cron.log 2>&1"
+          echo "$$BILLING_REMINDERS_CRON /usr/local/bin/poke-cron.sh /api/cron/billing-reminders billing-reminders >> /var/log/cron.log 2>&1"
         } > /etc/crontabs/root
-        echo "[cron] target: $$CRON_TARGET_URL — 11 jobs scheduled"
+        echo "[cron] target: $$CRON_TARGET_URL — 12 jobs scheduled"
         exec tini -- crond -f -d 8
 
   backup:

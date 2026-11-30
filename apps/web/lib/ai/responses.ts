@@ -525,6 +525,11 @@ export interface AgentUsage {
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
+  /** Part of promptTokens served from the provider's prompt cache (billed at
+   *  a fraction of the input price). */
+  cachedTokens?: number;
+  /** Hidden reasoning tokens, billed as output. */
+  thinkingTokens?: number;
 }
 
 export interface AgentResponse {

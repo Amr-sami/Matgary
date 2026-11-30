@@ -21,7 +21,7 @@ import { Modal } from "../ui/Modal";
 import { EmployeeFormModal } from "./EmployeeFormModal";
 import { type Permission } from "@/lib/permissions";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
-import { usePermissionCopy } from "@/components/i18n/usePermissionCopy";
+import { LevelPicker, useLevelLabel } from "@/components/team/LevelPicker";
 
 type Toast = { type: "success" | "error"; message: string };
 
@@ -722,7 +722,7 @@ function MemberRow({
 }: RowProps) {
   const dict = useDictionary();
   const t = dict.app.teamAdmin;
-  const permissionCopy = usePermissionCopy();
+  const levelLabel = useLevelLabel();
   const [editing, setEditing] = useState(false);
   const [perms, setPerms] = useState<Permission[]>(member.permissions);
 
@@ -783,7 +783,7 @@ function MemberRow({
                     : "bg-gray-100 text-text-secondary"
                 }`}
               >
-                {isOwnerRow ? t.role.owner : t.role.staff}
+                {isOwnerRow ? t.role.owner : levelLabel(member.permissions) ?? t.role.staff}
               </span>
               {member.mustChangePassword && !isOwnerRow && (
                 <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-orange-50 text-orange-700">
@@ -866,30 +866,7 @@ function MemberRow({
 
       {editing && !isOwnerRow && (
         <div className="mt-3 ms-14 rounded-xl border border-border p-4 bg-bg-main/60 space-y-3">
-          {permissionCopy.groups.map((group) => (
-            <div key={group.title}>
-              <p className="text-xs font-medium text-text-secondary mb-1.5">{group.title}</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
-                {group.permissions.map((p) => (
-                  <label
-                    key={p}
-                    className="flex items-start gap-2 text-sm rounded-md p-1.5 hover:bg-white cursor-pointer transition-colors"
-                  >
-                    <input
-                      type="checkbox"
-                      className="mt-0.5 accent-accent w-4 h-4"
-                      checked={perms.includes(p)}
-                      onChange={() => {
-                        if (perms.includes(p)) setPerms(perms.filter((x) => x !== p));
-                        else setPerms([...perms, p]);
-                      }}
-                    />
-                    <span>{permissionCopy.labels[p]}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          ))}
+          <LevelPicker value={perms} onChange={setPerms} disabled={busy} />
           <div className="flex justify-end pt-1">
             <Button size="sm" onClick={save}>
               <Save className="w-4 h-4 me-1" />

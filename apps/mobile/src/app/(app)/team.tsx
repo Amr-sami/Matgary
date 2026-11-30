@@ -17,6 +17,7 @@ import { useSession } from "@/stores/session";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing, MIN_TOUCH } from "@/theme/tokens";
 import { t } from "@/i18n";
+import { levelOf } from "@/components/team/PermissionPicker";
 
 const ROLE = (): Record<string, string> => ({
   owner: t("mobile.common.owner"),
@@ -171,10 +172,7 @@ export default function TeamScreen() {
                     <Text numberOfLines={1} style={styles.meta}>
                       {isOwner
                         ? t("mobile.team.memberMetaOwner", { email: m.loginEmail })
-                        : t(`mobile.team.memberMeta${countForm(m.permissions.length)}`, {
-                            email: m.loginEmail,
-                            n: m.permissions.length,
-                          })}
+                        : m.loginEmail}
                     </Text>
                     {m.mustChangePassword ? (
                       <View style={styles.mustChange}>
@@ -183,7 +181,14 @@ export default function TeamScreen() {
                     ) : null}
                   </View>
                   <Badge
-                    label={ROLE()[m.role] ?? m.role}
+                    label={
+                      isOwner
+                        ? ROLE().owner
+                        : (() => {
+                            const level = levelOf(m.permissions);
+                            return level ? t(`mobile.team.levels.${level}.title`) : ROLE()[m.role] ?? m.role;
+                          })()
+                    }
                     variant={isOwner ? "accent" : "neutral"}
                   />
                   <ChevronForward />

@@ -430,12 +430,18 @@ export type { BranchContext };
  * cannot resolve a branch. The web UI was the sole gate. A native client is not
  * the UI, so a staff member without `record_sales` could POST a sale by hand.
  *
- * AUDIT MODE FIRST (doc 01 §9 step 10). Enforcing on day one would lock out
- * any staff row whose permissions array was never curated because nothing ever
- * read it. So until PERMISSION_ENFORCE_WRITES=1, a denial is logged with
- * enough context to find the row and the request proceeds. Run it for a week,
- * grep the logs, fix the rows, then flip the flag.
+ * Enforced by default since staff levels (a denial answers 403 and is logged).
+ * PERMISSION_ENFORCE_WRITES=0 falls back to audit mode: log and let through.
  */
+/**
+ * Staff levels (lib/permissions.ts STAFF_LEVELS) made every permission set
+ * deliberate, so writes are enforced by default now. PERMISSION_ENFORCE_WRITES=0
+ * is the emergency switch back to audit mode (log and let through).
+ */
+function enforceWrites(): boolean {
+  return process.env.PERMISSION_ENFORCE_WRITES !== "0";
+}
+
 export async function requirePermissionWithBranch(perm: Permission): Promise<
   | { ok: true; ctx: AuthedBranchContext }
   | { ok: false; response: NextResponse }
@@ -444,7 +450,7 @@ export async function requirePermissionWithBranch(perm: Permission): Promise<
   if (!auth.ok) return auth;
   if (can(auth.ctx, perm)) return auth;
 
-  const enforce = process.env.PERMISSION_ENFORCE_WRITES === "1";
+  const enforce = enforceWrites();
   logger.warn({
     event: enforce ? "permission.denied" : "permission.would_deny",
     permission: perm,
@@ -501,7 +507,7 @@ export async function requirePermissionAudited(perm: Permission): Promise<
   if (!auth.ok) return auth;
   if (can(auth.ctx, perm)) return auth;
 
-  const enforce = process.env.PERMISSION_ENFORCE_WRITES === "1";
+  const enforce = enforceWrites();
   logger.warn({
     event: enforce ? "permission.denied" : "permission.would_deny",
     permission: perm,

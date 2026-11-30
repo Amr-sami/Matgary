@@ -9,6 +9,7 @@ import {
   getTenantCounts,
   getTenantTopCategories,
 } from "@/lib/admin/tenant-counts";
+import { getTenantAiUsage } from "@/lib/admin/ai-usage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,6 +29,7 @@ export async function GET(
     presence,
     counts,
     topCategories,
+    aiUsage,
   ] = await Promise.all([
     getTenantDetail(id),
     computeHealthFlags(id),
@@ -36,6 +38,7 @@ export async function GET(
     getTenantPresence(id),
     getTenantCounts(id),
     getTenantTopCategories(id),
+    getTenantAiUsage(id).catch(() => null),
   ]);
   if (!detail) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -48,6 +51,7 @@ export async function GET(
       ? { health: healthRisk.health, risk: healthRisk.risk }
       : null,
     presence,
+    aiUsage,
     counts: {
       ...detail.counts,
       ...counts,

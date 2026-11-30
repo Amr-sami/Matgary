@@ -62,6 +62,9 @@ export interface ProviderUsage {
   totalTokens: number;
   /** Provider-reported cached input tokens, when available (Gemini). */
   cachedTokens?: number;
+  /** Hidden reasoning ("thinking") tokens — billed as output, not part of
+   *  completionTokens (Gemini `thoughtsTokenCount`). */
+  thinkingTokens?: number;
 }
 
 export interface ChatResponse {

@@ -1,11 +1,12 @@
-import { and, desc, eq } from "drizzle-orm";
-import { withTenant } from "@/lib/db";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { db, withTenant } from "@/lib/db";
 import { paymentAttempts, subscriptions } from "@/lib/db/schema";
 import type { SubscriptionRow, PaymentAttemptRow } from "@/lib/db/schema";
 import {
   PAYMENT_GRACE_DAYS,
   PLANS,
   type PlanKey,
+  periodEndFrom,
   trialEndsFromNow,
 } from "@/lib/payments/plans";
 
@@ -224,10 +225,39 @@ export async function settleAttempt(input: SettleInput): Promise<void> {
 
     // 3. Update subscription state.
     if (input.success) {
-      const periodStart = new Date();
-      const periodEnd = new Date(periodStart);
-      periodEnd.setMonth(periodEnd.getMonth() + 1);
-      const planAmount = PLANS[input.planKey]?.monthlyEgp ?? input.amountEgp;
+      // Checkouts the owner opened and never finished are not "awaiting
+      // confirmation" any more once a payment went through.
+      await tx
+        .update(paymentAttempts)
+        .set({ status: "abandoned", settledAt })
+        .where(
+          and(
+            eq(paymentAttempts.tenantId, input.tenantId),
+            eq(paymentAttempts.status, "pending"),
+            ne(paymentAttempts.paymobOrderId, input.paymobOrderId),
+          ),
+        );
+      // Paying early never loses days: a still-running paid period — or the
+      // free trial — is extended from its end, not from today.
+      const [current] = await tx
+        .select({
+          status: subscriptions.status,
+          endsAt: subscriptions.currentPeriodEndsAt,
+          trialEndsAt: subscriptions.trialEndsAt,
+        })
+        .from(subscriptions)
+        .where(eq(subscriptions.tenantId, input.tenantId))
+        .limit(1);
+      const now = new Date();
+      const runningEnd =
+        current?.status === "active" && current.endsAt && current.endsAt > now
+          ? current.endsAt
+          : current?.status === "trialing" && current.trialEndsAt > now
+            ? current.trialEndsAt
+            : null;
+      const periodStart = runningEnd ?? now;
+      const periodEnd = periodEndFrom(periodStart, PLANS[input.planKey]?.periodMonths ?? 1);
+      const planAmount = input.amountEgp || PLANS[input.planKey]?.priceEgp || PLANS[input.planKey]?.monthlyEgp || 0;
       await tx
         .update(subscriptions)
         .set({
@@ -289,3 +319,10 @@ export async function cancelSubscription(tenantId: string): Promise<void> {
 // Re-exported just so the activity log import path stays flat.
 export type { PaymentAttemptRow };
 
+
+/** Founder lifetime licences sold so far, across all stores (0073). */
+export async function countActiveLifetimeSubscriptions(): Promise<number> {
+  const res = (await db.execute(sql`select lifetime_licences_sold() as n`)) as unknown;
+  const rows = Array.isArray(res) ? res : ((res as { rows?: unknown[] }).rows ?? []);
+  return Number((rows[0] as { n?: number | string } | undefined)?.n ?? 0);
+}

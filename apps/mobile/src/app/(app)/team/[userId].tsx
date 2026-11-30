@@ -26,7 +26,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Field } from "@/components/ui/Field";
 import { Segmented } from "@/components/ui/Segmented";
 import { Sheet } from "@/components/ui/Sheet";
-import { PermissionPicker } from "@/components/team/PermissionPicker";
+import { PermissionPicker, levelOf } from "@/components/team/PermissionPicker";
 import { money, shortDate } from "@/lib/format";
 import { useSession } from "@/stores/session";
 import { RTL_TEXT } from "@/theme/rtl";
@@ -124,11 +124,6 @@ function hhmm(iso: string | null | undefined): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
-
-/** Arabic counts 1 / 2 / 3–10 / 11+ differently; the dictionary carries One/Two/Few beside the default. */
-function countForm(n: number): string {
-  return n === 1 ? "One" : n === 2 ? "Two" : n >= 3 && n <= 10 ? "Few" : "";
 }
 
 export default function TeamMemberScreen() {
@@ -373,7 +368,14 @@ export default function TeamMemberScreen() {
             <Text style={styles.name}>{member.displayName || member.username}</Text>
             <Text style={styles.handle}>{member.loginEmail}</Text>
             <View style={styles.badges}>
-              <Badge label={ROLE()[member.role] ?? member.role} variant={targetIsOwner ? "accent" : "neutral"} />
+              <Badge
+                label={
+                  !targetIsOwner && levelOf(member.permissions)
+                    ? t(`mobile.team.levels.${levelOf(member.permissions)}.title`)
+                    : ROLE()[member.role] ?? member.role
+                }
+                variant={targetIsOwner ? "accent" : "neutral"}
+              />
               {member.mustChangePassword ? (
                 <Badge label={t("app.teamAdmin.role.mustChange")} variant="lowstock" />
               ) : null}
@@ -406,9 +408,6 @@ export default function TeamMemberScreen() {
               <Text style={styles.hint}>{t("mobile.team.ownerAllPermissions")}</Text>
             ) : (
               <>
-                <Text style={styles.hint}>
-                  {t(`mobile.team.permissionsCount${countForm(effectivePerms.size)}`, { n: effectivePerms.size })}
-                </Text>
                 {!meIsOwner ? (
                   <Text style={styles.hint}>{t("mobile.team.permissionsOwnerOnly")}</Text>
                 ) : null}

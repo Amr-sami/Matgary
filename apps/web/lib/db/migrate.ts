@@ -57,7 +57,8 @@ const PLAN_SEED = [
     tagline_ar: "متجر واحد — كل ما يحتاجه عملك",
     tagline_en: "Single store — everything your business needs",
     monthly_egp: 299,
-    purchasable: true,
+    // Retired by 0072 (period plans m1…lifetime replace it).
+    purchasable: false,
     features_ar: [
       "نقطة بيع، مخزون، فواتير، تقارير",
       "إدارة الموظفين والصلاحيات",

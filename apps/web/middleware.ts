@@ -137,6 +137,10 @@ const PUBLIC_PATHS = new Set<string>([
   // stays gated. Meta posts here without our session; the route enforces
   // its own X-Hub-Signature-256 + verify-token checks.
   "/api/whatsapp/webhook",
+  // Payment provider callbacks — called by Paymob / EasyKash without our
+  // session; each route verifies its own HMAC before touching anything.
+  "/api/billing/paymob/webhook",
+  "/api/billing/easykash/callback",
   // Health + readiness probes — must be reachable by orchestrator / nginx
   // upstream check without a session cookie. Both routes are no-tenant.
   "/healthz",
@@ -147,6 +151,11 @@ const PUBLIC_PATHS = new Set<string>([
   "/service-paused",
 ]);
 const PUBLIC_PREFIXES = [
+  // Pay-by-link (lib/billing/pay-links.ts): the emailed link is the only
+  // authority — the page and its checkout route resolve the token themselves
+  // and can only start a checkout for that one store.
+  "/pay/",
+  "/api/pay/",
   "/api/auth",
   // Native sign-in / refresh: these MINT a session, so they cannot require one.
   "/api/v1/auth",

@@ -25,6 +25,7 @@ import { money } from "@/lib/format";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing } from "@/theme/tokens";
 import { t } from "@/i18n";
+import { useSession } from "@/stores/session";
 
 interface Overview {
   metrics: {
@@ -118,6 +119,7 @@ function rangeWindow(key: Range): { from: string; to: string } | null {
  * fixed on the web (session-record §1g); two-up is the correct layout here.
  */
 export default function InsightsScreen() {
+  const canUseAi = useSession((st) => st.me?.permissions?.includes("use_ai_agent") ?? false);
   const router = useRouter();
   // `insights?tab=deep|staff` deep-links straight to a tab (notifications, dev probes).
   const params = useLocalSearchParams<{ tab?: string; range?: string; report?: string }>();
@@ -180,6 +182,7 @@ export default function InsightsScreen() {
       {/* AI entry — top-of-page hero so it reads as the primary way to query
           the store. The reports below are the structured drilldowns; this is
           the "just ask" door. */}
+      {canUseAi && (
       <Pressable
         onPress={() => router.push("/ai-chat")}
         accessibilityRole="button"
@@ -202,6 +205,7 @@ export default function InsightsScreen() {
         </View>
         <CaretRight size={18} color={colors.onAccent} weight="bold" />
       </Pressable>
+      )}
 
       <Segmented
         value={tab}

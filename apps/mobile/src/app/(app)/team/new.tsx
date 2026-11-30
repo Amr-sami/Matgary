@@ -30,7 +30,7 @@ import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field } from "@/components/ui/Field";
 import { Sheet } from "@/components/ui/Sheet";
-import { PermissionPicker } from "@/components/team/PermissionPicker";
+import { LEVEL_PERMISSIONS, PermissionPicker } from "@/components/team/PermissionPicker";
 import { errorText as sharedErrorText } from "@/lib/errors";
 import { validateNewMember, type FieldError } from "./_new-validate";
 import { useSession } from "@/stores/session";
@@ -74,7 +74,7 @@ export default function NewTeamMemberScreen() {
   const [phone, setPhone] = useState("");
   const [nationalId, setNationalId] = useState("");
   const [address, setAddress] = useState("");
-  const [permissions, setPermissions] = useState<string[]>([]);
+  const [permissions, setPermissions] = useState<string[]>(() => [...LEVEL_PERMISSIONS.cashier]);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
   const [created, setCreated] = useState<{

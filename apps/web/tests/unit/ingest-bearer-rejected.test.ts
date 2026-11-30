@@ -178,7 +178,7 @@ describe("requirePermissionWithBranchEnforced (05 §4.3)", () => {
   });
 
   it("the audited helper lets the same caller through in audit mode (contrast)", async () => {
-    delete process.env.PERMISSION_ENFORCE_WRITES;
+    process.env.PERMISSION_ENFORCE_WRITES = "0";
     req.authorization = await bearerFor("staff", ["record_sales"]);
     const r = await requirePermissionWithBranch("confirm_collections");
     expect(r.ok).toBe(true);

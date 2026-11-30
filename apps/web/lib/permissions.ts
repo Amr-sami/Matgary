@@ -68,7 +68,9 @@ export type Permission =
   | "view_profit"
   | "manage_expense_categories"
   | "manage_recurring_expenses"
-  | "manage_money_movements";
+  | "manage_money_movements"
+  // The AI agent (chat, voice, insights it reads): admin level and owner only.
+  | "use_ai_agent";
 
 export const ALL_PERMISSIONS: Permission[] = [
   "view_dashboard",
@@ -109,6 +111,7 @@ export const ALL_PERMISSIONS: Permission[] = [
   "manage_expense_categories",
   "manage_recurring_expenses",
   "manage_money_movements",
+  "use_ai_agent",
 ];
 
 export const PERMISSION_LABELS: Record<Permission, string> = {
@@ -150,6 +153,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   manage_expense_categories: "إدارة أقسام المصاريف",
   manage_recurring_expenses: "إدارة المصاريف الدورية",
   manage_money_movements: "إدارة الحركات المالية",
+  use_ai_agent: "المساعد الذكي",
 };
 
 export interface PermissionGroup {
@@ -229,6 +233,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       "manage_expense_categories",
       "manage_recurring_expenses",
       "manage_money_movements",
+      "use_ai_agent",
     ],
   },
 ];
@@ -269,4 +274,61 @@ export function canAny(
   perms: Permission[],
 ): boolean {
   return perms.some((p) => can(principal, p));
+}
+
+/**
+ * Staff levels — the owner picks one of three for each employee instead of
+ * ticking 39 boxes, so every level sees one fixed app. Each level holds every
+ * permission of the level below it. Billing stays owner-only (role check),
+ * so "admin" is the owner's powers minus the subscription.
+ */
+export type StaffLevel = "cashier" | "supervisor" | "admin";
+
+export const STAFF_LEVELS: StaffLevel[] = ["cashier", "supervisor", "admin"];
+
+const CASHIER: Permission[] = [
+  "view_dashboard",
+  "view_inventory",
+  "view_sales",
+  "view_customers",
+  "record_sales",
+  "request_leave",
+  "attendance_self_manual",
+];
+
+const SUPERVISOR: Permission[] = [
+  ...CASHIER,
+  "modify_sales",
+  "view_returns",
+  "manage_returns",
+  "manage_inventory",
+  "manage_catalog",
+  "view_inventory_counts",
+  "manage_inventory_counts",
+  "view_suppliers",
+  "manage_suppliers",
+  "view_purchases",
+  "manage_purchases",
+  "view_expenses",
+  "manage_expenses",
+  "view_collections",
+  "confirm_collections",
+  "view_insights",
+  "manage_tasks",
+];
+
+export const LEVEL_PERMISSIONS: Record<StaffLevel, Permission[]> = {
+  cashier: CASHIER,
+  supervisor: SUPERVISOR,
+  admin: [...ALL_PERMISSIONS],
+};
+
+/** The level whose permission set matches exactly, or null for a custom set. */
+export function levelOf(permissions: readonly string[]): StaffLevel | null {
+  const have = new Set(permissions);
+  for (const level of [...STAFF_LEVELS].reverse()) {
+    const want = LEVEL_PERMISSIONS[level];
+    if (want.length === have.size && want.every((p) => have.has(p))) return level;
+  }
+  return null;
 }

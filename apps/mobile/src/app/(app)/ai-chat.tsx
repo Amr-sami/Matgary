@@ -328,9 +328,10 @@ export default function AiChatScreen() {
       setMessages((prev) => appendUnique(prev, msg));
     },
     onError: (e) => {
-      // Four distinct states the user can act on differently:
+      // Distinct states the user can act on differently:
       //   • AI_DISABLED  — server has no key (owner action)
       //   • AI_BUSY      — Groq TPM rate-limit (brief wait, then retry)
+      //   • AI_QUOTA_REACHED — this month's fair-use questions are used up
       //   • timeout      — our 90s ceiling hit (server likely still working;
       //                    retrying immediately would duplicate work on Groq)
       //   • else         — real failure (surface generic message)
@@ -341,6 +342,8 @@ export default function AiChatScreen() {
           ? t("mobile.insights.ai.errorDisabled")
           : code === "AI_BUSY"
             ? t("mobile.insights.ai.errorBusy")
+            : code === "AI_QUOTA_REACHED"
+              ? t("mobile.insights.ai.errorQuota")
             : kind === "timeout"
               ? t("mobile.insights.ai.errorTimeout")
               : t("mobile.insights.ai.errorFailed"),

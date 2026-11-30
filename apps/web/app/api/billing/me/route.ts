@@ -5,6 +5,7 @@ import {
   listPaymentAttempts,
 } from "@/lib/repo/subscriptions";
 import { isPaymobConfigured } from "@/lib/payments/paymob";
+import { isEasyKashConfigured } from "@/lib/payments/easykash";
 
 export async function GET() {
   // A lapsed subscription is exactly when this screen must render — the
@@ -17,12 +18,18 @@ export async function GET() {
 
   return NextResponse.json({
     ...sub,
-    paymobConfigured: isPaymobConfigured(),
+    // "Can the owner pay?" — either provider counts (field name kept for clients).
+    paymobConfigured: isPaymobConfigured() || isEasyKashConfigured(),
     history: history.map((h) => ({
       id: h.id,
       paymobOrderId: h.paymobOrderId,
       amountEgp: h.amountEgp,
-      status: h.status,
+      // A checkout left open for a day was never paid — show it as such
+      // rather than "awaiting confirmation" forever.
+      status:
+        h.status === "pending" && Date.now() - new Date(h.attemptedAt).getTime() > 24 * 60 * 60 * 1000
+          ? "abandoned"
+          : h.status,
       failureReason: h.failureReason,
       attemptedAt: h.attemptedAt,
       settledAt: h.settledAt,

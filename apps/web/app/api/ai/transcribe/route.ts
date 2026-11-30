@@ -55,7 +55,7 @@ const RATE_LIMIT = { limit: 20, windowSec: 60 };
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const requestId = newRequestId();
-  const auth = await requirePermission("view_insights");
+  const auth = await requirePermission("use_ai_agent");
   if (!auth.ok) {
     auth.response.headers.set("X-Ai-Request-Id", requestId);
     return auth.response;

@@ -5,6 +5,7 @@ import { NotificationBell } from "./NotificationBell";
 import { OfflineChip } from "./OfflineChip";
 import { t } from "@/i18n";
 import { guideRef } from "@/stores/guide";
+import { useSession } from "@/stores/session";
 import { colors, spacing } from "@/theme/tokens";
 
 /** The custom AI-bot icon (bundled PNG). `tintColor` lets us keep one asset
@@ -19,6 +20,8 @@ const CHAT_AI_ICON = require("../../../assets/images/ai-bot.png");
  */
 export function HeaderAccessories() {
   const router = useRouter();
+  // The AI agent is for the admin level and the owner (use_ai_agent).
+  const canUseAi = useSession((st) => st.me?.permissions?.includes("use_ai_agent") ?? false);
   return (
     <View style={styles.row}>
       <OfflineChip />
@@ -27,6 +30,7 @@ export function HeaderAccessories() {
           sit in a compact sub-row so they read as one action cluster. The
           outer `spacer` keeps the OfflineChip distant on the far side. */}
       <View style={styles.actions}>
+        {canUseAi && (
         <Pressable
           ref={guideRef("ai")}
           onPress={() => router.push("/ai-chat")}
@@ -43,6 +47,7 @@ export function HeaderAccessories() {
             // asset blue without us shipping a pre-coloured variant.
           />
         </Pressable>
+        )}
         {/* Wrapped so the first-visit guide can find the bell (stores/guide.ts). */}
         <View ref={guideRef("bell")} collapsable={false}>
           <NotificationBell />

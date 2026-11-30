@@ -320,7 +320,7 @@ export async function runAgent(
   const toolsCalled: string[] = [];
   const groundingIndex: ToolResultIndex = emptyIndex();
   let roundsUsed = 0;
-  let totalUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+  let totalUsage: AgentUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0, cachedTokens: 0, thinkingTokens: 0 };
 
   try {
   for (let round = 0; round < MAX_ROUNDS; round++) {
@@ -363,6 +363,8 @@ export async function runAgent(
       promptTokens: totalUsage.promptTokens + res.usage.promptTokens,
       completionTokens: totalUsage.completionTokens + res.usage.completionTokens,
       totalTokens: totalUsage.totalTokens + res.usage.totalTokens,
+      cachedTokens: (totalUsage.cachedTokens ?? 0) + (res.usage.cachedTokens ?? 0),
+      thinkingTokens: (totalUsage.thinkingTokens ?? 0) + (res.usage.thinkingTokens ?? 0),
     };
 
     conversation.push({

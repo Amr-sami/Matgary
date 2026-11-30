@@ -19,7 +19,7 @@ import { consumePending } from "@/lib/ai/write/pending";
  *   { token: string }
  *
  * Lifecycle (F-plan §22, enforced here):
- *   1. requirePermission("view_insights") — only authenticated AI users.
+ *   1. requirePermission("use_ai_agent") — only authenticated AI users.
  *   2. consumePending() atomically marks the server-side row consumed. Fails
  *      on: INVALID_TOKEN / NOT_FOUND / EXPIRED / ALREADY_CONSUMED /
  *      TENANT_MISMATCH / USER_MISMATCH / HMAC_MISMATCH.
@@ -120,7 +120,7 @@ const OPERATION_PERMISSION: Record<string, "manage_inventory" | "record_sales"> 
 
 export async function POST(req: NextRequest) {
   const requestId = newRequestId();
-  const r = await requirePermission("view_insights");
+  const r = await requirePermission("use_ai_agent");
   if (!r.ok) {
     r.response.headers.set("X-Ai-Request-Id", requestId);
     return r.response;

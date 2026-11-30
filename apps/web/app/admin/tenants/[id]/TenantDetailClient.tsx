@@ -26,7 +26,21 @@ interface SalesPerformance {
   paymentMix: { cash: string; card: string; instapay: string; wallet: string; deferred: string };
 }
 
+interface AiUsageData {
+  limit: number;
+  currentMonth: string;
+  months: Array<{
+    month: string;
+    questions: number;
+    promptTokens: number;
+    cachedTokens: number;
+    outputTokens: number;
+    estCostUsd: number;
+  }>;
+}
+
 interface Detail {
+  aiUsage?: AiUsageData | null;
   tenant: {
     id: string;
     name: string;
@@ -205,6 +219,13 @@ export function TenantDetailClient({ id }: { id: string }) {
         counts={data.counts}
         t={(dict.app.admin.tenants.detail as unknown as { usage: Record<string, unknown> }).usage}
       />
+
+      {data.aiUsage && (
+        <AiUsageCard
+          data={data.aiUsage}
+          t={(dict.app.admin.tenants.detail as unknown as { aiUsage: Record<string, string> }).aiUsage}
+        />
+      )}
 
       {/* Identity header */}
       <header className="bg-white rounded-2xl border border-border p-5">
@@ -728,6 +749,80 @@ function UsageCard({
           </ul>
         )}
       </div>
+    </section>
+  );
+}
+
+/** AI assistant questions vs the monthly limit, tokens and estimated cost. */
+function AiUsageCard({ data, t }: { data: AiUsageData; t: Record<string, string> }) {
+  const current = data.months.find((m) => m.month === data.currentMonth);
+  const used = current?.questions ?? 0;
+  const pct = data.limit > 0 ? Math.min(100, (used / data.limit) * 100) : 0;
+  const fmt = (n: number) => n.toLocaleString("en-US");
+  const usd = (n: number) => `$${n.toFixed(2)}`;
+  const cacheRate = (m: AiUsageData["months"][number]) =>
+    m.promptTokens > 0 ? `${Math.round((m.cachedTokens / m.promptTokens) * 100)}%` : "—";
+  return (
+    <section className="bg-white rounded-2xl border border-border p-5 space-y-4">
+      <h2 className="text-sm font-semibold">{t.title}</h2>
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+        <div className="rounded-xl border border-border p-3">
+          <p className="text-[11px] text-text-secondary uppercase tracking-wider">{t.questionsThisMonth}</p>
+          <p className="text-2xl font-bold mt-1 tabular-nums" dir="ltr">
+            {fmt(used)}
+            <span className="text-sm text-text-secondary font-medium">
+              {" / "}
+              {data.limit > 0 ? fmt(data.limit) : t.unlimited}
+            </span>
+          </p>
+          {data.limit > 0 && (
+            <div className="h-1 rounded bg-bg-main overflow-hidden mt-2">
+              <div className={pct >= 100 ? "h-full bg-danger" : "h-full bg-accent"} style={{ width: `${Math.max(2, pct)}%` }} />
+            </div>
+          )}
+        </div>
+        <div className="rounded-xl border border-border p-3">
+          <p className="text-[11px] text-text-secondary uppercase tracking-wider">{t.estCostThisMonth}</p>
+          <p className="text-2xl font-bold mt-1 tabular-nums" dir="ltr">{usd(current?.estCostUsd ?? 0)}</p>
+        </div>
+        <div className="rounded-xl border border-border p-3">
+          <p className="text-[11px] text-text-secondary uppercase tracking-wider">{t.costPerQuestion}</p>
+          <p className="text-2xl font-bold mt-1 tabular-nums" dir="ltr">
+            {current && current.questions > 0 ? `$${(current.estCostUsd / current.questions).toFixed(4)}` : "—"}
+          </p>
+        </div>
+      </div>
+      {data.months.length === 0 ? (
+        <p className="text-xs text-text-secondary">{t.empty}</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-[11px] text-text-secondary uppercase tracking-wider">
+                <th className="text-start font-medium pb-2">{t.month}</th>
+                <th className="text-end font-medium pb-2">{t.questions}</th>
+                <th className="text-end font-medium pb-2">{t.inputTokens}</th>
+                <th className="text-end font-medium pb-2">{t.cached}</th>
+                <th className="text-end font-medium pb-2">{t.outputTokens}</th>
+                <th className="text-end font-medium pb-2">{t.estCost}</th>
+              </tr>
+            </thead>
+            <tbody className="tabular-nums" dir="ltr">
+              {data.months.map((m) => (
+                <tr key={m.month} className="border-t border-border">
+                  <td className="py-1.5 text-start">{m.month.slice(0, 7)}</td>
+                  <td className="py-1.5 text-end">{fmt(m.questions)}</td>
+                  <td className="py-1.5 text-end">{fmt(m.promptTokens)}</td>
+                  <td className="py-1.5 text-end">{cacheRate(m)}</td>
+                  <td className="py-1.5 text-end">{fmt(m.outputTokens)}</td>
+                  <td className="py-1.5 text-end font-semibold">{usd(m.estCostUsd)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="text-[11px] text-text-secondary">{t.note}</p>
     </section>
   );
 }

@@ -104,10 +104,19 @@ export interface BillingPlan {
   purchasable: boolean;
   featuresAr: string[];
   featuresEn: string[];
+  /** Months one payment covers; 0 = lifetime (server 0072+). */
+  periodMonths?: number;
+  /** Total charged for the period, EGP. */
+  priceEgp?: number;
+  /** Honest struck-through price (845 × months; 1,200 for the monthly plan). */
+  listPriceEgp?: number | null;
+  /** "popular" | "best" | "founder" */
+  badge?: string | null;
 }
 
-/** The only plan `POST /api/billing/subscribe` accepts today (zod enum). */
-export type PurchasablePlanKey = "professional";
+/** The plans `POST /api/billing/subscribe` accepts (zod enum): one product,
+ *  six billing periods. */
+export type PurchasablePlanKey = "m1" | "m3" | "m6" | "m12" | "m24" | "lifetime";
 
 export async function getBilling(client: ApiClient): Promise<BillingMe> {
   return client.request<BillingMe>("/api/billing/me");
@@ -140,5 +149,23 @@ export async function startCheckout(
   return client.request<{ iframeUrl: string }>("/api/billing/subscribe", {
     method: "POST",
     body: { plan },
+  });
+}
+
+/**
+ * POST /api/billing/pay-link — the app never sells (App Store / Play rules):
+ * this emails the store owner a pay link with `plan` pre-selected, to finish
+ * on the web (EasyKash). Returns the masked address it went to.
+ *
+ * Owner-only (403); 429 after 5 per hour; 502 when the email didn't go out.
+ */
+export async function requestPayLink(
+  client: ApiClient,
+  plan?: PurchasablePlanKey | (string & {}),
+): Promise<{ sentTo: string }> {
+  return client.request<{ sentTo: string }>("/api/billing/pay-link", {
+    method: "POST",
+    body: plan ? { plan } : {},
+    noBranch: true,
   });
 }

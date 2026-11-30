@@ -15,6 +15,7 @@ import {
   smallint,
   date,
   doublePrecision,
+  bigint,
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
 
@@ -183,6 +184,53 @@ export const tenants = pgTable(
       .notNull()
       .default(sql`now()`),
   },
+);
+
+/** Pay-by-link (migration 0074): only the token's SHA-256 is stored. */
+export const billingPayLinks = pgTable("billing_pay_links", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id")
+    .notNull()
+    .references(() => tenants.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  reason: text("reason").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`now()`),
+});
+
+/** Which renewal reminder went out for which access end date (0074). */
+export const billingRemindersSent = pgTable(
+  "billing_reminders_sent",
+  {
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    accessEndsOn: date("access_ends_on").notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().default(sql`now()`),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.kind, t.accessEndsOn] })],
+);
+
+/** AI assistant usage per store per UTC month — fair-use limit + cost view.
+ *  RLS-scoped by tenant_id (migration 0071). */
+export const aiUsageMonthly = pgTable(
+  "ai_usage_monthly",
+  {
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    month: date("month").notNull(),
+    questions: integer("questions").notNull().default(0),
+    promptTokens: bigint("prompt_tokens", { mode: "number" }).notNull().default(0),
+    cachedTokens: bigint("cached_tokens", { mode: "number" }).notNull().default(0),
+    completionTokens: bigint("completion_tokens", { mode: "number" }).notNull().default(0),
+    thinkingTokens: bigint("thinking_tokens", { mode: "number" }).notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`now()`),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.month] })],
 );
 
 /** H12 — gravestone for deleted tenants. NOT scoped via tenant_id RLS
@@ -2467,6 +2515,13 @@ export const platformPlans = pgTable("platform_plans", {
   featuresAr: text("features_ar").array().notNull().default(sql`'{}'::text[]`),
   featuresEn: text("features_en").array().notNull().default(sql`'{}'::text[]`),
   sortOrder: integer("sort_order").notNull().default(0),
+  /** Months one payment covers; 0 = lifetime (migration 0072). */
+  periodMonths: integer("period_months").notNull().default(1),
+  /** Total charged for the period, EGP incl. VAT. */
+  priceEgp: integer("price_egp").notNull().default(0),
+  /** Struck-through reference price; null = none. */
+  listPriceEgp: integer("list_price_egp"),
+  badge: text("badge"),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .default(sql`now()`),

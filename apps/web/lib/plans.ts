@@ -28,6 +28,12 @@ export interface PublicPlan {
   featuresAr: string[];
   featuresEn: string[];
   sortOrder: number;
+  /** Months one payment covers; 0 = lifetime. */
+  periodMonths: number;
+  /** Total charged for the period, EGP. */
+  priceEgp: number;
+  listPriceEgp: number | null;
+  badge: string | null;
 }
 
 const CACHE_KEY = globalKey("plans", "public");
@@ -60,6 +66,10 @@ export async function getPlans(): Promise<PublicPlan[]> {
           featuresAr: r.featuresAr,
           featuresEn: r.featuresEn,
           sortOrder: r.sortOrder,
+          periodMonths: r.periodMonths,
+          priceEgp: r.priceEgp > 0 ? r.priceEgp : r.monthlyEgp * Math.max(1, r.periodMonths),
+          listPriceEgp: r.listPriceEgp ?? null,
+          badge: r.badge ?? null,
         }),
       );
     });
@@ -92,6 +102,10 @@ function fallbackPlans(): PublicPlan[] {
     featuresAr: p.features,
     featuresEn: p.features,
     sortOrder: i * 10,
+    periodMonths: p.periodMonths ?? 1,
+    priceEgp: p.priceEgp ?? p.monthlyEgp,
+    listPriceEgp: p.listPriceEgp ?? null,
+    badge: p.badge ?? null,
   }));
 }
 

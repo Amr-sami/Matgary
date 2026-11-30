@@ -65,7 +65,7 @@ const FAB_SIZE = 56;              // circle diameter
 const FAB_RADIUS = FAB_SIZE / 2;  // 28
 const FAB_ICON = 26;              // SVG icon drawn inside the circle
 const HUMP_GAP = 8;               // transparent gap between hump top and circle top
-const HUMP_DEPTH = FAB_RADIUS + HUMP_GAP; // 36 — how high the hump peaks above the normal bar top
+export const HUMP_DEPTH = FAB_RADIUS + HUMP_GAP; // 36 — how high the hump peaks above the normal bar top
 const HUMP_WIDTH = 140;           // ~2.5 × FAB_SIZE, matches the reference proportions
 const HUMP_SHOULDER = 36;         // horizontal run of the S-curve on each side
 

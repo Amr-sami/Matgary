@@ -688,6 +688,13 @@ const MESSAGES: Record<string, Dict> = {
     fr: "L'assistant IA n'est pas encore configuré pour votre boutique.",
     es: "El asistente de IA aún no está configurado para su tienda.",
   },
+  "error.aiQuotaReached": {
+    en: "You've used this month's {limit} AI questions. The assistant will be back at the start of next month.",
+    ar: "استخدمت أسئلة الذكاء الاصطناعي لهذا الشهر ({limit} سؤال). المساعد هيرجع أول الشهر الجاي.",
+    pt: "Você usou as {limit} perguntas de IA deste mês. O assistente volta no início do próximo mês.",
+    fr: "Vous avez utilisé les {limit} questions IA de ce mois. L'assistant revient au début du mois prochain.",
+    es: "Usaste las {limit} preguntas de IA de este mes. El asistente vuelve a inicios del próximo mes.",
+  },
   "error.aiBusy": {
     en: "The AI is a bit busy right now. Please try again in a moment.",
     ar: "الذكاء الاصطناعي مشغول حاليًا. حاول مرة أخرى بعد لحظات.",

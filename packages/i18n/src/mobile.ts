@@ -31,6 +31,9 @@ export const MOBILE_NAMESPACES = [
   "marketing.privacy",
   "marketing.terms",
   "marketing.contact",
+  // Plan names and price wording, shared with the website's pricing section
+  // (the app's Subscription screen). The rest of "pricing" stays web-only.
+  "pricing.period",
 ] as const;
 
 type Namespace = (typeof MOBILE_NAMESPACES)[number];
@@ -41,6 +44,7 @@ type TopLevel = Exclude<Namespace, `${string}.${string}`>;
 type TailOf<S, P extends string> = S extends `${P}.${infer T}` ? T : never;
 export type MobileDictionary = Pick<Full, TopLevel> & {
   marketing: Pick<Full["marketing"], TailOf<Namespace, "marketing">>;
+  pricing: Pick<Full["pricing"], TailOf<Namespace, "pricing">>;
 };
 
 /**

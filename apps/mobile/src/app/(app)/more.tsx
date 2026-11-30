@@ -63,8 +63,6 @@ const ITEMS = () =>
   { route: "/billing", label: t("app.billing.title"), icon: CreditCard, requires: null },
 ] as const);
 
-const TEAM_ANY = ["manage_team", "request_leave", "manage_leave"];
-
 export default function MoreScreen() {
   const router = useRouter();
   const me = useSession((s) => s.me);
@@ -80,7 +78,9 @@ export default function MoreScreen() {
 
   const visible = ITEMS().filter((i) => {
     if (i.route === "/tasks") return Boolean(me);
-    if (i.route === "/team") return TEAM_ANY.some((p) => allowed.has(p));
+    // Levels: only the admin level (manage_team) manages the team; everyone
+    // else reaches their own leave requests through the /leave row.
+    if (i.route === "/team") return Boolean(me?.isOwner) || allowed.has("manage_team");
     if (i.route === "/leave") return allowed.has("request_leave") || allowed.has("manage_leave");
     // Billing is owner-only on the web (app.billing.ownerOnly).
     if (i.route === "/billing") return Boolean(me?.isOwner);

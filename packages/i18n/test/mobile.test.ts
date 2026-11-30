@@ -141,9 +141,11 @@ test("the Metro resolver helper prunes ar.json/en.json exactly like pickNamespac
 });
 
 test("the subset is a real subset: web-only namespaces are gone", () => {
-  for (const ns of ["hero", "pricing", "faq", "showcase", "stats", "how", "cta", "nav", "meta"]) {
+  for (const ns of ["hero", "faq", "showcase", "stats", "how", "cta", "nav", "meta"]) {
     assert.equal(ns in mobileDictionaries.ar, false, ns);
   }
+  // Only the plan wording ("pricing.period") ships to the app.
+  assert.deepEqual(Object.keys(mobileDictionaries.ar.pricing), ["period"]);
   assert.equal("about" in mobileDictionaries.ar.marketing, false);
   assert.ok(mobileDictionaries.ar.marketing.privacy);
 });

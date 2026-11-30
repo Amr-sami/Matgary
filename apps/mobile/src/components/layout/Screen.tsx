@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useKeyboardInset } from "@/components/layout/useKeyboardInset";
 import { usePullRefresh } from "@/components/layout/usePullRefresh";
 import { HeaderAccessories } from "@/components/shell/HeaderAccessories";
+import { HUMP_DEPTH } from "@/components/layout/BottomNav";
 import { RTL, RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, spacing } from "@/theme/tokens";
 
@@ -47,6 +48,7 @@ export function Screen({
   title,
   subtitle,
   header,
+  footer,
   children,
   onRefresh,
   refreshing = false,
@@ -55,6 +57,8 @@ export function Screen({
   subtitle?: string;
   /** Fixed above the scroll region — BackLink / SettingsHeader. */
   header?: ReactNode;
+  /** Fixed under the scroll region, above the tab bar — a primary action. */
+  footer?: ReactNode;
   children: ReactNode;
   onRefresh?: () => void;
   refreshing?: boolean;
@@ -85,6 +89,7 @@ export function Screen({
         ) : null}
         {children}
       </ScrollView>
+      {footer ? <View style={styles.footer}>{footer}</View> : null}
     </View>
   );
 }
@@ -94,6 +99,15 @@ const styles = StyleSheet.create({
   // Same side padding as `content`; the content's own paddingTop is the gap
   // to the first row, so a SettingsHeader's marginBottom reads as it does inline.
   fixedHeader: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg },
+  // Clears the raised Sales button, whose hump rises HUMP_DEPTH above the bar.
+  footer: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: HUMP_DEPTH + spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    backgroundColor: colors.bg,
+  },
   scroll: { flex: 1 },
   content: {
     paddingTop: spacing.lg,

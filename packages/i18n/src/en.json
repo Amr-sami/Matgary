@@ -1046,7 +1046,8 @@
         "view_collections": "View transfers",
         "confirm_collections": "Confirm or reject transfers",
         "manage_collection_accounts": "Manage receiving accounts",
-        "receive_all_alerts": "Receive every alert"
+        "receive_all_alerts": "Receive every alert",
+        "use_ai_agent": "AI assistant"
       },
       "groups": {
         "pages": "Page access",
@@ -1987,6 +1988,21 @@
             "title": "Suspended",
             "reason": "Reason: {reason}",
             "noReason": "(no reason recorded)"
+          },
+          "aiUsage": {
+            "title": "AI assistant usage",
+            "questionsThisMonth": "Questions this month",
+            "unlimited": "no limit",
+            "estCostThisMonth": "Estimated cost this month",
+            "costPerQuestion": "Cost per question",
+            "empty": "This store hasn't used the AI assistant yet.",
+            "month": "Month",
+            "questions": "Questions",
+            "inputTokens": "Input tokens",
+            "cached": "Cached",
+            "outputTokens": "Output tokens",
+            "estCost": "Cost",
+            "note": "Estimated: tokens × the provider prices set in AI_PRICE_*_PER_M (defaults to Gemini Flash list prices)."
           }
         },
         "activity": {
@@ -2357,6 +2373,22 @@
         "currentLabel": "Current:",
         "cancel": "Cancel",
         "save": "Save"
+      },
+      "levels": {
+        "cashier": {
+          "title": "Cashier",
+          "body": "Sells and makes invoices, sees stock and customers, clocks in and requests leave."
+        },
+        "supervisor": {
+          "title": "Supervisor",
+          "body": "Everything a cashier does, plus stock, counts, purchases, suppliers, expenses, returns and reports without profit."
+        },
+        "admin": {
+          "title": "Admin",
+          "body": "Same as the owner: profit, finances, team, payroll, settings and the AI assistant. Only the subscription stays with the owner."
+        },
+        "custom": "This employee has custom permissions from the old setup. Pick a level.",
+        "note": "Each level gets everything in the level before it."
       }
     },
     "employeeForm": {
@@ -3398,7 +3430,8 @@
       "attemptStatus": {
         "pending": "Awaiting confirmation",
         "succeeded": "Paid",
-        "failed": "Payment failed"
+        "failed": "Payment failed",
+        "abandoned": "Not completed"
       },
       "plans": {
         "trial": {
@@ -3432,6 +3465,10 @@
             "Transfer inventory between branches"
           ]
         }
+      },
+      "paymentReturn": {
+        "confirming": "Confirming your payment… your plan activates a few seconds after the payment provider tells us.",
+        "refresh": "Refresh"
       }
     },
     "notificationSettings": {
@@ -4807,44 +4844,50 @@
   },
   "pricing": {
     "eyebrow": "Pricing",
-    "title": "One plan. Choose your billing.",
-    "subhead": "Same features in every plan — the only difference is the term and the total price.",
+    "title": "Every feature on every plan. Pick how long.",
+    "subhead": "The whole system on every plan — the longer you pay for, the more you save.",
     "recommended": "Recommended",
     "currency": "EGP",
-    "plans": {
-      "monthly": {
-        "name": "Monthly",
-        "price": "300",
-        "period": "/mo",
-        "cta": "Choose monthly"
+    "disclaimer": "Prices in EGP including VAT · your price is fixed for your whole subscription.",
+    "period": {
+      "names": {
+        "m1": "1 month",
+        "m3": "3 months",
+        "m6": "6 months",
+        "m12": "1 year",
+        "m24": "2 years",
+        "lifetime": "Lifetime"
       },
-      "yearly": {
-        "name": "Yearly",
-        "price": "2,500",
-        "period": "/yr",
-        "effective": "EGP 208 /mo effective",
-        "cta": "Choose yearly"
+      "currency": "EGP",
+      "perMonth": "/mo",
+      "youPay": "You pay {total}",
+      "insteadOf": "instead of",
+      "save": "Save EGP {amount}",
+      "savingLabel": {
+        "m12": "2 months free",
+        "m24": "6 months free"
       },
-      "threeYear": {
-        "name": "3 years",
-        "price": "6,000",
-        "period": " total",
-        "effective": "EGP 167 /mo effective",
-        "cta": "Choose 3 years"
-      }
-    },
-    "includedEyebrow": "What's included",
-    "includedTitle": "Every feature in every plan",
-    "includedBody": "There's no \"basic\" plan with features cut. Everyone gets the full system.",
-    "included": [
-      "Full point of sale",
-      "Unlimited inventory",
-      "Real-time reports and analytics",
-      "Team and permissions",
-      "WhatsApp receipts",
-      "Public catalog on a custom domain"
-    ],
-    "disclaimer": "Prices in Egyptian pounds — cancel any time."
+      "launchNote": "launch price",
+      "badges": {
+        "popular": "Most popular",
+        "best": "Best value",
+        "founder": "Founders"
+      },
+      "lifetimeTitle": "Lifetime — pay once",
+      "lifetimeOnce": "once",
+      "lifetimeEquals": "Equal to {months} months of monthly billing",
+      "lifetimeScarcity": "200 stores only",
+      "included": [
+        "Every feature",
+        "Unlimited products and staff",
+        "The AI assistant",
+        "Every future update included"
+      ],
+      "ctaTrial": "Start your free trial",
+      "ctaSubscribe": "Subscribe",
+      "ctaCurrent": "Your plan",
+      "priceLocked": "Your price is fixed for your whole subscription"
+    }
   },
   "faq": {
     "eyebrow": "FAQ",
@@ -6301,6 +6344,22 @@
           "forbidden": "You don't have permission to add members.",
           "generic": "Couldn't create member. Try again."
         }
+      },
+      "levels": {
+        "cashier": {
+          "title": "Cashier",
+          "body": "Sells and makes invoices, sees stock and customers, clocks in and requests leave."
+        },
+        "supervisor": {
+          "title": "Supervisor",
+          "body": "Everything a cashier does, plus stock, counts, purchases, suppliers, expenses, returns and reports without profit."
+        },
+        "admin": {
+          "title": "Admin",
+          "body": "Same as the owner: profit, finances, team, payroll, settings and the AI assistant. Only the subscription stays with the owner."
+        },
+        "custom": "This employee has custom permissions from the old setup. Pick a level.",
+        "note": "Each level gets everything in the level before it."
       }
     },
     "tasks": {
@@ -6446,7 +6505,8 @@
           "topCustomers": "Who are my top-spending customers?",
           "profit": "Is my gross profit growing or shrinking?",
           "online": "What share of my sales is online?"
-        }
+        },
+        "errorQuota": "You've used this month's AI questions. The assistant is back at the start of next month."
       },
       "deep": {
         "product": {
@@ -7828,6 +7888,113 @@
           "lowRam": "This phone doesn't let apps read notifications (Android 10 or older with low memory). You can confirm by hand."
         }
       }
+    },
+    "countdown": {
+      "endingTrial": "Your free trial is ending soon",
+      "endingPlan": "Your subscription is ending soon",
+      "lastDayTrial": "Today is the last day of your free trial",
+      "lastDayPlan": "Today is the last day of your subscription",
+      "bodyTrial": "Subscribe so your store keeps running without a break. All your data is saved.",
+      "bodyPlan": "Renew so your store keeps running without a break. All your data is saved.",
+      "unitMany": "days left",
+      "unitTwo": "days left",
+      "unitLastDay": "last day",
+      "seePlans": "See plans",
+      "later": "Later"
+    },
+    "subscription": {
+      "title": "Subscription",
+      "trialLabel": "Free trial",
+      "left": "{days} left",
+      "trialSub": "Then the store becomes view-only until you subscribe. Your data is kept.",
+      "activeLabel": "{plan} plan · active",
+      "cancelledLabel": "{plan} plan · cancelled",
+      "until": "until {date}",
+      "activeSub": "Your price is fixed until renewal. Renew early — the new period starts after the current one.",
+      "lifetimeValue": "Lifetime",
+      "lifetimeSub": "Your plan is for life — nothing to renew.",
+      "endedLabel": "Subscription ended",
+      "pastDueLabel": "Payment overdue",
+      "endedValue": "View-only",
+      "endedSub": "You can see your products and reports, but selling and editing are paused. All your data is kept.",
+      "sectionPick": "Pick a period — every plan has every feature",
+      "sectionRenew": "Renew or change the period",
+      "sectionComeback": "Get your store running again",
+      "yourPlan": "Your plan",
+      "ctaSubscribe": "Subscribe {plan} — EGP {total}",
+      "ctaRenew": "Renew {plan} — EGP {total}",
+      "ctaComeback": "Subscribe and sell again — EGP {total}",
+      "included": {
+        "all": "Every feature",
+        "unlimited": "Unlimited products and staff",
+        "ai": "The AI assistant",
+        "updates": "Every future update"
+      },
+      "vatNote": "Prices in EGP including VAT.",
+      "staffTitle": "Plans and payment are for the store owner",
+      "staffBody": "If the subscription is ending we'll tell the owner. Keep working as usual.",
+      "daysOne": "1 day",
+      "daysTwo": "2 days",
+      "daysFew": "{n} days",
+      "daysMany": "{n} days",
+      "noteEmail": "We'll email you a pay link — pay there with Vodafone Cash, Fawry or a card.",
+      "sentTitle": "Check your inbox",
+      "sentBody": "We've sent the pay link for the {plan} plan to {email}.",
+      "sentHint": "Open the email and tap “Pick your plan and pay”. Come back here after paying and your subscription will be active.",
+      "sentOk": "OK",
+      "sentFailed": "Couldn't send the email. Please try again shortly.",
+      "sentTooMany": "We've sent several links this hour. Please wait a little and try again."
     }
+  },
+  "payLink": {
+    "brand": "Storo",
+    "title": "Renew your store's subscription",
+    "titleEnded": "Get your store running again",
+    "subtitle": "Every plan has every feature — pick a period and pay the way that suits you.",
+    "statusTrial": "Free trial · {days} days left",
+    "statusActive": "Subscription active until {date}",
+    "statusEnded": "Subscription ended · the store is view-only",
+    "pay": "Pay",
+    "secureNote": "Secure payment by EasyKash — Vodafone Cash, Fawry, Meeza, bank cards, Apple Pay. Storo never sees your card details.",
+    "checkoutFailed": "Couldn't open the payment page. Please try again shortly.",
+    "lifetimeSoldOut": "The founders' lifetime licences are sold out.",
+    "expiredTitle": "This link has expired",
+    "expiredBody": "This pay link was used or has expired. Sign in and pay from the Subscription page, or wait for a new link in your email.",
+    "signIn": "Sign in",
+    "doneTitle": "Payment received ✓",
+    "doneBody": "Your store's subscription is active until {date}. Open the app and carry on.",
+    "doneBodyNoDate": "Your store's subscription is active. Open the app and carry on.",
+    "pendingTitle": "Waiting for your payment",
+    "pendingBody": "If you paid cash at Fawry or Aman, the subscription activates automatically as soon as the payment arrives.",
+    "failedTitle": "The payment didn't go through",
+    "failedBody": "No money was taken. Go back to the link in your email and try again.",
+    "openApp": "Open the Storo app",
+    "openWeb": "Open Storo on the web",
+    "email": {
+      "subjectTrial": "{days} left in your Storo trial",
+      "subjectLastDay": "Today is the last day of your Storo subscription",
+      "subjectEnded": "Your Storo store is now view-only",
+      "subjectNow": "Your Storo renewal link",
+      "hello": "Hi {name},",
+      "bodyTrial": "{store}'s free trial has {days} left. Renew now so selling never stops.",
+      "bodyPlan": "{store}'s subscription has {days} left. Renew now so selling never stops.",
+      "bodyLastDay": "Today is the last day of {store}'s subscription. Renew now so selling never stops.",
+      "bodyEnded": "{store}'s subscription has ended and the store is now view-only. All your data is kept — get it running again in a minute.",
+      "bodyNow": "Here is the renewal link for {store}.",
+      "plans": "Plans: 1 month · 3 months · 6 months · 1 year (2 months free) · 2 years (6 months free) · lifetime.",
+      "cta": "Pick your plan and pay",
+      "payWith": "Pay with Vodafone Cash, Fawry, Meeza or a card — no sign-in needed.",
+      "expires": "This link works until {date}, and only for your store.",
+      "ignore": "If you don't own this store, you can ignore this email.",
+      "dayOne": "1 day",
+      "dayTwo": "2 days",
+      "daysFew": "{n} days",
+      "daysMany": "{n} days",
+      "bodyPicked": "You picked the {plan} plan for {store}. Finish paying with this link.",
+      "ctaPicked": "Pay for {plan}"
+    },
+    "yourPlan": "Your plan",
+    "payAmount": "Pay {amount} {currency}",
+    "changePlan": "Change plan"
   }
 }

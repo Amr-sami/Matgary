@@ -515,6 +515,8 @@ const AI_CHAT_TIMEOUT_MS = 90_000;
  *  - 503 { error: "AI_DISABLED" } — the key isn't set; caller should hide the AI UI.
  *  - 502 { error: "AI_REQUEST_FAILED", reason } — provider rejected or timed out.
  *  - 503 { error: "AI_BUSY" } — provider overloaded transiently; retryable.
+ *  - 429 { error: "AI_QUOTA_REACHED", used, limit } — this month's fair-use
+ *    AI questions are used up; resets on the 1st (UTC).
  *  - 400 { error: "..." } — malformed body / empty messages.
  */
 export async function chat(client: ApiClient, body: AiChatRequest): Promise<AiResponse> {

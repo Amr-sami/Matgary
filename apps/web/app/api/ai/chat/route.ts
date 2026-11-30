@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { requirePermission } from "@/lib/api/auth-helpers";
+import { aiQuotaStatus, recordAiUsage } from "@/lib/repo/ai-usage";
 import { isTransientlyBusy, runAgent } from "@/lib/ai/agent";
 import type { AgentContext } from "@/lib/ai/context";
 import { tr } from "@/lib/ai/i18n";
@@ -57,7 +58,7 @@ export async function POST(req: NextRequest) {
   // F8 — always server-generated. Client-provided ids are never trusted.
   const requestId = newRequestId();
 
-  const r = await requirePermission("view_insights");
+  const r = await requirePermission("use_ai_agent");
   if (!r.ok) return attachRequestId(r.response, requestId);
 
   // Per-(tenant, user) rate limit. Auth already keeps anonymous traffic out;
@@ -125,6 +126,26 @@ export async function POST(req: NextRequest) {
   // Locale detection: dominant language of the latest user turn (F7).
   const locale = detectLocale(messages);
 
+  // Monthly fair-use limit on AI questions per store (lib/repo/ai-usage.ts).
+  // Checked before the model is called; answers are never altered. Fails open
+  // if the usage table can't be read — a DB hiccup must not block the shop.
+  const quota = await aiQuotaStatus(r.ctx.tenantId).catch(() => null);
+  if (quota?.exhausted) {
+    return attachRequestId(
+      NextResponse.json(
+        {
+          error: "AI_QUOTA_REACHED",
+          reason: tr("error.aiQuotaReached", locale, { limit: quota.limit }),
+          used: quota.used,
+          limit: quota.limit,
+          requestId,
+        },
+        { status: 429 },
+      ),
+      requestId,
+    );
+  }
+
   const ctx: AgentContext = {
     tenantId: r.ctx.tenantId,
     userId: r.ctx.userId,
@@ -143,6 +164,7 @@ export async function POST(req: NextRequest) {
       requestId,
       deadlineAt: Date.now() + REQUEST_BUDGET_MS,
     });
+    await recordAiUsage(ctx.tenantId, response.usage);
     return attachRequestId(NextResponse.json(response), requestId);
   } catch (err) {
     // runAgent already emitted a structured [ai/run] record with the full

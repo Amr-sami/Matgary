@@ -20,6 +20,7 @@ import { api } from "@/api/client";
 import { usePullRefresh } from "@/components/layout/usePullRefresh";
 import { HeaderAccessories } from "@/components/shell/HeaderAccessories";
 import { FirstVisitGuide } from "@/components/guide/FirstVisitGuide";
+import { RenewCountdown } from "@/components/subscription/RenewCountdown";
 import { money, shortDate } from "@/lib/format";
 import { useSnapshotAge } from "@/offline/hydrate";
 import { AwaitingCollectionsCard } from "@/components/dashboard/AwaitingCollectionsCard";
@@ -56,6 +57,7 @@ type RecentSale = dashboardApi.RecentSale;
 export default function DashboardScreen() {
   const insets = useSafeAreaInsets();
   const me = useSession((s) => s.me);
+  const seesMonth = Boolean(me?.isOwner) || (me?.permissions?.includes("view_insights") ?? false);
   const activeBranchId = me?.branch.id ?? null;
   // Same rule as web Greeting.tsx: the owner is greeted by the shop, staff by
   // their own name. `tenant.name` is what the web reads as `settings.shopName`.
@@ -100,6 +102,7 @@ export default function DashboardScreen() {
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <FirstVisitGuide onStart={() => scrollRef.current?.scrollTo({ y: 0, animated: false })} />
+      <RenewCountdown />
       <ScrollView
         ref={scrollRef}
         style={styles.scroll}
@@ -144,6 +147,9 @@ export default function DashboardScreen() {
                   color="accent"
                 />
               </View>
+              {/* Month totals are for the supervisor level and up (view_insights);
+                  a cashier's home stays on today. */}
+              {seesMonth && (
               <View style={styles.gridRow}>
                 <StatCard
                   title={t("app.dashboard.stats.monthSales")}
@@ -158,6 +164,7 @@ export default function DashboardScreen() {
                   color="danger"
                 />
               </View>
+              )}
             </View>
 
             <AwaitingCollectionsCard data={data.collections} />

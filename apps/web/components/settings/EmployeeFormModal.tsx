@@ -7,13 +7,10 @@ import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { PasswordInput } from "../ui/PasswordInput";
 import { PhotoUploadZone } from "./PhotoUploadZone";
-import {
-  DEFAULT_STAFF_PERMISSIONS,
-  type Permission,
-} from "@/lib/permissions";
+import { LEVEL_PERMISSIONS, type Permission } from "@/lib/permissions";
+import { LevelPicker } from "@/components/team/LevelPicker";
 import { useBranches } from "@/hooks/useBranches";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
-import { usePermissionCopy } from "@/components/i18n/usePermissionCopy";
 
 export interface EmployeeFormMember {
   userId: string;
@@ -51,7 +48,6 @@ const sectionTitle = "text-xs font-semibold uppercase tracking-wide text-text-se
 export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onToast }: Props) {
   const dict = useDictionary();
   const t = dict.app.employeeForm;
-  const permissionCopy = usePermissionCopy();
   const isEdit = !!member;
 
   // Field state
@@ -61,7 +57,7 @@ export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onTo
   const [phone, setPhone] = useState("");
   const [nationalId, setNationalId] = useState("");
   const [address, setAddress] = useState("");
-  const [perms, setPerms] = useState<Permission[]>(DEFAULT_STAFF_PERMISSIONS);
+  const [perms, setPerms] = useState<Permission[]>(() => [...LEVEL_PERMISSIONS.cashier]);
   const [branchId, setBranchId] = useState<string>("");
   const { branches } = useBranches();
 
@@ -94,7 +90,7 @@ export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onTo
       setPhone("");
       setNationalId("");
       setAddress("");
-      setPerms(DEFAULT_STAFF_PERMISSIONS);
+      setPerms([...LEVEL_PERMISSIONS.cashier]);
       const primary = branches.find((b) => b.isPrimary)?.id;
       setBranchId(primary ?? branches[0]?.id ?? "");
       setProfilePath(null);
@@ -110,12 +106,6 @@ export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onTo
       if (idPending) URL.revokeObjectURL(idPending.previewUrl);
     };
   }, [profilePending, idPending]);
-
-  const togglePerm = (p: Permission) => {
-    setPerms((curr) =>
-      curr.includes(p) ? curr.filter((x) => x !== p) : [...curr, p],
-    );
-  };
 
   const pickPhoto = (kind: "profile" | "id", file: File) => {
     const previewUrl = URL.createObjectURL(file);
@@ -434,29 +424,7 @@ export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onTo
             <ShieldCheck className="w-3.5 h-3.5 inline-block me-1" />
             {t.permissionsSection}
           </h3>
-          <div className="space-y-3">
-            {permissionCopy.groups.map((group) => (
-              <div key={group.title}>
-                <p className="text-xs text-text-secondary mb-1.5">{group.title}</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  {group.permissions.map((p) => (
-                    <label
-                      key={p}
-                      className="flex items-start gap-2 text-sm rounded-md p-1.5 hover:bg-bg-main cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 accent-accent w-4 h-4"
-                        checked={perms.includes(p)}
-                        onChange={() => togglePerm(p)}
-                      />
-                      <span>{permissionCopy.labels[p]}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
+          <LevelPicker value={perms} onChange={setPerms} disabled={submitting} />
         </section>
 
         {/* Footer */}

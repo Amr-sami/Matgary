@@ -18,7 +18,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const r = await requirePermission("view_insights");
+  const r = await requirePermission("use_ai_agent");
   if (!r.ok) return r.response;
 
   let primary;

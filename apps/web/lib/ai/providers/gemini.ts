@@ -74,6 +74,7 @@ export class GeminiProvider implements AIProvider {
           completionTokens: usage?.candidatesTokenCount ?? 0,
           totalTokens: usage?.totalTokenCount ?? 0,
           cachedTokens: usage?.cachedContentTokenCount ?? undefined,
+          thinkingTokens: usage?.thoughtsTokenCount ?? undefined,
         },
         finishReason: response.candidates?.[0]?.finishReason ?? undefined,
         provider: "gemini",

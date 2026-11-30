@@ -306,7 +306,13 @@ export default function SignupScreen() {
       />
 
       <BoldHeading style={styles.heading}>
-        {t(`mobile.bold.signup.step${step}Title`)}
+        {t(
+          step === 1
+            ? "mobile.bold.signup.step1Title"
+            : step === 2
+              ? "mobile.bold.signup.step2Title"
+              : "mobile.bold.signup.step3Title",
+        )}
       </BoldHeading>
       <View style={styles.sub}>
         <BoldBody>{step === 1 ? T().step1Sub : step === 2 ? T().step2Sub : t("mobile.bold.signup.step3Sub")}</BoldBody>
