@@ -118,10 +118,12 @@ export default function ProductDetailScreen() {
     enabled: id.length > 0,
   });
 
-  const product = useMemo(
-    () => (productsQ.data ?? []).find((p) => p.id === id) ?? null,
-    [productsQ.data, id],
-  );
+  // The API omits costPrice when none is set; normalise to 0 so the cost
+  // field, margin and stock value never render "undefined" / NaN.
+  const product = useMemo(() => {
+    const p = (productsQ.data ?? []).find((x) => x.id === id);
+    return p ? { ...p, costPrice: Number(p.costPrice) || 0 } : null;
+  }, [productsQ.data, id]);
 
   const categoryLabel =
     categoriesQ.data?.find((c) => c.id === product?.category)?.label ?? "";

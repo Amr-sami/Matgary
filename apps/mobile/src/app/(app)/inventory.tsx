@@ -93,7 +93,8 @@ export default function InventoryScreen() {
     ).length;
     // Stock value is at COST, not retail — it is what the shelf is worth to the
     // owner, which is the number the web shows.
-    const value = all.reduce((sum, p) => sum + p.costPrice * p.quantity, 0);
+    // The API omits costPrice when none is set — count those at 0, never NaN.
+    const value = all.reduce((sum, p) => sum + (Number(p.costPrice) || 0) * p.quantity, 0);
     return { total: all.length, low, out, value };
   }, [all]);
 
