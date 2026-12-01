@@ -12,6 +12,10 @@
  * icon module lands in the client bundle as it always has.
  */
 export {
+  CalendarCheck,
+  Sparkle,
+  CreditCard,
+  ClipboardText,
   WarningCircle as AlertCircle,
   Warning as AlertTriangle,
   TextAlignLeft,
@@ -104,6 +108,9 @@ export {
   // Digital collections web UI (doc 15 spec 12 §4.1): nav entry, POS QR.
   ArrowsLeftRight as ArrowLeftRight,
   QrCode,
+  // AI chat (/ai): attachment + voice input.
+  Paperclip,
+  Microphone as Mic,
   X,
   XCircle,
   Lightning as Zap,

@@ -1,38 +1,17 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
-import { Cairo, Tajawal, Lemonada } from "next/font/google";
 import { SessionProvider } from "next-auth/react";
 import { QueryProvider } from "@/components/providers/QueryProvider";
 import { IconProvider } from "@/components/IconProvider";
 import { defaultLocale, dirOf, isLocale } from "@/lib/i18n/config";
 import { getDictionary } from "@/lib/i18n/get-dictionary";
 import { DictionaryProvider } from "@/components/i18n/DictionaryProvider";
+import "./fonts.css";
 import "./globals.css";
 
-const cairo = Cairo({
-  subsets: ["arabic", "latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-cairo",
-  display: "swap",
-});
-
-// Display font for impressive headlines on the auth brand panel.
-// Tajawal is a polished modern Arabic display family with multiple weights.
-const tajawal = Tajawal({
-  subsets: ["arabic", "latin"],
-  weight: ["500", "700", "800", "900"],
-  variable: "--font-display",
-  display: "swap",
-});
-
-// Catchy / accent display font — soft rounded display, used for single
-// emphasized words inside a Tajawal headline. Friendly + memorable.
-const lemonada = Lemonada({
-  subsets: ["arabic", "latin"],
-  weight: ["500", "600", "700"],
-  variable: "--font-catchy",
-  display: "swap",
-});
+// Fonts (Cairo body, Tajawal display, Lemonada accent) are self-hosted in
+// app/fonts.css + public/fonts/google. next/font/google fetched them from
+// Google during `next build`, and that fetch broke the production Docker build.
 
 export const metadata: Metadata = {
   title: "ستورو - نظام إدارة المخزن والمبيعات",
@@ -100,7 +79,7 @@ export default async function RootLayout({
     }
   }
   return (
-    <html lang={locale} dir={dir} className={`${cairo.variable} ${tajawal.variable} ${lemonada.variable}`}>
+    <html lang={locale} dir={dir}>
       <body className="min-h-screen flex flex-col antialiased">
         {/* Splash — covers the viewport while the SSR HTML paints and
             React hydrates. Plain HTML + CSS so the browser shows it the

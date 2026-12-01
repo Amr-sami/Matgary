@@ -10,6 +10,7 @@ import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { safeNext } from "@/lib/url-safe";
 import { Store } from "@/lib/icons";
 import { AuthSuspenseCard } from "../SuspenseCard";
+import { billingPathFor, chosenPlanFromSearch, planQuery } from "@/lib/billing/chosen-plan";
 
 function cleanIdentifier(v: string): string {
   return v
@@ -34,7 +35,10 @@ function LoginInner() {
   const search = useSearchParams();
   // safeNext keeps an attacker from turning ?next=https://evil.com into an
   // open redirect after sign-in. Only same-origin relative paths survive.
-  const next = safeNext(search.get("next"));
+  // A plan picked on the public pricing section (?plan=m6) wins over the
+  // dashboard default: the owner lands on /billing with it selected.
+  const chosenPlan = chosenPlanFromSearch(search.toString());
+  const next = safeNext(search.get("next"), chosenPlan ? billingPathFor(chosenPlan) : "/");
   // Set by /api/demo/exit: the visitor just left the trial store. Lead with
   // the conversion card instead of a bare login form (HANDOFF §8 item 12).
   const fromDemo = search.get("from") === "demo";
@@ -230,7 +234,7 @@ function LoginInner() {
 
       <div className="mt-6 pt-6 border-t border-border space-y-2">
         <p className="text-center text-sm text-text-secondary">{t.noAccount}</p>
-        <Link href={`/${locale}/signup`} className="block">
+        <Link href={`/${locale}/signup${planQuery(chosenPlan)}`} className="block">
           <Button variant="secondary" className="w-full" type="button">
             {t.createAccount}
           </Button>

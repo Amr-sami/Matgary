@@ -5,7 +5,11 @@
 // table, summary cards) lives in the ReportsPageBody client island.
 
 import { Suspense } from "react";
+import Link from "next/link";
 import { headers } from "next/headers";
+import { auth } from "@/lib/auth";
+import { can } from "@/lib/permissions";
+import { ChevronLeft } from "@/lib/icons";
 import { AppShell } from "@/components/layout/AppShell";
 import { ReportsPageBody } from "@/components/reports/ReportsPageBody";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
@@ -18,9 +22,41 @@ export default async function ReportsPage() {
   const locale = raw && isLocale(raw) ? raw : defaultLocale;
   const dict = await getDictionary(locale);
   const t = dict.app.reports;
+  const links = dict.app.periodReports.links;
+  const session = await auth();
+  // Weekly / monthly roll-ups carry profit + costs — same gate as /insights.
+  const showPeriodReports = can(
+    session?.user
+      ? { role: session.user.role, permissions: session.user.permissions ?? [] }
+      : null,
+    "view_insights",
+  );
 
   return (
     <AppShell title={t.title}>
+      {showPeriodReports && (
+        <nav
+          aria-label={links.title}
+          className="mb-4 flex flex-wrap items-center gap-2 text-sm"
+        >
+          <span className="text-text-secondary">{links.title}:</span>
+          {(
+            [
+              ["/reports/weekly", links.weekly],
+              ["/reports/monthly", links.monthly],
+            ] as const
+          ).map(([href, label]) => (
+            <Link
+              key={href}
+              href={href}
+              className="inline-flex items-center gap-1 h-8 px-3 rounded-lg border border-border bg-white text-text-primary hover:border-accent hover:text-accent"
+            >
+              {label}
+              <ChevronLeft className="w-3.5 h-3.5 ltr:rotate-180" />
+            </Link>
+          ))}
+        </nav>
+      )}
       <Suspense fallback={<PageSkeleton chart rows={6} />}>
         <ReportsPageBody
           locale={locale}

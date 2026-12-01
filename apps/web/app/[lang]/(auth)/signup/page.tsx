@@ -11,6 +11,8 @@ import { handleFromStoreName, sanitizeHandleInput } from "@matgary/domain/store-
 import { ARAB_COUNTRIES, findCountry } from "@matgary/domain/geo/arab-countries";
 import { Flag, LocationSelect } from "@/components/auth/LocationPicker";
 import { signupAction } from "../actions";
+import { billingPathFor, chosenPlanFromSearch, planQuery } from "@/lib/billing/chosen-plan";
+import type { PeriodPlanKey } from "@/lib/payments/plans";
 import type { SignupErrorCode, SignupField } from "@/lib/auth/create-account";
 
 /** The browser's region if it is an Arab country ("ar-SA" → SA), else Egypt. */
@@ -46,6 +48,12 @@ export default function SignupPage() {
   // Surfaced when signupAction succeeds at DB level but auto-signIn fails.
   // The tenant + user exist; the user just needs to sign in manually.
   const [accountReady, setAccountReady] = useState(false);
+  // Plan picked on the public pricing section (?plan=m6). After signup the
+  // owner goes straight to /billing with it selected instead of the dashboard.
+  const [chosenPlan, setChosenPlan] = useState<PeriodPlanKey | null>(null);
+  useEffect(() => {
+    setChosenPlan(chosenPlanFromSearch(window.location.search));
+  }, []);
 
   // Codes come back from the server action; map them to localized strings
   // here. Single source of truth for "what does this code mean to the user".
@@ -253,7 +261,8 @@ export default function SignupPage() {
       // Full reload defeats Next's router cache, which can otherwise show
       // stale HTML for /onboarding (or worse, redirect back to /login) on
       // the very first navigation after signup.
-      window.location.href = `/${locale}/onboarding`;
+      const plan = chosenPlanFromSearch(window.location.search);
+      window.location.href = plan ? billingPathFor(plan) : `/${locale}/onboarding`;
     });
   };
 
@@ -268,7 +277,7 @@ export default function SignupPage() {
         <p className="text-sm text-text-secondary leading-relaxed">
           {t.accountReadyBody}
         </p>
-        <Link href={`/${locale}/login`} className="block">
+        <Link href={`/${locale}/login${planQuery(chosenPlan)}`} className="block">
           <Button className="w-full">{t.goToLogin}</Button>
         </Link>
       </div>
@@ -530,7 +539,7 @@ export default function SignupPage() {
 
       <div className="mt-6 pt-6 border-t border-border space-y-2">
         <p className="text-center text-sm text-text-secondary">{t.haveAccountQ}</p>
-        <Link href={`/${locale}/login`} className="block">
+        <Link href={`/${locale}/login${planQuery(chosenPlan)}`} className="block">
           <Button variant="secondary" className="w-full" type="button">
             {t.signIn}
           </Button>

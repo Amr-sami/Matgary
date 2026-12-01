@@ -72,7 +72,7 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
   trial: {
     key: "trial",
     label: "تجربة مجانية",
-    tagline: "كل المميزات لمدة 14 يوم",
+    tagline: "كل المميزات لمدة 30 يوم",
     monthlyEgp: 0,
     purchasable: false,
     features: [

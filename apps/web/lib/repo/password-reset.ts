@@ -89,6 +89,37 @@ export async function issueResetToken(email: string): Promise<IssuedToken> {
 }
 
 /**
+ * Mint a reset token for a user whose identity was just proven another way
+ * (the in-app emailed 6-digit code, lib/repo/password-reset-code.ts). Same
+ * Redis shape and single-use semantics as issueResetToken, so the new
+ * password still goes through consumeResetToken (bcrypt + token_version bump
+ * that signs every other session out). Returns null when Redis is down.
+ */
+export async function mintResetTokenForUser(
+  userId: string,
+  email: string,
+  ttlSec = 15 * 60,
+): Promise<string | null> {
+  if (!redis) return null;
+  const raw = randomBytes(TOKEN_BYTES).toString("hex");
+  try {
+    await redis.set(
+      tokenKey(hashToken(raw)),
+      JSON.stringify({ userId, email: email.trim().toLowerCase() }),
+      "EX",
+      ttlSec,
+    );
+    return raw;
+  } catch (err) {
+    logger.warn({
+      event: "pwreset.token.store_failed",
+      reason: err instanceof Error ? err.message : String(err),
+    });
+    return null;
+  }
+}
+
+/**
  * Cheap read-only check used by the reset page on mount to tell the user
  * "this link is expired" BEFORE they fill in a new password. Returns
  * exactly the same value as `consumeResetToken` would have surfaced as
@@ -107,7 +138,7 @@ export async function inspectResetToken(rawToken: string): Promise<boolean> {
 }
 
 export type ConsumeResult =
-  | { ok: true }
+  | { ok: true; email: string; locale: "ar" | "en" }
   | { ok: false; reason: "invalid_token" | "weak_password" | "internal" };
 
 /**
@@ -157,6 +188,7 @@ export async function consumeResetToken(
   }
 
   const passwordHash = await bcrypt.hash(newPassword, 12);
+  let locale: "ar" | "en" = "ar";
   try {
     // H09 — bump token_version atomically alongside the password change so
     // every other live session for this user is invalidated on next request.
@@ -167,7 +199,11 @@ export async function consumeResetToken(
         mustChangePassword: false,
         tokenVersion: sql`${users.tokenVersion} + 1`,
       })
-      .where(eq(users.id, payload.userId));
+      .where(eq(users.id, payload.userId))
+      .returning({ locale: users.locale })
+      .then((rows) => {
+        if (rows[0]?.locale === "en") locale = "en";
+      });
   } catch (err) {
     logger.error({
       event: "pwreset.password_update_failed",
@@ -184,5 +220,5 @@ export async function consumeResetToken(
   }
   await bustUserContextCache(payload.userId);
 
-  return { ok: true };
+  return { ok: true, email: payload.email, locale };
 }

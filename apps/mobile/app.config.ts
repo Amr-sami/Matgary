@@ -139,6 +139,40 @@ const config: ExpoConfig = {
     //   E174.1 — disk space, to decide whether to write a file
     privacyManifests: {
       NSPrivacyTracking: false,
+      NSPrivacyTrackingDomains: [],
+      // Must match the App Privacy answers in App Store Connect. No tracking,
+      // no ads; everything below is used only to run the app.
+      NSPrivacyCollectedDataTypes: [
+        // Account: owner/staff name, email, phone, user id.
+        ...[
+          "NSPrivacyCollectedDataTypeName",
+          "NSPrivacyCollectedDataTypeEmailAddress",
+          "NSPrivacyCollectedDataTypePhoneNumber",
+          "NSPrivacyCollectedDataTypeUserID",
+          // Expo push token (daily digest, low-stock alerts).
+          "NSPrivacyCollectedDataTypeDeviceID",
+          // Staff check-in: one-shot position checked against the shop radius.
+          "NSPrivacyCollectedDataTypePreciseLocation",
+          // Product photos.
+          "NSPrivacyCollectedDataTypePhotosorVideos",
+          // AI agent voice input (sent for transcription, not kept).
+          "NSPrivacyCollectedDataTypeAudioData",
+          // Store records: products, sales, customers, suppliers, expenses.
+          "NSPrivacyCollectedDataTypeOtherUserContent",
+        ].map((type) => ({
+          NSPrivacyCollectedDataType: type,
+          NSPrivacyCollectedDataTypeLinked: true,
+          NSPrivacyCollectedDataTypeTracking: false,
+          NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
+        })),
+        // Sentry (sendDefaultPii: false) — not linked to the user.
+        ...["NSPrivacyCollectedDataTypeCrashData", "NSPrivacyCollectedDataTypePerformanceData"].map((type) => ({
+          NSPrivacyCollectedDataType: type,
+          NSPrivacyCollectedDataTypeLinked: false,
+          NSPrivacyCollectedDataTypeTracking: false,
+          NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
+        })),
+      ],
       NSPrivacyAccessedAPITypes: [
         {
           NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryUserDefaults",

@@ -336,6 +336,7 @@ function summarizeCompensation(
     .replace("{hourly}", formatCurrency(c.hourlyRate ?? 0, locale));
 }
 
+/** Exported as CompensationMemberRow for the member detail page. */
 function MemberRow({
   member,
   isOpen,
@@ -594,3 +595,5 @@ function MemberRow({
     </div>
   );
 }
+
+export { MemberRow as CompensationMemberRow };

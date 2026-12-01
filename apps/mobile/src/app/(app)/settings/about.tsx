@@ -155,7 +155,9 @@ export default function AboutSettingsScreen() {
       // Hint then link, like the email row — the host is the tappable value.
       detail: WEB_ORIGIN.replace(/^https?:\/\//, ""),
       external: true,
-      onPress: () => openWeb("/welcome"),
+      // /help, not /welcome: the landing page carries pricing, and an in-app
+      // link to it reads as steering to an outside purchase (App Store 3.1.1).
+      onPress: () => openWeb("/help"),
     },
   ];
 

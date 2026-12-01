@@ -31,6 +31,7 @@ import { useSession } from "@/stores/session";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
 import { t } from "@/i18n";
+import { AiConsent, hasAiConsent } from "@/components/ai/AiConsent";
 
 /**
  * Full-screen AI assistant chat ("اسأل عمرو"). The mobile side holds no API
@@ -271,7 +272,7 @@ const SUGGESTION_KEYS = [
   "online",
 ] as const;
 
-export default function AiChatScreen() {
+function AiChatScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const tenantId = useSession((s) => s.me?.tenant.id ?? null);
@@ -969,3 +970,16 @@ const styles = StyleSheet.create({
     color: colors.danger,
   },
 });
+
+/**
+ * App Store 5.1.2(i): store data, chat text and voice go to third-party AI
+ * (Google Gemini, Groq). Nothing is sent until the user has read that and
+ * agreed; the answer is kept per user on this device.
+ */
+export default function AiChatGate() {
+  const userId = useSession((s) => s.me?.user.id ?? null);
+  const [ok, setOk] = useState(() => hasAiConsent(userId));
+  useEffect(() => setOk(hasAiConsent(userId)), [userId]);
+  if (!ok) return <AiConsent userId={userId} onAccept={() => setOk(true)} />;
+  return <AiChatScreen />;
+}

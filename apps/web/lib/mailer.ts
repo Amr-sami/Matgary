@@ -14,6 +14,8 @@ interface SendInput {
   subject: string;
   text: string;
   html?: string;
+  /** Where "Reply" goes (e.g. the customer, for support messages). */
+  replyTo?: string;
   /** Files to attach (e.g. a report PDF). */
   attachments?: Array<{ filename: string; content: Uint8Array | Buffer; contentType?: string }>;
 }
@@ -67,6 +69,7 @@ export async function sendMail(input: SendInput): Promise<MailerSendResult> {
       subject: input.subject,
       text: input.text,
       html: input.html,
+      replyTo: input.replyTo,
       attachments: input.attachments?.map((f) => ({
         filename: f.filename,
         content: Buffer.from(f.content),

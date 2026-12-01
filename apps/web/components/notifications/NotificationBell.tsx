@@ -183,6 +183,15 @@ export function NotificationBell({ variant = "default" }: Props) {
               })
             )}
           </div>
+
+          <Link
+            href="/notifications"
+            onClick={() => setOpen(false)}
+            data-testid="notification-bell-view-all"
+            className="block px-4 py-2.5 border-t border-border text-center text-sm font-medium text-accent hover:bg-bg-main"
+          >
+            {t.viewAll}
+          </Link>
         </div>
       )}
     </div>

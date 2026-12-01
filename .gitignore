@@ -94,3 +94,4 @@ apps/web/uploads/
 # Expo dev-client cache + android gradle caches (per-machine, regenerated)
 .expo/
 **/.gradle/
+packages/i18n/src/.add-keys.lock

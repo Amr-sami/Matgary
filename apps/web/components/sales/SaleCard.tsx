@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { RotateCcw, Printer, Calendar, Tag, Pencil, Trash2 } from "@/lib/icons";
 import { ShareReceiptButton } from "./ShareReceiptButton";
 import { SaleCollectionBadge } from "@/components/collections/SaleCollectionBadge";
@@ -70,7 +71,9 @@ export function SaleCard({
             </span>
           </div>
           <h3 className="font-bold text-lg leading-tight mt-1" dir="auto">
-            {sale.productName}
+            <Link href={`/sales/${sale.id}`} className="hover:text-accent hover:underline">
+              {sale.productName}
+            </Link>
           </h3>
           {sale.brand && (
             <p className="text-sm text-text-secondary flex items-center gap-1" dir="auto">

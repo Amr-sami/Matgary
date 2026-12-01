@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Pencil, Trash2, ShoppingCart, Plus, Minus, History } from "@/lib/icons";
 import type { Product } from "@/lib/types";
 import { Badge } from "../ui/Badge";
@@ -76,7 +77,13 @@ export function ProductTableRow({
       </td>
       <td className={cellPad}>
         <div>
-          <p className="font-medium" dir="auto">{product.name}</p>
+          <Link
+            href={`/inventory/${product.id}`}
+            className="font-medium hover:text-accent hover:underline"
+            dir="auto"
+          >
+            {product.name}
+          </Link>
           <div className="flex flex-wrap gap-1 mt-0.5">
             {product.sku && (
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-text-secondary font-mono">

@@ -27,6 +27,13 @@ function maskEmail(email: string): string {
 }
 
 export async function POST(req: Request) {
+  // Web only. The native app (bearer-token transport) must not be able to
+  // start a purchase, even from an old app version that still has the button
+  // (App Store 3.1.1 / Google Play Payments). Pay links reach the owner by the
+  // server's own reminder emails instead.
+  if (/^Bearer\s+\S/i.test(req.headers.get("authorization") ?? "")) {
+    return NextResponse.json({ error: "WEB_ONLY" }, { status: 403 });
+  }
   const r = await requireTenant({ allowSubscriptionRequired: true });
   if (!r.ok) return r.response;
   if (r.ctx.role !== "owner") {

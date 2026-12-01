@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useSession } from "next-auth/react";
 import {
   Plus,
@@ -25,7 +26,8 @@ import { LevelPicker, useLevelLabel } from "@/components/team/LevelPicker";
 
 type Toast = { type: "success" | "error"; message: string };
 
-interface Member {
+/** One row of GET /api/team — shared with the member detail page. */
+export interface Member {
   userId: string;
   loginEmail: string;
   username: string;
@@ -337,7 +339,7 @@ export function TeamEditor({ onToast }: Props) {
 // Modals
 // ─────────────────────────────────────────────────────────────────────────────
 
-function CredentialsModal({
+export function CredentialsModal({
   creds,
   onClose,
 }: {
@@ -505,7 +507,7 @@ function CredField({
   );
 }
 
-function ResetPasswordModal({
+export function ResetPasswordModal({
   target,
   value,
   onChange,
@@ -568,7 +570,7 @@ function ResetPasswordModal({
   );
 }
 
-function DeleteMemberModal({
+export function DeleteMemberModal({
   target,
   onConfirm,
   onCancel,
@@ -775,7 +777,13 @@ function MemberRow({
 
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="font-medium text-text-primary truncate" dir="auto">{member.displayName}</span>
+              <Link
+                href={`/team/${member.userId}`}
+                className="font-medium text-text-primary truncate hover:text-accent hover:underline"
+                dir="auto"
+              >
+                {member.displayName}
+              </Link>
               <span
                 className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${
                   isOwnerRow

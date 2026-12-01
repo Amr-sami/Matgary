@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Animated, StyleSheet, Text, View } from "react-native";
+import { Animated, AppState, StyleSheet, Text, View } from "react-native";
 import { usePathname, useRootNavigationState, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ShieldWarningIcon as ShieldWarning } from "phosphor-react-native/src/icons/ShieldWarning";
@@ -9,6 +9,8 @@ import type { MeResponse } from "@matgary/api-client";
 import { t, useLocale } from "@/i18n";
 import { type BlockedCode, useBlocked } from "@/stores/blocked";
 import { useSession } from "@/stores/session";
+import { useInactiveSheet } from "@/stores/inactiveSheet";
+import { InactiveSheet } from "@/components/subscription/InactiveSheet";
 import { directionStyle, RTL_TEXT } from "@/theme/rtl";
 import { colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
 
@@ -20,7 +22,7 @@ import { colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
  * once by <AppEffects/>, turns that into a route change:
  *
  *   TENANT_SUSPENDED          → /service-paused   (root; signed in or out)
- *   SUBSCRIPTION_REQUIRED     → /billing          (inside the (app) group)
+ *   SUBSCRIPTION_REQUIRED     → no route: dismissable InactiveSheet (read-only store)
  *   PASSWORD_CHANGE_REQUIRED  → /settings/change-password  (inside (app))
  *   PERMISSION_DENIED         → stays put; a 4-second bottom banner
  *
@@ -41,7 +43,10 @@ type RoutedCode = Exclude<BlockedCode, "PERMISSION_DENIED">;
 
 const ROUTE_FOR: Record<RoutedCode, string> = {
   TENANT_SUSPENDED: "/service-paused",
-  SUBSCRIPTION_REQUIRED: "/billing",
+  // Not a route any more: an expired store is read-only and gets the
+  // dismissable InactiveSheet instead (see the effects below). Kept in the
+  // map only so the type stays exhaustive.
+  SUBSCRIPTION_REQUIRED: "/",
   PASSWORD_CHANGE_REQUIRED: "/settings/change-password",
 };
 
@@ -82,17 +87,43 @@ export function SuspensionRouter() {
   // raw code its error line printed) was visible for a moment. Re-raising
   // on arrival sends the user straight back; on the wall's own route the
   // pathname check below makes it a no-op.
+  // Expired store: show the "store paused" sheet once per app foreground
+  // (and again on every refused write, below). The user can close it and
+  // keep browsing — reads still work, writes are refused.
+  const showSheet = useInactiveSheet((s) => s.show);
+  const sheetShownThisForeground = useRef(false);
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active") sheetShownThisForeground.current = false;
+    });
+    return () => sub.remove();
+  }, []);
+
   useEffect(() => {
     if (status !== "signedIn" || !me) return;
     const code = wallStatedIn(me);
+    if (code === "SUBSCRIPTION_REQUIRED") {
+      if (!sheetShownThisForeground.current) {
+        sheetShownThisForeground.current = true;
+        showSheet();
+      }
+      return;
+    }
     if (code && pathname !== ROUTE_FOR[code]) raise(code, code);
-  }, [me, status, raise, pathname]);
+  }, [me, status, raise, pathname, showSheet]);
 
   useEffect(() => {
     if (!current) return;
 
     if (current.code === "PERMISSION_DENIED") {
       setBanner(t("mobile.errors.permissionDenied"));
+      clear();
+      return;
+    }
+    // A write was refused because the subscription is inactive (reads still
+    // work): explain it, don't navigate away from what the user was viewing.
+    if (current.code === "SUBSCRIPTION_REQUIRED") {
+      showSheet();
       clear();
       return;
     }
@@ -123,9 +154,14 @@ export function SuspensionRouter() {
       }
     }
     clear();
-  }, [current, status, navReady, pathname, router, clear]);
+  }, [current, status, navReady, pathname, router, clear, showSheet]);
 
-  return <PermissionBanner text={banner} onHidden={() => setBanner(null)} />;
+  return (
+    <>
+      <PermissionBanner text={banner} onHidden={() => setBanner(null)} />
+      <InactiveSheet />
+    </>
+  );
 }
 
 /**

@@ -6,7 +6,8 @@
     "NSBluetoothAlwaysUsageDescription": "نحتاج البلوتوث للاتصال بطابعة الفواتير",
     "NSBluetoothPeripheralUsageDescription": "نحتاج البلوتوث للاتصال بطابعة الفواتير",
     "NSFaceIDUsageDescription": "نستخدم بصمة الوجه لفتح التطبيق بسرعة وأمان",
-    "NSPhotoLibraryUsageDescription": "نحتاج الوصول للصور لإضافة صورة الصنف أو شعار الفاتورة"
+    "NSPhotoLibraryUsageDescription": "نحتاج الوصول للصور لإضافة صورة الصنف أو شعار الفاتورة",
+    "NSMicrophoneUsageDescription": "ستورو بيستخدم الميكروفون عشان تكلم المساعد الذكي بصوتك."
   },
   "android": {
     "app_name": "ستورو"

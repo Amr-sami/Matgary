@@ -41,7 +41,7 @@ const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const MINUTES = [0, 15, 30, 45] as const;
 const GRACE_OPTIONS = [-1, 0, 5, 10, 15, 30, 60] as const;
 
-const EGYPT_DEFAULT_WORKDAYS = 125; // bits Sun..Thu + Sat (Fri off)
+const EGYPT_DEFAULT_WORKDAYS = 95; // bits Sun..Thu + Sat (Fri off) = 0b1011111; was 125 (Mon off) by mistake
 const DEFAULT_SHIFT_START = "09:00:00";
 const DEFAULT_SHIFT_END = "17:00:00";
 

@@ -34,8 +34,8 @@ const PLAN_SEED = [
     key: "trial",
     label_ar: "تجربة مجانية",
     label_en: "Free trial",
-    tagline_ar: "كل المميزات لمدة 14 يوم",
-    tagline_en: "All features for 14 days",
+    tagline_ar: "كل المميزات لمدة 30 يوم",
+    tagline_en: "All features for 30 days",
     monthly_egp: 0,
     purchasable: false,
     features_ar: [

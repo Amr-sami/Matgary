@@ -3620,7 +3620,7 @@ export const employeeSchedules = pgTable(
     shiftStart: time("shift_start").notNull(),
     shiftEnd: time("shift_end").notNull(),
     /** Bitmask: bit 0 = Sun … bit 6 = Sat. 125 = 0b1111101 (Fri off, Egyptian default). */
-    workDays: smallint("work_days").notNull().default(125),
+    workDays: smallint("work_days").notNull().default(95), // Friday off (bit 5 clear); see 0075
     /** -1 = inherit tenant default (attendance_settings.grace_minutes_late). */
     graceMinutes: integer("grace_minutes").notNull().default(-1),
     enabled: boolean("enabled").notNull().default(true),

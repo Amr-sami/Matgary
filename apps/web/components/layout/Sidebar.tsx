@@ -20,6 +20,11 @@ import {
   PanelRightClose,
   PanelRightOpen,
   MessageCircle,
+  ClipboardText,
+  History,
+  CalendarCheck,
+  CreditCard,
+  Sparkle,
 } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 import { useSettings } from "@/components/settings-context";
@@ -41,36 +46,33 @@ interface NavItem {
   requires: Permission;
 }
 
+// Same order as the mobile app (bottom tabs, then its "More" menu), so a
+// shop owner finds every screen in the same place on both.
 const primaryItems: NavItem[] = [
   { href: "/", labelKey: "dashboard", icon: LayoutDashboard, requires: "view_dashboard" },
   { href: "/inventory", labelKey: "inventory", icon: Package, requires: "view_inventory" },
-  { href: "/sales", labelKey: "sales", icon: ShoppingCart, requires: "view_sales" },
   { href: "/add-product", labelKey: "addProduct", icon: PlusSquare, requires: "manage_inventory" },
+  { href: "/sales", labelKey: "sales", icon: ShoppingCart, requires: "view_sales" },
   { href: "/purchases", labelKey: "purchases", icon: Receipt, requires: "view_purchases" },
   { href: "/insights", labelKey: "insights", icon: BarChart3, requires: "view_insights" },
-  // Financial Management (Slice 2a). Lives directly under Insights so the
-  // URL (/insights/financials/*) matches the navigation metaphor, but gets
-  // its own primary slot because it is a distinct permission gate
-  // (view_financials, enforced server-side).
-  { href: "/insights/financials", labelKey: "financials", icon: Wallet, requires: "view_financials" },
+  // AI assistant (/ai): owner or use_ai_agent — see visiblePrimary below.
+  { href: "/ai", labelKey: "ai", icon: Sparkle, requires: "use_ai_agent" },
 ];
 
 const secondaryItems: NavItem[] = [
   { href: "/tasks", labelKey: "tasks", icon: ListChecks, requires: "view_dashboard" },
   { href: "/customers", labelKey: "customers", icon: Users, requires: "view_customers" },
-  // Digital collections inbox (doc 15 spec 12 §4.9): only for feature-on
-  // tenants with view_collections (keeps the list from overflowing).
   { href: "/collections", labelKey: "collections", icon: ArrowLeftRight, requires: "view_collections" },
   { href: "/expenses", labelKey: "expenses", icon: Wallet, requires: "view_expenses" },
+  { href: "/insights/financials", labelKey: "financials", icon: Wallet, requires: "view_financials" },
   { href: "/suppliers", labelKey: "suppliers", icon: Truck, requires: "view_suppliers" },
   { href: "/returns", labelKey: "returns", icon: RotateCcw, requires: "view_returns" },
-  // /team also hosts the leaves tab (merged in). Anyone with team management
-  // OR leave-request capability can open it; the page itself filters tabs.
+  { href: "/inventory-count", labelKey: "inventoryCount", icon: ClipboardText, requires: "view_inventory_counts" },
   { href: "/team", labelKey: "team", icon: UsersGroup, requires: "manage_team" },
-  { href: "/whatsapp", labelKey: "whatsapp", icon: MessageCircle, requires: "manage_whatsapp" },
-  // Activity log lives inside /settings now — keeps the sidebar from
-  // overflowing past the footer (UserMenu) on shorter screens.
+  { href: "/activity", labelKey: "activity", icon: History, requires: "view_activity_log" },
+  { href: "/team?tab=leaves", labelKey: "leave", icon: CalendarCheck, requires: "request_leave" },
   { href: "/settings", labelKey: "settings", icon: Settings, requires: "view_settings" },
+  { href: "/billing", labelKey: "billing", icon: CreditCard, requires: "view_settings" },
 ];
 
 interface SidebarProps {
@@ -91,7 +93,11 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const principal = session?.user
     ? { role: session.user.role, permissions: session.user.permissions }
     : null;
-  const visiblePrimary = primaryItems.filter((i) => can(principal, i.requires));
+  const isOwner = session?.user?.role === "owner";
+  const visiblePrimary = primaryItems.filter((i) =>
+    // Owners always get the assistant (same rule as the mobile header).
+    i.href === "/ai" ? isOwner || can(principal, "use_ai_agent") : can(principal, i.requires),
+  );
   const { features: collectionFeatures } = useCollectionsAccess();
   const { count: pendingCollections } = usePendingCollectionsCount();
   const visibleSecondary = secondaryItems.filter((i) => {
@@ -103,9 +109,11 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
     if (i.href === "/tasks") return !!principal;
     // /team also hosts the leaves tab — show it to anyone who has either
     // team management or leave-request rights, since staff use it for leaves.
-    if (i.href === "/team") {
-      return canAny(principal, ["manage_team", "request_leave", "manage_leave"]);
-    }
+    // Team management only; staff reach their leave through the Leave row.
+    if (i.href === "/team") return canAny(principal, ["manage_team"]) || isOwner;
+    if (i.href === "/team?tab=leaves") return canAny(principal, ["request_leave", "manage_leave"]);
+    // Billing is owner-only (app.billing.ownerOnly), like the mobile More row.
+    if (i.href === "/billing") return isOwner;
     return can(principal, i.requires);
   });
 

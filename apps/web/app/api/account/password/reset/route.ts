@@ -4,6 +4,8 @@ import { headers } from "next/headers";
 import { consumeResetToken } from "@/lib/repo/password-reset";
 import { rateLimit } from "@/lib/ratelimit";
 import { clientIp as requestIp } from "@/lib/request-ip";
+import { sendMail } from "@/lib/mailer";
+import { buildPasswordChangedEmail } from "@/lib/mail/password-reset-code";
 
 const schema = z.object({
   token: z.string().min(32).max(256),
@@ -50,6 +52,10 @@ export async function POST(req: NextRequest) {
     } as const;
     return NextResponse.json({ error: map[result.reason] }, { status: 400 });
   }
+
+  // Tell the owner of the account (link flow and in-app code flow alike).
+  // Not awaited: the password is already changed; mail must not delay it.
+  void sendMail({ to: result.email, ...buildPasswordChangedEmail(result.locale) });
 
   return NextResponse.json({ ok: true });
 }

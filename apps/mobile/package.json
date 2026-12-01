@@ -93,6 +93,11 @@
         "react",
         "react-dom"
       ]
+    },
+    "autolinking": {
+      "exclude": [
+        "collection-listener"
+      ]
     }
   }
 }

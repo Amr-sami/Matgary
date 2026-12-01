@@ -21,6 +21,7 @@ import { usePullRefresh } from "@/components/layout/usePullRefresh";
 import { HeaderAccessories } from "@/components/shell/HeaderAccessories";
 import { FirstVisitGuide } from "@/components/guide/FirstVisitGuide";
 import { RenewCountdown } from "@/components/subscription/RenewCountdown";
+import { ReadOnlyBanner } from "@/components/subscription/ReadOnlyBanner";
 import { money, shortDate } from "@/lib/format";
 import { useSnapshotAge } from "@/offline/hydrate";
 import { AwaitingCollectionsCard } from "@/components/dashboard/AwaitingCollectionsCard";
@@ -103,6 +104,7 @@ export default function DashboardScreen() {
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <FirstVisitGuide onStart={() => scrollRef.current?.scrollTo({ y: 0, animated: false })} />
       <RenewCountdown />
+      <ReadOnlyBanner />
       <ScrollView
         ref={scrollRef}
         style={styles.scroll}

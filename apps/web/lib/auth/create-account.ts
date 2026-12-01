@@ -12,6 +12,8 @@ import {
 } from "@/lib/db/schema";
 import { DEFAULT_MESSAGE_TEMPLATE } from "@/lib/settings.defaults";
 import { ensureSubscription } from "@/lib/repo/subscriptions";
+import { sendMail } from "@/lib/mailer";
+import { buildWelcomeEmail } from "@/lib/mail/welcome";
 import type { Locale } from "@/lib/i18n/config";
 import { findCountry } from "@matgary/domain/geo/arab-countries";
 
@@ -172,5 +174,20 @@ export async function createAccount(
     console.warn("[signup] ensureSubscription failed (non-fatal):", err);
   }
 
+  // Welcome email. Not awaited: SMTP can take a second or two and must never
+  // slow down or fail the signup itself (sendMail never throws).
+  void sendWelcomeEmail(email, storeName, locale);
+
   return { ok: true, userId: created.userId, email, tenantId: created.tenantId };
+}
+
+async function sendWelcomeEmail(to: string, storeName: string, locale: Locale): Promise<void> {
+  try {
+    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://thestoro.com").replace(/\/+$/, "");
+    const mail = buildWelcomeEmail(locale, { storeName, appUrl });
+    const res = await sendMail({ to, ...mail });
+    if (!res.delivered) console.warn("[signup] welcome email not delivered:", res.reason);
+  } catch (err) {
+    console.warn("[signup] welcome email failed (non-fatal):", err);
+  }
 }

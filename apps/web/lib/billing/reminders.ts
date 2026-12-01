@@ -9,7 +9,7 @@ import { sendPayLinkEmail, type ReminderKind } from "@/lib/billing/pay-link-emai
  * with a fresh pay link:
  *
  *   before the end: 10, 7, 3 days · last day (ends within 24 h)
- *   after the end:  1, 3, 7 days (store is view-only)
+ *   after the end:  same day, then 1, 3, 7 days (store is view-only)
  *
  * Each (store, reminder, end date) is sent at most once
  * (billing_reminders_sent). Lifetime plans, demo stores and suspended
@@ -18,7 +18,9 @@ import { sendPayLinkEmail, type ReminderKind } from "@/lib/billing/pay-link-emai
 
 const DAY = 24 * 60 * 60 * 1000;
 const BEFORE = new Set([10, 7, 3]);
-const AFTER = new Set([1, 3, 7]);
+// 0 = the day it ends: the owner gets the pay link the same day the app goes
+// read-only (the app itself never shows a purchase prompt).
+const AFTER = new Set([0, 1, 3, 7]);
 
 type Row = {
   tenant_id: string;

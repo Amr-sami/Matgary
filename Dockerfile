@@ -43,6 +43,14 @@ COPY packages/domain/package.json ./packages/domain/
 COPY packages/i18n/package.json ./packages/i18n/
 COPY packages/api-client/package.json ./packages/api-client/
 RUN npm ci --no-audit --no-fund
+# The lockfile is written on macOS, and npm leaves out the Linux/musl builds of
+# native optional deps (npm/cli#4828), so Tailwind's CSS step dies with
+# "Cannot find module '../lightningcss.linux-x64-musl.node'". Add the musl
+# binaries at exactly the versions npm ci installed.
+RUN LC=$(node -p "JSON.parse(require('fs').readFileSync('node_modules/lightningcss/package.json')).version") \
+ && OX=$(node -p "JSON.parse(require('fs').readFileSync('node_modules/@tailwindcss/oxide/package.json')).version") \
+ && npm install --no-save --no-audit --no-fund --workspaces=false \
+      "lightningcss-linux-x64-musl@$LC" "@tailwindcss/oxide-linux-x64-musl@$OX"
 
 FROM node:22-alpine AS builder
 WORKDIR /repo
@@ -57,6 +65,11 @@ ENV DATABASE_URL=postgres://build:build@localhost:5432/build
 ENV APP_DATABASE_URL=postgres://build:build@localhost:5432/build
 ENV AUTH_SECRET=build-placeholder-secret
 ENV SECRET_KEY=build-placeholder-secret
+# NEXT_PUBLIC_* is inlined at build time, so the public address must be known
+# here (pay links, digest links, safe-redirect checks). Override with
+# --build-arg for a staging host.
+ARG NEXT_PUBLIC_APP_URL=https://thestoro.com
+ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
 RUN npm run build --workspace @matgary/web
 
 # Schema provisioning. The runner stage below carries only the packages Next's
@@ -87,6 +100,10 @@ COPY apps/web/package.json apps/web/tsconfig.json apps/web/tsconfig.scripts.json
      apps/web/drizzle.config.ts ./apps/web/
 COPY apps/web/lib ./apps/web/lib
 COPY apps/web/scripts ./apps/web/scripts
+# Workspace packages: node_modules/@matgary/* are symlinks into packages/, and
+# lib/ imports them (e.g. @matgary/domain/collections/providers) — without
+# these the demo-template seed dies with MODULE_NOT_FOUND.
+COPY packages ./packages
 WORKDIR /repo/apps/web
 CMD ["npx", "tsx", "lib/db/migrate.ts"]
 

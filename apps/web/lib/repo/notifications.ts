@@ -51,6 +51,11 @@ export async function listNotificationsForUser(
   tenantId: string,
   userId: string,
   limit = 30,
+  /** Keyset cursor: the id of the last row the caller already has. Rows
+   *  strictly older than it (by created_at, then id) are returned. Compared
+   *  against the stored row itself so microsecond timestamps never skip or
+   *  repeat a row across pages. Unknown id → empty page. */
+  afterId: string | null = null,
 ): Promise<NotificationDto[]> {
   return withTenant(tenantId, async (tx) => {
     const rows = await tx
@@ -60,9 +65,15 @@ export async function listNotificationsForUser(
         and(
           eq(notifications.tenantId, tenantId),
           eq(notifications.userId, userId),
+          afterId
+            ? sql`(${notifications.createdAt}, ${notifications.id}) < (
+                SELECT c.created_at, c.id FROM notifications c
+                 WHERE c.id = ${afterId} AND c.user_id = ${userId}
+              )`
+            : undefined,
         ),
       )
-      .orderBy(desc(notifications.createdAt))
+      .orderBy(desc(notifications.createdAt), desc(notifications.id))
       .limit(limit);
     return rows.map((r) => ({
       id: r.id,

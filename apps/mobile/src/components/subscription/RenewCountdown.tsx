@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { Modal, StyleSheet, Text, View } from "react-native";
-import { router, useIsFocused } from "expo-router";
+import { useIsFocused } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { createMMKV } from "react-native-mmkv";
 
 import { me as meApi } from "@matgary/api-client";
 
 import { api } from "@/api/client";
-import { BoldButton, BoldLink, BOLD_RADIUS } from "@/components/auth/Bold";
+import { BoldButton, BOLD_RADIUS } from "@/components/auth/Bold";
 import { getLocale, t, useLocale } from "@/i18n";
 import { useGuide } from "@/stores/guide";
 import { useSession } from "@/stores/session";
@@ -110,16 +110,11 @@ export function RenewCountdown() {
           <Text style={styles.unit}>{unitFor(days)}</Text>
           <Text style={styles.title}>{title}</Text>
           <Text style={styles.body}>{t(trial ? "mobile.countdown.bodyTrial" : "mobile.countdown.bodyPlan")}</Text>
+          {/* Informational only (App Store 3.1.1 / Play Payments): no plans,
+              prices or "subscribe" button — the owner is emailed before the
+              period ends and buys outside the app. */}
           <View style={styles.actions}>
-            <BoldButton
-              testID="renew-countdown-plans"
-              label={t("mobile.countdown.seePlans")}
-              onPress={() => {
-                close();
-                router.push("/billing");
-              }}
-            />
-            <BoldLink label={t("mobile.countdown.later")} onPress={close} center testID="renew-countdown-later" />
+            <BoldButton testID="renew-countdown-ok" label={t("mobile.countdown.ok")} onPress={close} />
           </View>
         </View>
       </View>

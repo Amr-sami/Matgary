@@ -6,6 +6,7 @@ import { BellIcon as Bell } from "phosphor-react-native/src/icons/Bell";
 import { ChatCircleIcon as ChatCircle } from "phosphor-react-native/src/icons/ChatCircle";
 import { IdentificationCardIcon as IdentificationCard } from "phosphor-react-native/src/icons/IdentificationCard";
 import { InfoIcon as Info } from "phosphor-react-native/src/icons/Info";
+import { UserMinusIcon as UserMinus } from "phosphor-react-native/src/icons/UserMinus";
 import { KeyIcon as Key } from "phosphor-react-native/src/icons/Key";
 import { LockKeyIcon as LockKey } from "phosphor-react-native/src/icons/LockKey";
 import { PrinterIcon as Printer } from "phosphor-react-native/src/icons/Printer";
@@ -169,6 +170,15 @@ export default function SettingsScreen() {
       icon: LockKey,
       title: t("mobile.settings.appLock"),
       hint: t("mobile.settings.appLockSub"),
+      ownerOnly: false,
+    },
+    {
+      // App Store 5.1.1(v): every user can delete their own account in-app.
+      key: "delete-account",
+      route: "/settings/delete-account",
+      icon: UserMinus,
+      title: t("mobile.deleteAccount.title"),
+      hint: t("mobile.deleteAccount.tileHint"),
       ownerOnly: false,
     },
     {

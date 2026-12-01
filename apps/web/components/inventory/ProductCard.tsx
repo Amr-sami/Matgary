@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Pencil, Trash2, ShoppingCart, Plus, Minus, History } from "@/lib/icons";
 import type { Product } from "@/lib/types";
 import { Badge } from "../ui/Badge";
@@ -58,7 +59,11 @@ export function ProductCard({
           className="mt-1 w-4 h-4 accent-accent cursor-pointer"
         />
         <div className="flex-1 ms-2">
-          <h3 className="font-medium" dir="auto">{product.name}</h3>
+          <h3 className="font-medium" dir="auto">
+            <Link href={`/inventory/${product.id}`} className="hover:text-accent hover:underline">
+              {product.name}
+            </Link>
+          </h3>
           {product.brand && (
             <p className="text-xs text-text-secondary" dir="auto">{product.brand}</p>
           )}

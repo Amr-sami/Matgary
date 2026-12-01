@@ -4,6 +4,7 @@ import { authConfig } from "@/lib/auth.config";
 import { buildCspHeader as buildCspHeaderFor } from "@/lib/csp";
 import { LOCALE_COOKIE, defaultLocale, isLocale, locales } from "@/lib/i18n/config";
 import { detectLocale, pathLocale } from "@/lib/i18n/detect";
+import { billingPathFor, chosenPlanFromSearch } from "@/lib/billing/chosen-plan";
 import {
   gateAdminRequest,
   hasAdminCookie,
@@ -25,6 +26,8 @@ const LOCALIZED_HTML_SLUGS = new Set<string>([
   "/status",
   "/terms",
   "/privacy",
+  // Public account-deletion instructions (Google Play Data safety URL).
+  "/delete-account",
   "/login",
   "/signup",
   "/forgot-password",
@@ -112,6 +115,8 @@ const PUBLIC_PATHS = new Set<string>([
   "/status",
   "/terms",
   "/privacy",
+  // Public account-deletion instructions (Google Play Data safety URL).
+  "/delete-account",
   // Live availability checks hit from the unauthed signup form (step 1
   // and step 2 of the wizard). Both surface "taken vs free" without
   // leaking anything beyond what signupAction already returns.
@@ -119,6 +124,9 @@ const PUBLIC_PATHS = new Set<string>([
   "/api/account/email/check",
   // Password reset endpoints — they don't need an active session.
   "/api/account/password/forgot",
+  // In-app reset by emailed 6-digit code (lib/repo/password-reset-code.ts).
+  "/api/account/password/forgot-code",
+  "/api/account/password/verify-code",
   "/api/account/password/reset",
   // Lightweight token validation the reset page calls on mount so the
   // user finds out about an expired link without filling the form first.
@@ -199,6 +207,10 @@ export default auth((req) => {
   // the modified request headers so server components can read it.
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const requestHeaders = new Headers(req.headers);
+  // The real HTTP method, for route handlers that only see headers()
+  // (requireTenant: an expired store may still READ from the app). Always
+  // overwritten here, so a client cannot spoof it.
+  requestHeaders.set("x-matgary-method", req.method.toUpperCase());
   requestHeaders.set("x-nonce", nonce);
 
   // Request id: prefer an upstream-supplied one (load balancer / proxy)
@@ -266,6 +278,19 @@ export default auth((req) => {
   }
 
   const normalizedPath = localeInPath ? stripLocalePrefix(pathname) : pathname;
+
+  // Already signed in and clicked a plan on the public pricing section
+  // (/signup?plan=m6 or /login?plan=m6): skip the auth form and open billing
+  // with that plan selected.
+  if (
+    (normalizedPath === "/signup" || normalizedPath === "/login") &&
+    req.auth?.user
+  ) {
+    const plan = chosenPlanFromSearch(nextUrl.search);
+    if (plan) {
+      return applyCsp(req, nonce, NextResponse.redirect(new URL(billingPathFor(plan), nextUrl)));
+    }
+  }
 
   if (
     PUBLIC_PATHS.has(normalizedPath) ||
@@ -407,7 +432,11 @@ export default auth((req) => {
     pathname === "/billing" ||
     pathname.startsWith("/api/billing/") ||
     pathname === "/account/change-password" ||
-    pathname.startsWith("/api/account/password");
+    pathname.startsWith("/api/account/password") ||
+    // Account deletion must stay possible on an inactive store.
+    pathname.startsWith("/api/account/delete") ||
+    // …and so must asking support for help.
+    pathname === "/api/support/contact";
   if (
     session.user.subscriptionAccessActive === false &&
     !allowedWhenSuspended

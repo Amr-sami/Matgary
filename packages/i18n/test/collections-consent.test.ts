@@ -213,13 +213,15 @@ test(
 );
 
 test(
-  "T-privacy-3: from 14 sections, §13 forwarded messages sits right after §12 receiving accounts, in both",
+  "T-privacy-3: from 15 sections, §14 forwarded messages sits right after §13 receiving accounts, in both",
   { skip: privAr.length < 14 ? "privacy §13 lands with spec 14 step 5 (README §3 order 16)" : false },
   () => {
+    // §9 "AI assistant and service providers" (2026-12-01, App Store 5.1.2(i))
+    // pushed the Collections sections down by one.
     for (const [secs, s12, s13] of [[privAr, "حسابات الاستلام", "المُمرَّرة"], [privEn, "Receiving accounts", "Forwarded bank and wallet messages"]] as const) {
       const i12 = secs.indexOf(find(secs, s12)!), i13 = secs.indexOf(find(secs, s13)!);
-      assert.equal(i12, 11, "§12 must stay at index 11");
-      assert.equal(i13, 12, "§13 must be at index 12, before Updates");
+      assert.equal(i12, 12, "receiving accounts must stay at index 12 (§13)");
+      assert.equal(i13, 13, "forwarded messages must be at index 13 (§14), before Updates");
     }
   },
 );

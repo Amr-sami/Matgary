@@ -284,7 +284,12 @@ async function resolveSession(opts: ResolveOptions = {}): Promise<SessionResult>
       walls.push("PASSWORD_CHANGE_REQUIRED");
     }
     if (!claims.sub_ok) {
-      if (!opts.allowSubscriptionRequired) {
+      // Expired store on the app = read-only: it can still browse (GET/HEAD),
+      // every write gets 402 and the app shows the "store paused" sheet.
+      // The method comes from middleware (x-matgary-method), never the client.
+      const method = h.get("x-matgary-method") ?? "";
+      const isRead = method === "GET" || method === "HEAD";
+      if (!opts.allowSubscriptionRequired && !isRead) {
         return { kind: "blocked", code: "SUBSCRIPTION_REQUIRED", status: 402 };
       }
       walls.push("SUBSCRIPTION_REQUIRED");

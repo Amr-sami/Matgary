@@ -11,6 +11,37 @@ import { Input } from "@/components/ui/Input";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { ShieldCheck } from "@/lib/icons";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { SignedInDevices } from "@/components/account/SignedInDevices";
+
+// "Sign out everywhere" — bumps only the caller's own token_version, so it is
+// shown to every member alongside their device list (same as mobile).
+function RevokeAllCard() {
+  const t = useDictionary().app.accountSecurity;
+  const [revoking, setRevoking] = useState(false);
+  return (
+    <div className="bg-white rounded-2xl border border-border p-6 space-y-3">
+      <p className="text-sm font-medium">{t.revoke.title}</p>
+      <p className="text-xs text-text-secondary">
+        {t.revoke.intro}
+      </p>
+      <Button
+        variant="secondary"
+        onClick={async () => {
+          setRevoking(true);
+          try {
+            await fetch("/api/account/sessions/revoke-all", { method: "POST" });
+          } finally {
+            window.location.href = "/login";
+          }
+        }}
+        loading={revoking}
+        className="min-h-11"
+      >
+        {t.revoke.button}
+      </Button>
+    </div>
+  );
+}
 
 function DeleteTenantCard({ isOwner }: { isOwner: boolean }) {
   const dict = useDictionary();
@@ -113,7 +144,6 @@ export default function SecurityPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [revoking, setRevoking] = useState(false);
 
   useEffect(() => {
     void (async () => {
@@ -244,8 +274,12 @@ export default function SecurityPage() {
   if (!isOwner) {
     return (
       <AppShell title={t.title}>
-        <div className="max-w-xl mx-auto p-8 text-center">
-          <p className="text-text-secondary">{t.staffNotice}</p>
+        <div className="max-w-xl mx-auto p-6 space-y-6">
+          <p className="text-text-secondary text-center">{t.staffNotice}</p>
+          {/* Devices + sign-out-everywhere are the caller's own sessions only,
+              so staff get them too (mirrors the mobile security screen). */}
+          <SignedInDevices />
+          <RevokeAllCard />
         </div>
       </AppShell>
     );
@@ -393,27 +427,10 @@ export default function SecurityPage() {
       )}
 
       {(status === "on" || status === "off") && (
-        <div className="bg-white rounded-2xl border border-border p-6 space-y-3">
-          <p className="text-sm font-medium">{t.revoke.title}</p>
-          <p className="text-xs text-text-secondary">
-            {t.revoke.intro}
-          </p>
-          <Button
-            variant="secondary"
-            onClick={async () => {
-              setRevoking(true);
-              try {
-                await fetch("/api/account/sessions/revoke-all", { method: "POST" });
-              } finally {
-                window.location.href = "/login";
-              }
-            }}
-            loading={revoking}
-            className="min-h-11"
-          >
-            {t.revoke.button}
-          </Button>
-        </div>
+        <>
+          <SignedInDevices />
+          <RevokeAllCard />
+        </>
       )}
 
       {status === "on" && (

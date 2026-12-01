@@ -3,12 +3,15 @@
 //   Returns: { id, scopeProductCount }
 //
 // GET /api/inventory-counts?status=active|draft|in_progress|review|completed|cancelled
-//   Returns: { data: Array<{ count, summary }> }
+//   Returns: { data: Array<{ count, summary, createdByName }> }
+//   (`createdByName` is additive — the web list shows who started each count.)
 //
 // Permission: manage_inventory_counts (write), view_inventory_counts (read).
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { sql } from "drizzle-orm";
+import { withTenant } from "@/lib/db";
 import { requirePermission } from "@/lib/api/auth-helpers";
 import { logActivity } from "@/lib/repo/activity";
 import {
@@ -63,6 +66,27 @@ export async function GET(req: NextRequest) {
   const r = await requirePermission("view_inventory_counts");
   if (!r.ok) return r.response;
   const status = req.nextUrl.searchParams.get("status") as CountStatus | "active" | null;
-  const data = await listCounts(r.ctx.tenantId, status ? { status } : {});
+  const rows = await listCounts(r.ctx.tenantId, status ? { status } : {});
+
+  // Resolve creator names in one query (bounded by the list limit).
+  const userIds = [...new Set(rows.map((x) => x.count.createdByUserId).filter(Boolean))];
+  let names = new Map<string, string>();
+  if (userIds.length > 0) {
+    type UserPick = { id: string; name: string | null; email: string };
+    const users = (await withTenant(r.ctx.tenantId, (tx) =>
+      tx.execute(sql`
+        SELECT id::text AS id, name, email FROM users WHERE id IN (${sql.join(
+          userIds.map((u) => sql`${u}::uuid`),
+          sql`, `,
+        )})
+      `),
+    )) as unknown as UserPick[];
+    names = new Map(users.map((u) => [u.id, (u.name ?? "").trim() || u.email]));
+  }
+
+  const data = rows.map((x) => ({
+    ...x,
+    createdByName: names.get(x.count.createdByUserId) ?? null,
+  }));
   return NextResponse.json({ data });
 }

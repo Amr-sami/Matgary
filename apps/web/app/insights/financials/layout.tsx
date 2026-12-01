@@ -1,5 +1,6 @@
 // Insights → Financials layout — a secondary tab bar for the four Financials
-// sub-pages (Overview, P&L, Expenses, Money Movements). Lives under
+// sub-pages (Overview, P&L, Expenses, Money Movements, Recurring,
+// Profitability, Categories). Lives under
 // /insights/financials/* so the nav path matches the metaphor.
 
 "use client";
@@ -18,6 +19,7 @@ const TAB_KEYS = [
   "moneyMovements",
   "recurring",
   "profitability",
+  "categories",
 ] as const;
 type TabKey = (typeof TAB_KEYS)[number];
 
@@ -28,6 +30,7 @@ const TAB_PATHS: Record<TabKey, string> = {
   moneyMovements: "/insights/financials/money-movements",
   recurring: "/insights/financials/recurring",
   profitability: "/insights/financials/profitability",
+  categories: "/insights/financials/categories",
 };
 
 export default function FinancialsLayout({ children }: { children: ReactNode }) {
@@ -45,11 +48,17 @@ export default function FinancialsLayout({ children }: { children: ReactNode }) 
             ? "recurring"
             : pathname.startsWith("/insights/financials/profitability")
               ? "profitability"
-              : "overview";
+              : pathname.startsWith("/insights/financials/categories")
+                ? "categories"
+                : "overview";
 
   const tabs = TAB_KEYS.map((key) => ({
     key,
-    label: (t.tabs as Record<TabKey, string>)[key],
+    // The categories tab label lives with its page strings (settingsSchedules).
+    label:
+      key === "categories"
+        ? dict.app.settingsSchedules.categories.tab
+        : (t.tabs as Record<Exclude<TabKey, "categories">, string>)[key],
     href: TAB_PATHS[key],
   }));
 

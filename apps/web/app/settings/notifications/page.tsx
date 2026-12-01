@@ -1,9 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useSession } from "next-auth/react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Toast } from "@/components/ui/Toast";
+import { ToggleSwitch } from "@/components/settings/ToggleSwitch";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { ChevronLeft, Clock, Receipt } from "@/lib/icons";
+import { can } from "@/lib/permissions";
 
 type EventType =
   | "sale.created"
@@ -42,6 +47,14 @@ interface Payload {
 export default function NotificationSettingsPage() {
   const dict = useDictionary();
   const t = dict.app.notificationSettings;
+  const ts = dict.app.settingsSchedules.links;
+  const { data: session } = useSession();
+  const principal = session?.user
+    ? { role: session.user.role, permissions: session.user.permissions }
+    : null;
+  // Shift schedules API is owner / manage_team only; report schedule GET is
+  // open to every member (PATCH is gated, the sub-page goes read-only).
+  const canManageTeam = can(principal, "manage_team");
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
   const [savingKey, setSavingKey] = useState<string | null>(null);
@@ -134,6 +147,27 @@ export default function NotificationSettingsPage() {
             {t.role[data.role]}
           </p>
         </header>
+
+        {/* Schedules — report send times + employee shifts (lateness). */}
+        <section className="space-y-2" data-testid="notification-schedules-links">
+          <h2 className="text-sm font-semibold text-text-secondary">
+            {ts.sectionTitle}
+          </h2>
+          <ScheduleLink
+            href="/settings/notifications/reports"
+            icon={<Receipt className="w-5 h-5 text-text-secondary shrink-0 group-hover:text-accent transition-colors" />}
+            title={ts.reportsTitle}
+            hint={ts.reportsHint}
+          />
+          {canManageTeam && (
+            <ScheduleLink
+              href="/settings/notifications/attendance"
+              icon={<Clock className="w-5 h-5 text-text-secondary shrink-0 group-hover:text-accent transition-colors" />}
+              title={ts.attendanceTitle}
+              hint={ts.attendanceHint}
+            />
+          )}
+        </section>
 
         {saleAlert && (
           <section
@@ -250,37 +284,31 @@ export default function NotificationSettingsPage() {
   );
 }
 
-function ToggleSwitch({
-  value,
-  onChange,
-  disabled,
-  testId,
-  label,
+
+function ScheduleLink({
+  href,
+  icon,
+  title,
+  hint,
 }: {
-  value: boolean;
-  onChange: (v: boolean) => void;
-  disabled?: boolean;
-  testId?: string;
-  label?: string;
+  href: string;
+  icon: React.ReactNode;
+  title: string;
+  hint: string;
 }) {
   return (
-    <button
-      type="button"
-      role="switch"
-      data-testid={testId}
-      aria-label={label}
-      aria-checked={value}
-      disabled={disabled}
-      onClick={() => onChange(!value)}
-      className={`inline-flex h-6 w-10 items-center rounded-full transition-colors ${
-        value ? "bg-primary" : "bg-bg-main"
-      } ${disabled ? "opacity-50 cursor-not-allowed" : ""}`}
+    <Link
+      href={href}
+      className="group block bg-white rounded-xl border border-border p-4 hover:border-accent transition-colors"
     >
-      <span
-        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-          value ? "translate-x-5" : "translate-x-1"
-        }`}
-      />
-    </button>
+      <div className="flex items-center gap-3">
+        {icon}
+        <div className="flex-1 min-w-0">
+          <h3 className="text-sm font-bold text-text-primary">{title}</h3>
+          <p className="text-xs text-text-secondary mt-0.5">{hint}</p>
+        </div>
+        <ChevronLeft className="w-5 h-5 text-text-secondary shrink-0 ltr:rotate-180 group-hover:text-accent transition-colors" />
+      </div>
+    </Link>
   );
 }

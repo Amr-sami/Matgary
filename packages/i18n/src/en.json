@@ -3436,7 +3436,7 @@
       "plans": {
         "trial": {
           "label": "Free trial",
-          "tagline": "All features for 14 days",
+          "tagline": "All features for 30 days",
           "features": [
             "All Professional plan features",
             "No credit card required",
@@ -3984,7 +3984,8 @@
         "addProduct": "Add product",
         "purchases": "Purchases",
         "insights": "Insights",
-        "financials": "Financials"
+        "financials": "Financials",
+        "ai": "AI assistant"
       },
       "secondary": {
         "tasks": "Tasks",
@@ -3996,7 +3997,10 @@
         "whatsapp": "WhatsApp",
         "activity": "Activity",
         "settings": "Settings",
-        "collections": "Collections"
+        "collections": "Collections",
+        "inventoryCount": "Stock count",
+        "leave": "Leave",
+        "billing": "Subscription"
       },
       "more": "More",
       "moreA11y": "More items",
@@ -4685,6 +4689,632 @@
       "soundBlocked": "Your browser muted the sale sound — tap Turn on sound",
       "webHint": "The sound also plays in any open dashboard tab.",
       "previewFailed": "Could not play the sound — check that notifications are allowed"
+    },
+    "settingsSchedules": {
+      "links": {
+        "sectionTitle": "Schedules",
+        "reportsTitle": "Report schedule",
+        "reportsHint": "When the daily, weekly and monthly reports are sent.",
+        "attendanceTitle": "Shifts & lateness",
+        "attendanceHint": "Employee shift times and the grace period before a late alert."
+      },
+      "common": {
+        "back": "Notification settings",
+        "saved": "Saved",
+        "saveFailed": "Couldn't save, try again",
+        "loadFailed": "Couldn't load data",
+        "retry": "Retry",
+        "noPermission": "You don't have permission to change these settings.",
+        "cancel": "Cancel",
+        "save": "Save",
+        "days": {
+          "sun": "Sun",
+          "mon": "Mon",
+          "tue": "Tue",
+          "wed": "Wed",
+          "thu": "Thu",
+          "fri": "Fri",
+          "sat": "Sat"
+        }
+      },
+      "reports": {
+        "title": "Report schedule",
+        "intro": "When Storo should send you each scheduled report. Times use your store's timezone.",
+        "daily": {
+          "label": "Daily report",
+          "hint": "A summary of yesterday — sales, revenue, invoices."
+        },
+        "weekly": {
+          "label": "Weekly report",
+          "hint": "Summary of last week."
+        },
+        "monthly": {
+          "label": "Monthly report",
+          "hint": "Summary of last month."
+        },
+        "fields": {
+          "enabled": "Enabled",
+          "time": "Time",
+          "day": "Day of week",
+          "dayOfMonth": "Day of month"
+        },
+        "readOnly": "You can view the schedule; only the owner or members with settings access can change it."
+      },
+      "attendance": {
+        "title": "Shifts & lateness",
+        "policyTitle": "Late arrival alerts",
+        "policyHint": "Employees are marked late after their shift start plus the grace period. Alerts go to the owner and anyone with team access.",
+        "schedulesTitle": "Employee schedules",
+        "empty": "No schedules yet — click \"Add schedule\" and pick an employee to set their shift.",
+        "add": "Add schedule",
+        "pickMember": "Pick an employee",
+        "noMembers": "Every employee already has a schedule.",
+        "disabledBadge": "Disabled",
+        "inherits": "Uses store default",
+        "edit": "Edit",
+        "editorTitle": "Edit schedule",
+        "editorSubtitle": "Set the employee's shift and grace period",
+        "enabled": "Late alerts on for this employee",
+        "shiftStart": "Shift start",
+        "shiftEnd": "Shift end",
+        "hour": "Hour",
+        "minute": "Minute",
+        "workDays": "Working days",
+        "graceMinutes": "Grace period",
+        "graceInherit": "Store default",
+        "graceValue": "{n} min",
+        "remove": "Remove schedule",
+        "removeConfirmTitle": "Remove schedule?",
+        "removeConfirmMessage": "{name}'s schedule will be removed and no late alerts will be sent for them.",
+        "removed": "Schedule removed"
+      },
+      "categories": {
+        "tab": "Categories",
+        "title": "Expense categories",
+        "intro": "System categories are fixed. Add your own subcategories under any group, and rename or archive them.",
+        "systemBadge": "System",
+        "archivedBadge": "Archived",
+        "add": "New category",
+        "newTitle": "New custom category",
+        "renameTitle": "Rename category",
+        "rename": "Rename",
+        "archive": "Archive",
+        "archiveConfirmTitle": "Archive category?",
+        "archiveConfirmMessage": "\"{name}\" won't be offered for new expenses anymore.",
+        "archived": "Archived",
+        "created": "Category added",
+        "renamed": "Renamed",
+        "pickGroup": "Parent group",
+        "pickGroupPlaceholder": "Choose a group",
+        "fieldNameAr": "Arabic name",
+        "fieldNameEn": "English name",
+        "fieldNameEnHint": "Used in reports and to build the category's identifier.",
+        "noChildren": "No subcategories",
+        "empty": "No categories yet.",
+        "errors": {
+          "inUse": "Can't archive — {n} expenses still use it. Re-categorise them first.",
+          "slugConflict": "A category with the same English name exists. Pick another name.",
+          "parentInvalid": "That group isn't available, pick another one.",
+          "generic": "Couldn't save, try again"
+        },
+        "noPermission": "You don't have permission to manage expense categories."
+      }
+    },
+    "inventoryCount": {
+      "title": "Inventory count",
+      "subtitle": "Count stock, review differences, update inventory.",
+      "newCount": "New inventory count",
+      "loading": "Loading…",
+      "notFound": "Count not found",
+      "backToList": "Back to inventory counts",
+      "deletedProduct": "Deleted product",
+      "forbidden": "You don't have permission to view this page.",
+      "status": {
+        "draft": "Draft",
+        "in_progress": "In progress",
+        "review": "Review",
+        "completed": "Completed",
+        "cancelled": "Cancelled"
+      },
+      "tabs": {
+        "active": "Active",
+        "completed": "Completed",
+        "cancelled": "Cancelled"
+      },
+      "empty": {
+        "active": "No counts in progress.",
+        "completed": "No completed counts yet.",
+        "cancelled": "No cancelled counts."
+      },
+      "row": {
+        "countedOf": "{n}/{total} counted",
+        "differences": "{n} differences",
+        "startedOn": "Started {date}",
+        "confirmedOn": "Confirmed {date}",
+        "by": "by {name}",
+        "open": "Open"
+      },
+      "scope": {
+        "title": "Scope",
+        "summary": "What you're counting",
+        "all": "All products",
+        "category": "Category",
+        "brand": "Brand",
+        "filterPlaceholder": "Type to filter…",
+        "empty": "Nothing to pick.",
+        "pickOne": "Pick a category or brand",
+        "productCount": "{n} products",
+        "categoryLabel": "Category: {value}",
+        "brandLabel": "Brand: {value}",
+        "lowActivityHint": "Counts are more accurate when the store is closed or quiet.",
+        "noProducts": "No products in this scope."
+      },
+      "start": {
+        "cta": "Start counting",
+        "failed": "Couldn't start the count."
+      },
+      "counting": {
+        "progress": "{counted}/{total} counted · {pct}%",
+        "scanLabel": "Scan a barcode or search",
+        "scanPlaceholder": "Scan with the reader, or type a name or SKU, then Enter",
+        "cameraScan": "Scan with camera",
+        "notFound": "Unknown barcode: {code}",
+        "noMatch": "No matching products.",
+        "outOfScope": "This product isn't in the count's scope. Add it anyway?",
+        "addAnyway": "Add anyway",
+        "countedQty": "Counted quantity",
+        "system": "System {n}",
+        "counted": "Counted {n}",
+        "systemQty": "System quantity",
+        "difference": "Difference",
+        "save": "Save",
+        "saved": "Count saved",
+        "saveFailed": "Couldn't save the count.",
+        "remove": "Remove from count",
+        "removed": "Removed from the count",
+        "removeFailed": "Couldn't remove it.",
+        "decrease": "Decrease",
+        "increase": "Increase",
+        "addedMidCount": "added",
+        "filterLines": "Filter products in the list",
+        "countedList": "Counted ({n})",
+        "notYetList": "Not yet counted ({n})",
+        "moreHint": "+{n} more — use scan or search to find them",
+        "readOnly": "This count is {status} — read only.",
+        "summaryTitle": "This session",
+        "dismiss": "Dismiss",
+        "closeEditor": "Close"
+      },
+      "summary": {
+        "matched": "Matched",
+        "shortage": "Shortage",
+        "overage": "Overage"
+      },
+      "actions": {
+        "review": "Review count",
+        "cancelCount": "Cancel this count",
+        "cancelTitle": "Cancel this count?",
+        "cancelMessage": "No quantities will change; the count is kept as cancelled.",
+        "cancelConfirm": "Cancel count",
+        "cancelled": "Count cancelled",
+        "cancelFailed": "Couldn't cancel the count."
+      },
+      "review": {
+        "title": "Review count",
+        "subtitle": "{counted} of {total} products counted",
+        "backToCount": "Back to count",
+        "netAdjustment": "Net adjustment",
+        "units": "{n} units",
+        "valueImpact": "Value impact",
+        "valueImpactEstimate": "Estimate at current cost price",
+        "valueImpactMissing": "Unavailable — some products have no cost price",
+        "tab": {
+          "shortage": "Shortage",
+          "overage": "Overage",
+          "matched": "Matched",
+          "notCounted": "Not counted"
+        },
+        "col": {
+          "product": "Product",
+          "system": "System",
+          "counted": "Counted",
+          "difference": "Difference",
+          "value": "Value"
+        },
+        "emptyBucket": "Nothing in this bucket.",
+        "exceptionsTitle": "Resolve exceptions before confirming",
+        "exceptionsBody": "{n} counted products no longer exist. Remove them from the count, then confirm again.",
+        "confirmCount": "Confirm count",
+        "confirmTitle": "Confirm this count?",
+        "confirmMessage": "Stock quantities will be updated to the counted values, and the result report (PDF) is emailed to the owner and admins. This can't be undone.",
+        "confirmFailed": "Couldn't confirm the count.",
+        "confirmed": "Count confirmed and stock updated",
+        "alreadyConfirmed": "This count has been confirmed.",
+        "cancelledNotice": "This count was cancelled.",
+        "confirmedBy": "Confirmed by {name} · {date}",
+        "startedBy": "Started by {name} · {date}"
+      },
+      "report": {
+        "title": "Inventory count report",
+        "subtitle": "Download a PDF of this count.",
+        "download": "Download report (PDF)"
+      }
+    },
+    "detailPages": {
+      "common": {
+        "loading": "Loading…",
+        "loadFailed": "Couldn't load. Try again.",
+        "retry": "Retry",
+        "openDetails": "View details",
+        "forbidden": "You don't have permission to view this page"
+      },
+      "product": {
+        "notFound": "Product not found or deleted",
+        "backToList": "Back to inventory",
+        "photoAlt": "Product photo",
+        "pieces": "{n} pcs",
+        "outOfStock": "Out of stock",
+        "price": "Selling price",
+        "cost": "Cost price",
+        "quantity": "Quantity",
+        "stockValue": "Stock value",
+        "adjustTitle": "Adjust quantity",
+        "current": "Current: {n}",
+        "result": "After adjustment: {n}",
+        "apply": "Apply adjustment",
+        "decrease": "Decrease",
+        "increase": "Increase",
+        "readOnly": "You don't have permission to adjust stock",
+        "belowZero": "Quantity can't go below zero",
+        "checkQty": "Check the current quantity before trying again",
+        "details": "Product details",
+        "margin": "Margin",
+        "marginValue": "{amount} ({pct}%)",
+        "lowStockThreshold": "Low-stock alert",
+        "category": "Category",
+        "uncategorized": "Uncategorized",
+        "brand": "Brand",
+        "supplier": "Supplier",
+        "sku": "SKU / Barcode",
+        "location": "Storage location",
+        "addedOn": "Added on",
+        "updatedOn": "Last updated",
+        "attributes": "Attributes",
+        "tags": "Tags",
+        "edit": "Edit product",
+        "sell": "Sell",
+        "history": "Movement history",
+        "historyFailed": "Couldn't load the movement history",
+        "historyEmpty": "No movement for this product yet"
+      },
+      "sale": {
+        "title": "Invoice",
+        "invoiceNo": "Invoice number",
+        "notFound": "Invoice not found or deleted",
+        "backToList": "Back to sales",
+        "items": "Items",
+        "colProduct": "Product",
+        "colAmount": "Amount",
+        "qtyAtPrice": "{qty} × {price}",
+        "returnedQty": "Returned: {n}",
+        "linesIncomplete": "Some lines of this invoice may be missing here",
+        "subtotal": "Subtotal",
+        "discount": "Discount",
+        "total": "Total",
+        "returned": "Returned",
+        "net": "Net",
+        "partialReturn": "Partly returned",
+        "payment": "Payment",
+        "paymentMethod": "Payment method",
+        "paid": "Paid",
+        "remaining": "Remaining",
+        "remainingBadge": "{amount} remaining",
+        "paidInFull": "Paid in full",
+        "notes": "Notes",
+        "customer": "Customer",
+        "walkIn": "Walk-in customer",
+        "openCustomer": "Open customer page",
+        "receipt": "Receipt",
+        "printReceipt": "Print receipt",
+        "actions": "Actions",
+        "return": "Record a return",
+        "editLine": "Edit",
+        "voidLine": "Delete",
+        "lineActions": "Line actions",
+        "fullyReturned": "The whole invoice was returned"
+      },
+      "member": {
+        "backToList": "Back to team",
+        "notFound": "Team member not found",
+        "joinedAt": "Joined {date}",
+        "details": "Details",
+        "phone": "Phone",
+        "nationalId": "National ID",
+        "address": "Address",
+        "loginEmail": "Login",
+        "editDetails": "Edit details",
+        "permissions": "Level & permissions",
+        "ownerAllPermissions": "The owner has every permission",
+        "permissionsOwnerOnly": "Only the owner can change permissions",
+        "selfPermissions": "You can't change your own permissions",
+        "savePermissions": "Save permissions",
+        "account": "Account",
+        "resetPassword": "Reset password",
+        "remove": "Remove member",
+        "removeTitle": "Remove member",
+        "removeConfirm": "\"{name}\"'s account will be deleted and they won't be able to sign in again.",
+        "removed": "Member removed",
+        "passwordSaved": "Password changed",
+        "compensation": "Pay",
+        "compensationOwnerOnly": "Pay is visible to the owner only",
+        "attendanceMonth": "Attendance this month",
+        "hoursTotal": "Total hours",
+        "daysWorked": "Days worked",
+        "expected": "Expected",
+        "hoursShort": "{h} h",
+        "review": "{n} need review",
+        "open": "Open",
+        "noShifts": "No shifts this month",
+        "attendanceFailed": "Couldn't load attendance",
+        "leaveSummary": "Leave",
+        "noLeave": "No leave requests",
+        "leavePending": "Pending",
+        "leaveApproved": "Approved",
+        "leaveRejected": "Rejected"
+      }
+    },
+    "periodReports": {
+      "weeklyTitle": "Weekly report",
+      "monthlyTitle": "Monthly report",
+      "back": "Reports",
+      "prevWeek": "Previous week",
+      "nextWeek": "Next week",
+      "prevMonth": "Previous month",
+      "nextMonth": "Next month",
+      "inProgress": "This period isn't over yet — numbers will keep updating",
+      "notAllowed": "You don't have access to reports. Ask the store owner for permission.",
+      "retry": "Try again",
+      "kpi": {
+        "revenue": "Revenue",
+        "sales": "Invoices",
+        "netProfit": "Net profit",
+        "returns": "Returns",
+        "expenses": "Expenses",
+        "discounts": "Discounts",
+        "discountsPct": "{pct}% of revenue",
+        "vsLast": "{pct}% vs previous period",
+        "lastPeriod": "Previous period",
+        "grossProfit": "Gross profit",
+        "cogs": "Cost of goods"
+      },
+      "sections": {
+        "trend": "Daily sales",
+        "topProducts": "Top-selling products",
+        "byCategory": "Sales by category",
+        "comparison": "Comparison"
+      },
+      "productQty": "{n} sold",
+      "noSales": "No sales in this period",
+      "error": {
+        "title": "Couldn't load the report",
+        "invalidPeriod": "This report link isn't valid. Open it again from the notification.",
+        "generic": "Something went wrong while loading the report."
+      },
+      "links": {
+        "title": "Scheduled reports",
+        "weekly": "Weekly report",
+        "monthly": "Monthly report"
+      }
+    },
+    "notificationsInbox": {
+      "title": "Notifications",
+      "subhead": "Everything happening in your store, as it happens",
+      "unreadCount": "{count} unread",
+      "markAllRead": "Mark all as read",
+      "filterAll": "All",
+      "filterUnread": "Unread",
+      "empty": "No notifications",
+      "emptyHint": "New sales, tasks and low-stock alerts will show up here",
+      "emptyUnread": "You're all caught up",
+      "loadError": "Couldn't load notifications",
+      "updateFailed": "Couldn't update notifications, try again",
+      "retry": "Try again",
+      "loadMore": "Show older",
+      "unread": "Unread",
+      "markRead": "Mark as read"
+    },
+    "securityDevices": {
+      "title": "Signed-in devices",
+      "intro": "Every phone or browser signed in to this account. Revoke any device you don't recognise and it will be signed out within minutes.",
+      "thisDevice": "This device",
+      "unknownDevice": "Unknown device",
+      "lastSeen": "Last used {date}",
+      "signedIn": "Signed in {date}",
+      "platformIos": "iPhone / iPad",
+      "platformAndroid": "Android",
+      "platformWeb": "Browser",
+      "revoke": "Revoke",
+      "revokeConfirmTitle": "Revoke this device?",
+      "revokeConfirm": "“{name}” will be signed out and will need the password to sign in again.",
+      "revoked": "Device signed out",
+      "revokeFailed": "Couldn't revoke this device. Try again.",
+      "loadFailed": "Couldn't load the device list.",
+      "retry": "Try again",
+      "empty": "No phones are signed in to this account right now.",
+      "count_one": "1 device",
+      "count_two": "2 devices",
+      "count_few": "{n} devices",
+      "count_other": "{n} devices"
+    },
+    "aiChat": {
+      "entryTitle": "Ask Amr",
+      "screenTitle": "Amr",
+      "greetingTitle": "What do you want to know?",
+      "greetingSub": "I can read your sales, stock, customers and brands. Pick a question or type your own.",
+      "inputPlaceholder": "Type a question…",
+      "send": "Send",
+      "thinking": "Thinking…",
+      "newChat": "New chat",
+      "disclaimer": "AI can make mistakes. Double-check important numbers against the actual report.",
+      "errorDisabled": "The AI assistant is not configured on your store yet.",
+      "errorFailed": "Couldn't reach the AI right now. Please try again.",
+      "errorBusy": "Amr is a bit busy right now. Try again in a moment.",
+      "errorTimeout": "The reply took longer than usual. Try again — Amr likely finished the answer but the connection ran long.",
+      "productCard": {
+        "inStock": "In stock: {n}",
+        "lowStock": "Low stock: {n}",
+        "outOfStock": "Out of stock",
+        "sku": "SKU: {sku}"
+      },
+      "confirm": {
+        "expiresIn": "Expires in {m}:{s}",
+        "expired": "Confirmation expired — ask again to retry.",
+        "cancelled": "Cancelled.",
+        "sent": "Executing…",
+        "rejected": "Could not execute — the confirmation is no longer valid.",
+        "branchMismatch": "You switched branches between preview and confirm. Retry in the correct branch.",
+        "forbidden": "You don't have permission to execute this action."
+      },
+      "clarification": {
+        "pickOne": "Tap the one you mean.",
+        "selected": "You picked: {label}"
+      },
+      "comparison": {
+        "winner": "Best",
+        "unavailable": "—"
+      },
+      "inventorySummary": {
+        "total": "Total products",
+        "lowStock": "Low stock",
+        "outOfStock": "Out of stock",
+        "stockValueRetail": "Stock value (retail)",
+        "stockValueCost": "Stock value (cost)",
+        "urgent": "Needs attention"
+      },
+      "salesSummary": {
+        "revenue": "Revenue",
+        "orders": "Orders",
+        "averageOrderValue": "Avg. order",
+        "vsPrevious": "vs. previous period",
+        "noTrend": "No prior period data"
+      },
+      "warning": {
+        "info": "Note",
+        "warning": "Heads up",
+        "error": "Problem"
+      },
+      "knowledge": {
+        "sources": "Sources",
+        "section": "Section: {name}"
+      },
+      "import": {
+        "chooseFile": "Choose file",
+        "uploading": "Uploading file…",
+        "uploadFailed": "Couldn't upload the file. Please try again.",
+        "unsupportedFile": "Only CSV and XLSX files are supported right now.",
+        "fileTooLarge": "That file is too large. The limit is 2 MB.",
+        "userTurn": "I want to import {file}. Import session: {sessionId}. Inspect it and tell me what you see.",
+        "editable": {
+          "editHint": "Tap any cell to edit — the AI will revalidate instantly.",
+          "saving": "Saving…",
+          "saved": "Saved",
+          "saveFailed": "Save failed",
+          "wasLabel": "was {value}",
+          "readyToConfirm": "Ready to import",
+          "fixIssuesFirst": "{n} rows need attention first",
+          "rowLabel": "Row {n}",
+          "rowStatus": {
+            "new": "NEW",
+            "update": "UPDATE",
+            "skip": "SKIP",
+            "invalid": "ERROR",
+            "missing": "MISSING",
+            "ambiguous": "AMBIGUOUS",
+            "valid": "VALID",
+            "ready": "READY",
+            "imported": "IMPORTED",
+            "failed": "FAILED",
+            "skipped": "SKIPPED"
+          }
+        },
+        "rows": "{n} rows",
+        "questionsTitle": "Import questions",
+        "affectedRows": "Rows: {rows}"
+      },
+      "suggested": {
+        "topBrand": "Which brand sold the most this week?",
+        "slowStock": "What products haven't sold in a while?",
+        "revenueTrend": "How is my revenue trending vs last month?",
+        "topCustomers": "Who are my top-spending customers?",
+        "profit": "Is my gross profit growing or shrinking?",
+        "online": "What share of my sales is online?"
+      },
+      "errorQuota": "You've used this month's AI questions. The assistant is back at the start of next month.",
+      "consent": {
+        "title": "Before you use the AI assistant",
+        "lead": "The assistant uses AI services from other companies to understand your question and answer it.",
+        "sent": "When you ask, we send your question and the store data needed to answer it (such as sales, products, stock and customers) to the AI provider.",
+        "providers": "Providers: Google Gemini and Groq.",
+        "voice": "If you use voice, the recording is sent to the same providers to turn it into text.",
+        "noTraining": "The data is used only to answer your question. You can stop using the assistant at any time.",
+        "privacy": "Read the privacy policy",
+        "accept": "I agree, start",
+        "decline": "Not now"
+      },
+      "voice": {
+        "micLabel": "Record a voice message",
+        "recording": "Recording",
+        "cancel": "Cancel",
+        "stop": "Done",
+        "transcribing": "Transcribing…",
+        "errorGeneric": "Something went wrong. Try again.",
+        "errorRateLimited": "Too many attempts. Wait a minute.",
+        "errorAudioTooLarge": "Recording too long. Try a shorter clip.",
+        "errorAudioTooShort": "Recording too short. Hold the mic a bit longer.",
+        "errorNoNetwork": "No connection. Try again.",
+        "errorNoServiceKey": "Voice service is not configured.",
+        "errorEmptyTranscript": "Couldn't hear you. Try again more clearly.",
+        "permissionDenied": "We can't reach the microphone. Allow microphone access for this site in your browser settings and try again.",
+        "unsupported": "This browser doesn't support voice recording.",
+        "tip": "Click to record, click again when you're done"
+      },
+      "notAllowed": {
+        "title": "The AI assistant isn't available for your account",
+        "body": "The AI assistant is available to the store owner and to members with the “AI assistant” permission. Ask the owner for access.",
+        "back": "Back to dashboard"
+      },
+      "retry": "Try again",
+      "dismiss": "Dismiss",
+      "errorRateLimited": "Too many attempts. Wait a minute.",
+      "you": "You",
+      "assistant": "Assistant",
+      "stats": {
+        "created": "Created",
+        "updated": "Updated",
+        "skipped": "Skipped",
+        "failed": "Failed",
+        "new": "New",
+        "update": "Update",
+        "skip": "Skip",
+        "invalid": "Invalid",
+        "missing": "Missing",
+        "ambiguous": "Ambiguous",
+        "eligible": "Eligible",
+        "matched": "Matched",
+        "overCap": "Over cap",
+        "netChange": "Net change",
+        "reversed": "Reversed",
+        "conflicted": "Conflicted"
+      },
+      "rollback": {
+        "before": "Before",
+        "after": "After",
+        "current": "Current",
+        "restored": "Restored",
+        "field": "Field",
+        "destructive": "This change can't be easily undone"
+      },
+      "chartEmpty": "No data to show"
     }
   },
   "common": {
@@ -4856,7 +5486,10 @@
         "m6": "6 months",
         "m12": "1 year",
         "m24": "2 years",
-        "lifetime": "Lifetime"
+        "lifetime": "Lifetime",
+        "professional": "Professional",
+        "multi_branch": "Multi-branch",
+        "trial": "Free trial"
       },
       "currency": "EGP",
       "perMonth": "/mo",
@@ -5397,7 +6030,7 @@
       },
       "eyebrow": "Privacy policy",
       "title": "Your data belongs to you",
-      "lead": "Last updated: 18 October 2026 — compliant with Law No. 151 of 2020 on Personal Data Protection.",
+      "lead": "Last updated: 1 December 2026 — compliant with Law No. 151 of 2020 on Personal Data Protection.",
       "sections": [
         {
           "title": "1. Who controls your data",
@@ -5432,27 +6065,31 @@
           "body": "We run our servers in jurisdictions that meet comparable protection standards. Where an external provider is needed, we ensure contractual or legal safeguards protect your data to the same level required by Egyptian law."
         },
         {
-          "title": "9. Cookies",
+          "title": "9. AI assistant and service providers",
+          "body": "If you use the AI assistant, we send your question and the store data needed to answer it (such as sales, products, stock and customers), and your voice recording if you use voice, to AI providers that process it on our behalf: Google (Gemini) and Groq. We ask for your consent in the app before first use and send nothing before that. This data is used only to answer your request. We also use infrastructure providers: server hosting (Hostinger), network protection (Cloudflare), backups encrypted in transit (Cloudflare R2), crash reports without personal data (Sentry), email (Hostinger Mail), and notifications (Expo / Apple / Google)."
+        },
+        {
+          "title": "10. Cookies",
           "body": "We use only the cookies strictly necessary for sign-in and CSRF protection. We do not use any tracking cookies for advertising, and we do not share your data with ad networks."
         },
         {
-          "title": "10. Children's data",
+          "title": "11. Children's data",
           "body": "The service is intended for adult shop owners and staff. We do not knowingly collect data from anyone under 14. If we discover that an account belongs to a minor, we delete it as soon as verified."
         },
         {
-          "title": "11. Incident notification",
+          "title": "12. Incident notification",
           "body": "If a breach affects your personal data, we commit to notifying the Personal Data Protection Centre and you within 72 hours of discovery, where practicable, including the nature of the breach and the steps taken."
         },
         {
-          "title": "12. Receiving accounts and transfer records",
+          "title": "13. Receiving accounts and transfer records",
           "body": "If you use Collections, you register the bank and wallet accounts your customers transfer money to (such as an InstaPay payment link, the last 4 digits of an account, an IBAN or a wallet number). When a sale is paid by transfer we record the method, the receiving account, the amount and the time, and optionally the last 4 digits of the sender's phone number and the transfer reference. We use these records only to show you which transfers are waiting for confirmation and to reconcile them; the full IBAN is visible only to people you allow to manage accounts. For the personal data of the people who pay your shop, your shop decides why it is recorded and TheStoro processes it on your behalf and on your instructions. These records are kept for as long as your account exists (see section 7); if a sale is deleted, its transfer record is kept and marked as void. TheStoro does not receive or move money."
         },
         {
-          "title": "13. Forwarded bank and wallet messages (optional)",
+          "title": "14. Forwarded bank and wallet messages (optional)",
           "body": "Only if you turn on automatic confirmation on a phone and agree on the consent screen, that phone sends us the text of bank, wallet and InstaPay messages and notifications about money received or sent. We skip one-time passwords on the phone and on our servers and never store their text. From each message we extract the amount, time, reference, balance and the sender's details to match it to your sales. The full text is stored encrypted and deleted automatically after 7 days (30 days for messages whose format we don't recognise yet; 90 days for messages you choose to send us so we can support them); deleted text, still encrypted, can remain in backups for up to 8 weeks. We keep the last 4 digits of the sender's phone number and a shortened name unless you choose to keep full names. Only the shop owner can read message text; our team sees a message only if you send it to us, and then with names and numbers masked. You can unlink a phone at any time, which stops forwarding and deletes its stored messages immediately; confirming transfers by hand keeps working. We never ask for the PIN, password or verification code of your bank account or wallet."
         },
         {
-          "title": "14. Updates to this policy",
+          "title": "15. Updates to this policy",
           "body": "We may update this policy from time to time. For any material change, we'll notify you via your registered email or in-app notice a reasonable time before it takes effect."
         }
       ]
@@ -5519,6 +6156,41 @@
           "body": "For the personal data you record in TheStoro about your customers, your staff and the people who pay you, you are the controller and TheStoro acts as your processor: we process it only to provide the Service and on your instructions, given through your settings and actions in the Service. We keep it confidential, protect it with the measures described in the privacy policy, use service providers (hosting, error reporting and notification delivery) only under equivalent obligations, tell you without undue delay — and within 72 hours of discovering it — about a breach that affects it, help you answer requests from the people concerned, and delete it when your account ends as described in the privacy policy. You are responsible for having a lawful basis to record that data and for informing the people concerned where the law requires it."
         }
       ]
+    },
+    "deleteAccount": {
+      "meta": {
+        "title": "Delete your account — TheStoro",
+        "description": "How to delete your TheStoro account and its data, in the app or by request."
+      },
+      "eyebrow": "Account deletion",
+      "title": "Delete your TheStoro account",
+      "lead": "TheStoro (ستورو) — point of sale and store management app. You can delete your account and your store's data at any time.",
+      "sections": [
+        {
+          "title": "1. In the app (store owner)",
+          "body": "Open the app → More → Settings → Security → “Delete store”, then type your store handle to confirm.\nIf your subscription has ended, the same button is on the “Your store's account is inactive” screen."
+        },
+        {
+          "title": "2. On the website",
+          "body": "Sign in at thestoro.com → Account → Security → “Delete store”."
+        },
+        {
+          "title": "3. If you no longer have the app or can't sign in",
+          "body": "Email support@thestoro.com from the address the account was registered with, with the subject “Account deletion request” and your store name. We verify it's you and complete the request within 7 business days."
+        },
+        {
+          "title": "4. Staff accounts",
+          "body": "Staff accounts are created and managed by the store owner, who can remove any staff member from Team. Staff can also request deletion by emailing support@thestoro.com."
+        },
+        {
+          "title": "5. What is deleted",
+          "body": "Your account, store, products, sales, customers, suppliers, expenses, attendance, photos and AI assistant chats. Deletion starts 30 days after the request (you can cancel during that time); after that the data is permanently erased."
+        },
+        {
+          "title": "6. What may be kept for a while",
+          "body": "Encrypted backups are erased automatically within 90 days at most. Tax invoice records we are legally required to keep (5 years under the Unified Tax Procedures Law) are kept only for that period."
+        }
+      ]
     }
   },
   "mobile": {
@@ -5577,7 +6249,22 @@
       "back": "Back",
       "forgot": {
         "title": "Forgot your\npassword?",
-        "sentTitle": "Check your\ninbox."
+        "sentTitle": "Check your\ninbox.",
+        "subhead": "Enter your email and we'll send you a 6-digit code.",
+        "sendCode": "Send code",
+        "codeTitle": "Enter\nthe code.",
+        "codeSub": "If {email} has an account, we sent it a 6-digit code. It's valid for 10 minutes.",
+        "codeLabel": "Code",
+        "verify": "Verify code",
+        "resend": "Send a new code",
+        "resendIn": "You can ask for a new code in {s}s",
+        "resent": "We sent a new code",
+        "changeEmail": "Change email",
+        "invalidCode": "That code is wrong or has expired.",
+        "attemptsLeft": "Wrong code. {n} attempts left.",
+        "tooMany": "Too many wrong tries, so the code was cancelled. Ask for a new one.",
+        "passwordTitle": "New\npassword.",
+        "codeExpired": "Time to change the password ran out. Please start again."
       },
       "reset": {
         "title": "New\npassword."
@@ -6553,8 +7240,6 @@
       "trialDaysLeft": "{days} days left in your free trial.",
       "activeUntil": "Service active until {date}.",
       "renewalOn": "Next renewal on {date}.",
-      "manageOnWeb": "Manage your subscription on the web",
-      "manageOnWebHint": "View your subscription details and invoices at thestoro.com",
       "openFailed": "Could not open the browser. Try again.",
       "checkoutReturned": "If you completed payment, your subscription updates within moments. Pull to refresh.",
       "awaitingConfirmation": "Your last payment attempt is awaiting confirmation from the gateway.",
@@ -7894,19 +8579,20 @@
       "endingPlan": "Your subscription is ending soon",
       "lastDayTrial": "Today is the last day of your free trial",
       "lastDayPlan": "Today is the last day of your subscription",
-      "bodyTrial": "Subscribe so your store keeps running without a break. All your data is saved.",
-      "bodyPlan": "Renew so your store keeps running without a break. All your data is saved.",
+      "bodyTrial": "When the trial ends, selling and editing pause. All your data is saved.",
+      "bodyPlan": "When the subscription ends, selling and editing pause. All your data is saved.",
       "unitMany": "days left",
       "unitTwo": "days left",
       "unitLastDay": "last day",
       "seePlans": "See plans",
-      "later": "Later"
+      "later": "Later",
+      "ok": "OK"
     },
     "subscription": {
       "title": "Subscription",
       "trialLabel": "Free trial",
       "left": "{days} left",
-      "trialSub": "Then the store becomes view-only until you subscribe. Your data is kept.",
+      "trialSub": "Every feature is open during the trial.",
       "activeLabel": "{plan} plan · active",
       "cancelledLabel": "{plan} plan · cancelled",
       "until": "until {date}",
@@ -7943,7 +8629,76 @@
       "sentHint": "Open the email and tap “Pick your plan and pay”. Come back here after paying and your subscription will be active.",
       "sentOk": "OK",
       "sentFailed": "Couldn't send the email. Please try again shortly.",
-      "sentTooMany": "We've sent several links this hour. Please wait a little and try again."
+      "sentTooMany": "We've sent several links this hour. Please wait a little and try again.",
+      "trialEnds": "The trial ends on {date}.",
+      "activeEnds": "The subscription ends on {date}."
+    },
+    "accountInactive": {
+      "title": "Your store is paused",
+      "body": "All your products, sales and customers are safely saved. You can browse everything, but selling, adding and editing are paused until the subscription is active again.",
+      "staffBody": "Please contact your store owner.",
+      "checkAgain": "Check again",
+      "stillInactive": "The account is still inactive.",
+      "contact": "Contact support",
+      "signOut": "Sign out",
+      "deleteStore": "Delete store",
+      "close": "Close",
+      "banner": "Store paused · view only",
+      "mailSubject": "TheStoro support — {store}",
+      "mailBody": "Hi TheStoro team,\n\nStore: {store}\nEmail: {email}\n\nYour message:\n",
+      "mailFallback": "Email us at {email}"
+    },
+    "aiConsent": {
+      "title": "TheStoro AI assistant",
+      "lead": "Ask about your sales, stock and customers, and get an answer in seconds.",
+      "sent": "To answer, we send your question (typed or spoken) and the store data it needs to AI services from trusted partners we work with.",
+      "providers": "Providers: Google Gemini and Groq.",
+      "voice": "If you use voice, the recording is sent to the same providers to turn it into text.",
+      "noTraining": "The data is used only to answer your question, and you can stop using the assistant at any time.",
+      "privacy": "Learn more in the privacy policy",
+      "accept": "I agree, start",
+      "decline": "Not now"
+    },
+    "support": {
+      "title": "Contact support",
+      "subtitle": "Write to us and we'll reply to your email.",
+      "subjectLabel": "Subject",
+      "subjectPlaceholder": "e.g. Printing problem",
+      "messageLabel": "Your message",
+      "messagePlaceholder": "Tell us what you need in detail…",
+      "replyHint": "We'll reply to {email} as soon as we can.",
+      "send": "Send",
+      "sentTitle": "We got your message",
+      "sentBody": "We'll reply to {email} as soon as we can. Thanks for your patience.",
+      "done": "Done",
+      "errors": {
+        "generic": "Couldn't send the message. Please try again shortly.",
+        "tooMany": "Too many messages. Please wait a bit and try again."
+      }
+    },
+    "deleteAccount": {
+      "title": "Delete account",
+      "tileHint": "Permanently delete your account and data",
+      "leadOwner": "Deleting your account deletes the whole store and all of its data.",
+      "leadStaff": "Deleting your account permanently ends your access to this store.",
+      "points": {
+        "ownerStore": "The store, products, sales, customers, staff and reports are deleted.",
+        "ownerData": "Every staff login is closed and the data is permanently erased.",
+        "ownerGrace": "Deletion happens after 30 days; you can cancel any time before then.",
+        "staffLogin": "Your account and sign-in are deleted right away.",
+        "staffData": "The store's data (like sales you recorded) stays with the store owner."
+      },
+      "button": "Delete my account",
+      "confirmTitle": "Are you sure?",
+      "confirmOwner": "The store and all its data will be permanently deleted after 30 days. You can cancel before then.",
+      "confirmStaff": "Your account will be deleted right away and you won't be able to sign in with it again.",
+      "confirmButton": "Yes, delete",
+      "cancel": "Cancel",
+      "scheduled": "Your account will be deleted on {date}.",
+      "cancelDeletion": "Cancel deletion",
+      "errors": {
+        "generic": "Something went wrong. Please try again."
+      }
     }
   },
   "payLink": {

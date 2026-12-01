@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/Button";
@@ -8,6 +8,8 @@ import { CheckCircle, AlertCircle, Receipt, Clock } from "@/lib/icons";
 import { BASE_MONTHLY_EGP, isPeriodPlanKey, type PlanKey } from "@/lib/payments/plans";
 import { PeriodPlanCards } from "@/components/pricing/PeriodPlanCards";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
+import { chosenPlanFromSearch } from "@/lib/billing/chosen-plan";
+import type { PeriodPlanKey } from "@/lib/payments/plans";
 
 interface PublicPlan {
   key: PlanKey;
@@ -59,6 +61,14 @@ export default function BillingPage() {
   const [plans, setPlans] = useState<PublicPlan[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  // Which plan's checkout is opening — only that card shows the spinner.
+  const [checkoutPlan, setCheckoutPlan] = useState<PlanKey | null>(null);
+  // Plan picked before signing up / in (?plan=m6 from the pricing section).
+  const [chosenPlan, setChosenPlan] = useState<PeriodPlanKey | null>(null);
+  const scrolledToChosen = useRef(false);
+  useEffect(() => {
+    setChosenPlan(chosenPlanFromSearch(window.location.search));
+  }, []);
   const [error, setError] = useState<string | null>(null);
   // Back from the hosted payment page (EasyKash redirectUrl → ?payment=return).
   // The provider's signed callback activates the plan; this only explains
@@ -99,7 +109,9 @@ export default function BillingPage() {
 
   const subscribe = async (plan: PlanKey) => {
     setBusy(true);
+    setCheckoutPlan(plan);
     setError(null);
+    let leaving = false;
     try {
       const res = await fetch("/api/billing/subscribe", {
         method: "POST",
@@ -113,9 +125,15 @@ export default function BillingPage() {
       }
       // Redirect into Paymob iframe on the same tab — Paymob bounces back
       // to a configured success/failure URL, then our webhook completes.
+      leaving = true;
       window.location.href = json.iframeUrl;
     } finally {
-      setBusy(false);
+      // Keep the clicked button spinning while the browser leaves for the
+      // payment page; reset only if we stayed (error).
+      if (!leaving) {
+        setBusy(false);
+        setCheckoutPlan(null);
+      }
     }
   };
 
@@ -158,7 +176,9 @@ export default function BillingPage() {
           <p className="text-sm text-text-secondary mt-1">{t.subtitle}</p>
         </header>
 
-        {!isOwner && (
+        {/* Only once the session is known: rendering this during "loading"
+            flashed "owner only" at owners and broke hydration. */}
+        {authStatus === "authenticated" && !isOwner && (
           <div className="bg-bg-card border border-border rounded-xl p-6 text-center text-text-secondary">
             {t.ownerOnly}
           </div>
@@ -237,7 +257,14 @@ export default function BillingPage() {
             {/* Plan picker — the same six period cards as the public pricing
                 section (components/pricing/PeriodPlanCards.tsx). Prices and
                 which plans are on sale come from platform_plans. */}
+            <div id="plans" ref={(el) => {
+              if (el && chosenPlan && !scrolledToChosen.current) {
+                scrolledToChosen.current = true;
+                el.scrollIntoView({ behavior: "smooth", block: "start" });
+              }
+            }} />
             <PeriodPlanCards
+              selectedKey={chosenPlan ?? undefined}
               plans={plans
                 .filter((p) => p.purchasable && isPeriodPlanKey(p.key))
                 .map((p) => ({
@@ -255,7 +282,7 @@ export default function BillingPage() {
                   <Button
                     onClick={() => subscribe(plan.key as PlanKey)}
                     disabled={isCurrent || busy || !data.paymobConfigured}
-                    loading={busy}
+                    loading={checkoutPlan === plan.key}
                     variant={highlighted ? "primary" : "secondary"}
                     className="w-full"
                   >

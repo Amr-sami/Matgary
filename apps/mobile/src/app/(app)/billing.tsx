@@ -1,48 +1,34 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { AppState, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect } from "react";
+import { AppState, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { ApiError, me as meApi } from "@matgary/api-client";
-import { CheckIcon as Check } from "phosphor-react-native/src/icons/Check";
+import { useQuery } from "@tanstack/react-query";
+import { me as meApi } from "@matgary/api-client";
 import { LockSimpleIcon as Lock } from "phosphor-react-native/src/icons/LockSimple";
 
 import { api } from "@/api/client";
 import { Screen } from "@/components/layout/Screen";
-import { BoldButton, BOLD_RADIUS } from "@/components/auth/Bold";
+import { BOLD_RADIUS } from "@/components/auth/Bold";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SkeletonText } from "@/components/ui/skeleton";
 import { money, shortDate } from "@/lib/format";
 import { useSession } from "@/stores/session";
-import { RTL_TEXT, directionStyle } from "@/theme/rtl";
+import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, spacing } from "@/theme/tokens";
-import { getLocale, t } from "@/i18n";
-
-type Plan = meApi.BillingPlan;
+import { t } from "@/i18n";
 
 /**
- * Subscription — one product with every feature, sold in six periods
- * (canvas "App — Subscription screen").
+ * Subscription status — read-only (App Store 3.1.1 / Google Play Payments).
  *
- *   status card  → trial days left · active until · ended (view-only)
- *   plan list    → 1, 3, 6, 12, 24 months as one selectable list, the year
- *                  pre-selected; lifetime under it as the founders' anchor
- *   fixed button → "Subscribe — {total}" for the selected plan
+ * The app shows what the store has (plan, days left, end date, past
+ * payments) and nothing that sells: no plans, no prices, no subscribe/renew
+ * button, no "pay link" and no mention of where to pay. Choosing a plan and
+ * paying happen outside the app — the server emails the owner before the
+ * period ends (apps/web/lib/billing/reminders.ts) and the website sells.
  *
- * Prices and which plans are on sale come from /api/plans (platform_plans).
- * Employees see who manages billing, never prices.
- *
- * Purchase: the app never opens a payment page (App Store / Play rules on
- * digital subscriptions). The button asks the server to email the owner a
- * pay link with the chosen plan pre-selected (POST /api/billing/pay-link);
- * the owner pays on the web (EasyKash) and the app picks the new state up
- * when it comes back to the foreground.
- *
- * Also the landing page of the SUBSCRIPTION_REQUIRED wall: /api/billing/me is
- * the one read the server still answers there.
+ * When access has ended the app does not land here any more: the
+ * SUBSCRIPTION_REQUIRED wall goes to the neutral /account-inactive screen.
  */
-
-const fmt = (n: number) => n.toLocaleString("en-US");
 
 /** "يوم واحد" / "يومين" / "5 أيام" / "12 يوم" — Arabic agrees with the count. */
 function daysPhrase(n: number): string {
@@ -54,12 +40,11 @@ function daysPhrase(n: number): string {
 
 const planName = (key: string) => t(`pricing.period.names.${key}`);
 
-function payLinkErrorText(e: unknown): string {
-  if (e instanceof ApiError) {
-    if (e.kind === "forbidden") return t("app.billing.ownerOnly");
-    if (e.kind === "rateLimited") return t("mobile.subscription.sentTooMany");
-  }
-  return t("mobile.subscription.sentFailed");
+/** Whole days from now until an ISO date (0 once it has passed). */
+function daysUntil(iso: string | null | undefined): number | null {
+  if (!iso) return null;
+  const ms = new Date(iso).getTime() - Date.now();
+  return Number.isFinite(ms) ? Math.max(0, Math.ceil(ms / 86_400_000)) : null;
 }
 
 type Mode = "trial" | "active" | "ended";
@@ -67,22 +52,11 @@ type Mode = "trial" | "active" | "ended";
 export default function BillingScreen() {
   const isOwner = useSession((s) => s.me?.isOwner ?? false);
   const refreshMe = useSession((s) => s.refreshMe);
-  const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
-  const [picked, setPicked] = useState<string | null>(null);
-  /** Shown after a pay link was emailed: the plan and the (masked) address. */
-  const [sent, setSent] = useState<{ plan: string; to: string } | null>(null);
-
   const billing = useQuery({
     queryKey: ["billing-me"],
     queryFn: () => meApi.getBilling(api),
     enabled: isOwner,
   });
-  const plansQ = useQuery({
-    queryKey: ["plans"],
-    queryFn: () => meApi.listPlans(api),
-    enabled: isOwner,
-  });
-
   const refetchBilling = billing.refetch;
 
   /**
@@ -102,27 +76,7 @@ export default function BillingScreen() {
     return () => sub.remove();
   }, [refreshAfterPayment]);
 
-  // The app never sells (App Store / Play rules): the button emails the owner
-  // a pay link for the chosen plan, and payment happens on the web.
-  const emailLink = useMutation({
-    mutationFn: (plan: string) => meApi.requestPayLink(api, plan),
-    onSuccess: ({ sentTo }, plan) => {
-      setNotice(null);
-      setSent({ plan, to: sentTo });
-    },
-    onError: (e) => setNotice({ tone: "err", text: payLinkErrorText(e) }),
-  });
-
   const b = billing.data;
-  const periodic = useMemo(
-    () =>
-      (plansQ.data ?? [])
-        .filter((p) => p.purchasable && (p.periodMonths ?? 0) > 0)
-        .sort((x, y) => (x.periodMonths ?? 0) - (y.periodMonths ?? 0)),
-    [plansQ.data],
-  );
-  const lifetime = (plansQ.data ?? []).find((p) => p.purchasable && p.periodMonths === 0);
-
   const mode: Mode = !b
     ? "trial"
     : b.status === "trialing" && b.isAccessActive
@@ -130,13 +84,6 @@ export default function BillingScreen() {
       : b.isAccessActive && (b.status === "active" || b.status === "cancelled")
         ? "active"
         : "ended";
-  const currentKey = mode === "active" ? b?.plan : null;
-  // Default pick: the year — or, for someone already on the year, two years.
-  const defaultPick = currentKey === "m12" ? "m24" : "m12";
-  const selectedKey = picked ?? defaultPick;
-  const all = lifetime ? [...periodic, lifetime] : periodic;
-  const selected = all.find((p) => p.key === selectedKey) ?? all.find((p) => p.key === "m12") ?? all[0];
-
   if (!isOwner) {
     return (
       <Screen title={t("mobile.subscription.title")}>
@@ -151,44 +98,14 @@ export default function BillingScreen() {
     );
   }
 
-  const loading = (billing.isPending && !b) || (plansQ.isPending && !plansQ.data);
-
-  const total = selected ? (selected.priceEgp ?? selected.monthlyEgp) : 0;
-  const ctaLabel = !selected
-    ? t("mobile.subscription.ctaSubscribe", { plan: "", total: "" })
-    : mode === "active"
-      ? t("mobile.subscription.ctaRenew", { plan: planName(selected.key), total: fmt(total) })
-      : mode === "ended"
-        ? t("mobile.subscription.ctaComeback", { total: fmt(total) })
-        : t("mobile.subscription.ctaSubscribe", { plan: planName(selected.key), total: fmt(total) });
-  const footer =
-    b && selected && b.plan !== "lifetime" ? (
-      <View style={styles.footerInner}>
-        <BoldButton
-          testID="subscription-cta"
-          label={ctaLabel}
-          onPress={() => { if (!emailLink.isPending) emailLink.mutate(selected.key); }}
-          loading={emailLink.isPending}
-        />
-        <Text style={styles.footerNote}>{t("mobile.subscription.noteEmail")}</Text>
-      </View>
-    ) : undefined;
+  const loading = billing.isPending && !b;
 
   return (
     <Screen
       title={t("mobile.subscription.title")}
-      onRefresh={() => void Promise.all([refetchBilling(), plansQ.refetch()])}
+      onRefresh={() => void refetchBilling()}
       refreshing={billing.isRefetching}
-      footer={footer}
     >
-      {notice ? (
-        <Pressable onPress={() => setNotice(null)} accessibilityRole="button">
-          <Text style={[styles.notice, notice.tone === "ok" ? styles.noticeOk : styles.noticeErr]}>
-            {notice.text}
-          </Text>
-        </Pressable>
-      ) : null}
-
       {loading ? (
         <Card style={styles.loadingCard}>
           <SkeletonText lines={3} height={14} />
@@ -198,68 +115,6 @@ export default function BillingScreen() {
       {billing.isError && !b ? <EmptyState compact title={t("app.common.errorRetry")} /> : null}
 
       {b ? <StatusCard b={b} mode={mode} /> : null}
-
-      {b && all.length > 0 ? (
-        <View>
-          <Text style={styles.section}>
-            {t(
-              mode === "active"
-                ? "mobile.subscription.sectionRenew"
-                : mode === "ended"
-                  ? "mobile.subscription.sectionComeback"
-                  : "mobile.subscription.sectionPick",
-            )}
-          </Text>
-          <View style={styles.list} accessibilityRole="radiogroup">
-            {periodic.map((p) => (
-              <PlanRow
-                key={p.key}
-                plan={p}
-                selected={p.key === selected?.key}
-                current={p.key === currentKey}
-                onPress={() => setPicked(p.key)}
-              />
-            ))}
-            {lifetime ? (
-              <PlanRow
-                plan={lifetime}
-                selected={lifetime.key === selected?.key}
-                current={lifetime.key === currentKey}
-                onPress={() => setPicked(lifetime.key)}
-              />
-            ) : null}
-          </View>
-
-          <View style={styles.included}>
-            {INCLUDED_KEYS.map((k) => (
-              <View key={k} style={styles.includedItem}>
-                <Check size={14} color={colors.accent} weight="bold" />
-                <Text style={styles.includedText}>{t(`mobile.subscription.included.${k}`)}</Text>
-              </View>
-            ))}
-          </View>
-
-          <View style={styles.links}>
-            <Text style={styles.vat}>{t("mobile.subscription.vatNote")}</Text>
-            <View style={styles.linkRow}>
-              <Text
-                style={styles.link}
-                accessibilityRole="link"
-                onPress={() => router.push({ pathname: "/legal/terms", params: { from: "billing" } })}
-              >
-                {t("mobile.legal.termsLabel")}
-              </Text>
-              <Text
-                style={styles.link}
-                accessibilityRole="link"
-                onPress={() => router.push({ pathname: "/legal/privacy", params: { from: "billing" } })}
-              >
-                {t("mobile.legal.privacyLabel")}
-              </Text>
-            </View>
-          </View>
-        </View>
-      ) : null}
 
       {b && b.history.length > 0 ? (
         <Card title={t("app.billing.history.title")}>
@@ -287,28 +142,26 @@ export default function BillingScreen() {
           ))}
         </Card>
       ) : null}
-      <Modal visible={sent !== null} transparent animationType="fade" onRequestClose={() => setSent(null)} statusBarTranslucent>
-        <View style={[styles.sentBackdrop, directionStyle(getLocale() === "ar")]}>
-          <View style={styles.sentCard} testID="subscription-sent">
-            <View style={styles.sentIcon}>
-              <Check size={30} color={colors.successStrong} weight="bold" />
-            </View>
-            <Text style={styles.sentTitle}>{t("mobile.subscription.sentTitle")}</Text>
-            <Text style={styles.sentBody}>
-              {t("mobile.subscription.sentBody", { plan: sent ? planName(sent.plan) : "", email: sent?.to ?? "" })}
-            </Text>
-            <Text style={styles.sentHint}>{t("mobile.subscription.sentHint")}</Text>
-            <View style={styles.sentActions}>
-              <BoldButton label={t("mobile.subscription.sentOk")} onPress={() => setSent(null)} testID="subscription-sent-ok" />
-            </View>
-          </View>
-        </View>
-      </Modal>
+
+      <View style={styles.linkRow}>
+        <Text
+          style={styles.link}
+          accessibilityRole="link"
+          onPress={() => router.push({ pathname: "/legal/terms", params: { from: "billing" } })}
+        >
+          {t("mobile.legal.termsLabel")}
+        </Text>
+        <Text
+          style={styles.link}
+          accessibilityRole="link"
+          onPress={() => router.push({ pathname: "/legal/privacy", params: { from: "billing" } })}
+        >
+          {t("mobile.legal.privacyLabel")}
+        </Text>
+      </View>
     </Screen>
   );
 }
-
-const INCLUDED_KEYS = ["all", "unlimited", "ai", "updates"] as const;
 
 function StatusCard({ b, mode }: { b: meApi.BillingMe; mode: Mode }) {
   let label: string;
@@ -321,7 +174,9 @@ function StatusCard({ b, mode }: { b: meApi.BillingMe; mode: Mode }) {
     const days = b.daysLeftInTrial ?? 0;
     label = t("mobile.subscription.trialLabel");
     value = t("mobile.subscription.left", { days: daysPhrase(days) });
-    sub = t("mobile.subscription.trialSub");
+    sub = b.trialEndsAt
+      ? t("mobile.subscription.trialEnds", { date: shortDate(b.trialEndsAt) })
+      : t("mobile.subscription.trialSub");
     tone = colors.accent;
     bar = Math.max(4, Math.min(100, (days / 30) * 100));
   } else if (mode === "active") {
@@ -330,14 +185,24 @@ function StatusCard({ b, mode }: { b: meApi.BillingMe; mode: Mode }) {
       b.status === "cancelled"
         ? t("mobile.subscription.cancelledLabel", { plan: name })
         : t("mobile.subscription.activeLabel", { plan: name });
+    const days = daysUntil(b.currentPeriodEndsAt);
     value =
       b.plan === "lifetime"
         ? t("mobile.subscription.lifetimeValue")
-        : b.currentPeriodEndsAt
-          ? t("mobile.subscription.until", { date: shortDate(b.currentPeriodEndsAt) })
+        : days !== null
+          ? t("mobile.subscription.left", { days: daysPhrase(days) })
           : "";
-    sub = b.plan === "lifetime" ? t("mobile.subscription.lifetimeSub") : t("mobile.subscription.activeSub");
+    sub =
+      b.plan === "lifetime"
+        ? t("mobile.subscription.lifetimeSub")
+        : b.currentPeriodEndsAt
+          ? t("mobile.subscription.activeEnds", { date: shortDate(b.currentPeriodEndsAt) })
+          : "";
     tone = colors.successStrong;
+    // Share of the paid period left, measured against a 30-day month so a
+    // fresh 1-month plan starts full and a long plan stays full until its
+    // last month.
+    if (days !== null && b.plan !== "lifetime") bar = Math.max(4, Math.min(100, (days / 30) * 100));
   } else {
     label = t(b.status === "past_due" ? "mobile.subscription.pastDueLabel" : "mobile.subscription.endedLabel");
     value = t("mobile.subscription.endedValue");
@@ -361,77 +226,6 @@ function StatusCard({ b, mode }: { b: meApi.BillingMe; mode: Mode }) {
         </View>
       ) : null}
     </View>
-  );
-}
-
-function PlanRow({
-  plan,
-  selected,
-  current,
-  onPress,
-}: {
-  plan: Plan;
-  selected: boolean;
-  current: boolean;
-  onPress: () => void;
-}) {
-  const months = plan.periodMonths ?? 1;
-  const total = plan.priceEgp ?? plan.monthlyEgp;
-  const lifetime = months === 0;
-  const perMonth = lifetime ? total : Math.round(total / months);
-  const list = plan.listPriceEgp ?? null;
-  const saving = list ? list - total : 0;
-
-  // "instead of <struck price>" only when there is a struck price to show.
-  const insteadOf = list ? ` ${t("pricing.period.insteadOf")} ` : "";
-  const line1 = lifetime
-    ? t("pricing.period.lifetimeEquals", { months: Math.round(total / 845) })
-    : months === 1
-      ? `${t("pricing.period.launchNote")}${list ? ` ·${insteadOf}` : ""}`
-      : `${t("pricing.period.youPay", { total: fmt(total) })}${insteadOf}`;
-  const savingLabel = t(`pricing.period.savingLabel.${plan.key}`);
-  const hasSavingLabel = !savingLabel.startsWith("pricing.");
-  const line2 = lifetime
-    ? t("pricing.period.lifetimeScarcity")
-    : saving > 0 && months > 1
-      ? hasSavingLabel
-        ? `${savingLabel} · ${t("pricing.period.save", { amount: fmt(saving) })}`
-        : t("pricing.period.save", { amount: fmt(saving) })
-      : "";
-  const badge = plan.badge ? t(`pricing.period.badges.${plan.badge}`) : null;
-
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityState={{ selected }}
-      testID={`plan-${plan.key}`}
-      style={[styles.row, selected && styles.rowSelected]}
-    >
-      <View style={[styles.radio, selected && styles.radioOn]}>{selected ? <View style={styles.radioDot} /> : null}</View>
-      <View style={styles.rowBody}>
-        <View style={styles.rowTitleLine}>
-          <Text style={styles.rowName}>{planName(plan.key)}</Text>
-          {badge ? (
-            <Text style={[styles.badge, plan.badge === "popular" ? styles.badgeFilled : styles.badgeOutline]}>
-              {badge}
-            </Text>
-          ) : null}
-          {current ? <Text style={[styles.badge, styles.badgeCurrent]}>{t("mobile.subscription.yourPlan")}</Text> : null}
-        </View>
-        <Text style={styles.rowLine}>
-          {line1}
-          {!lifetime && list ? <Text style={styles.strike}>{fmt(list)}</Text> : null}
-        </Text>
-        {line2 ? <Text style={[styles.rowLine, !lifetime && styles.rowSaving]}>{line2}</Text> : null}
-      </View>
-      <View style={styles.priceCol}>
-        <Text style={styles.price}>{fmt(perMonth)}</Text>
-        <Text style={styles.priceUnit}>
-          {lifetime ? t("pricing.period.lifetimeOnce") : `${t("pricing.period.currency")}${t("pricing.period.perMonth")}`}
-        </Text>
-      </View>
-    </Pressable>
   );
 }
 

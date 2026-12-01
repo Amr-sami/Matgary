@@ -19,6 +19,11 @@ import {
   Truck,
   Receipt,
   ListChecks,
+  ClipboardText,
+  History,
+  CalendarCheck,
+  CreditCard,
+  Sparkle,
   Menu,
   LogOut,
   Globe,
@@ -42,28 +47,32 @@ interface NavItem {
   requires: Permission;
 }
 
+// Same order as the native app's bottom tabs and "More" menu.
 const primaryItems: NavItem[] = [
   // Mobile uses the SHORT label for "/" since vertical space is tight.
   { href: "/", labelKey: "dashboardShort", icon: LayoutDashboard, requires: "view_dashboard" },
   { href: "/inventory", labelKey: "inventory", icon: Package, requires: "view_inventory" },
-  { href: "/sales", labelKey: "sales", icon: ShoppingCart, requires: "view_sales" },
   { href: "/add-product", labelKey: "addProduct", icon: PlusSquare, requires: "manage_inventory" },
+  { href: "/sales", labelKey: "sales", icon: ShoppingCart, requires: "view_sales" },
   { href: "/purchases", labelKey: "purchases", icon: Receipt, requires: "view_purchases" },
   { href: "/insights", labelKey: "insights", icon: BarChart3, requires: "view_insights" },
 ];
 
 const moreItems: NavItem[] = [
+  { href: "/ai", labelKey: "ai", icon: Sparkle, requires: "use_ai_agent" },
   { href: "/tasks", labelKey: "tasks", icon: ListChecks, requires: "view_dashboard" },
   { href: "/customers", labelKey: "customers", icon: Users, requires: "view_customers" },
-  // Digital collections inbox (doc 15 spec 12 §4.9): only for feature-on
-  // tenants with view_collections (keeps the list from overflowing).
   { href: "/collections", labelKey: "collections", icon: ArrowLeftRight, requires: "view_collections" },
   { href: "/expenses", labelKey: "expenses", icon: Wallet, requires: "view_expenses" },
+  { href: "/insights/financials", labelKey: "financials", icon: Wallet, requires: "view_financials" },
   { href: "/suppliers", labelKey: "suppliers", icon: Truck, requires: "view_suppliers" },
   { href: "/returns", labelKey: "returns", icon: RotateCcw, requires: "view_returns" },
+  { href: "/inventory-count", labelKey: "inventoryCount", icon: ClipboardText, requires: "view_inventory_counts" },
   { href: "/team", labelKey: "team", icon: UsersGroup, requires: "manage_team" },
-  // /activity moved into /settings to keep the More sheet compact.
+  { href: "/activity", labelKey: "activity", icon: History, requires: "view_activity_log" },
+  { href: "/team?tab=leaves", labelKey: "leave", icon: CalendarCheck, requires: "request_leave" },
   { href: "/settings", labelKey: "settings", icon: Settings, requires: "view_settings" },
+  { href: "/billing", labelKey: "billing", icon: CreditCard, requires: "view_settings" },
 ];
 
 export function MobileBottomNav() {
@@ -79,6 +88,7 @@ export function MobileBottomNav() {
   const principal = session?.user
     ? { role: session.user.role, permissions: session.user.permissions }
     : null;
+  const isOwner = session?.user?.role === "owner";
   const visiblePrimary = primaryItems.filter((i) => can(principal, i.requires));
   const { features: collectionFeatures } = useCollectionsAccess();
   const { count: pendingCollections } = usePendingCollectionsCount();
@@ -87,9 +97,10 @@ export function MobileBottomNav() {
       return collectionFeatures.collections && can(principal, "view_collections");
     }
     if (i.href === "/tasks") return !!principal;
-    if (i.href === "/team") {
-      return canAny(principal, ["manage_team", "request_leave", "manage_leave"]);
-    }
+    if (i.href === "/ai") return isOwner || can(principal, "use_ai_agent");
+    if (i.href === "/team") return isOwner || can(principal, "manage_team");
+    if (i.href === "/team?tab=leaves") return canAny(principal, ["request_leave", "manage_leave"]);
+    if (i.href === "/billing") return isOwner;
     return can(principal, i.requires);
   });
   const [isSigningOut, startSignOut] = useTransition();

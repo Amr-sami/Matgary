@@ -666,16 +666,7 @@ export default function SecurityScreen() {
           {devicesCard}
           {revokeAllCard}
 
-          <Card>
-            <Text style={styles.bodyStrong}>{t("app.accountSecurity.export.title")}</Text>
-            <Text style={styles.hint}>
-              {t("app.accountSecurity.export.intro")}
-            </Text>
-            <View style={styles.stack}>
-              <Button label={t("app.accountSecurity.export.button")} variant="outline" disabled onPress={() => {}} />
-              <Text style={styles.hint}>{t("mobile.common.webOnly")}</Text>
-            </View>
-          </Card>
+          {/* Data export is web-only for now; no dead button here (App Store 2.1). */}
 
           <Card style={styles.dangerCard}>
             <Text style={styles.dangerTitle}>{t("app.accountSecurity.delete.title")}</Text>

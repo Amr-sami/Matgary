@@ -23,6 +23,7 @@ import type { MeResponse } from "@matgary/api-client";
 
 import { useOffline } from "@/stores/offline";
 import { useSession } from "@/stores/session";
+import { useInactiveSheet } from "@/stores/inactiveSheet";
 
 import { classifyOutcome, isErrorLike } from "./classify";
 import { getDb, getSqlite } from "./db";
@@ -236,6 +237,13 @@ export function enqueue(
   }
   const who = owner();
   if (!who) throw new Error("NOT_SIGNED_IN: an outbox row needs an owner to be sent as");
+  // Expired store = read-only. Refuse to queue a write the server will
+  // reject (402) — otherwise an offline sale would look done and only fail
+  // at sync. Open the "store paused" sheet instead.
+  if (useSession.getState().me?.tenant.subscriptionAccessActive === false) {
+    useInactiveSheet.getState().show();
+    throw new Error("SUBSCRIPTION_REQUIRED: the store is read-only until the subscription is active");
+  }
   const now = Date.now();
   const id = opts.id ?? `${kind}_${idempotencyKey}`;
   const db = getDb();

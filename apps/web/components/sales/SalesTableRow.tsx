@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { RotateCcw, Printer, Pencil, Trash2 } from "@/lib/icons";
 import { ShareReceiptButton } from "./ShareReceiptButton";
 import { SaleCollectionBadge } from "@/components/collections/SaleCollectionBadge";
@@ -68,7 +69,13 @@ export function SalesTableRow({
       </td>
       <td className="py-4 px-4 font-medium">
         <div>
-          <span dir="auto">{sale.productName}</span>
+          <Link
+            href={`/sales/${sale.id}`}
+            className="hover:text-accent hover:underline"
+            dir="auto"
+          >
+            {sale.productName}
+          </Link>
           <div className="flex flex-wrap gap-1 mt-0.5">
             {sale.customerName && (
               <button

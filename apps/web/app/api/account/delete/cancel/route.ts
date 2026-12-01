@@ -6,7 +6,9 @@ import { logActivity } from "@/lib/repo/activity";
 // POST /api/account/delete/cancel — clear any pending deletion for owner's
 // tenant. Available to the owner role only.
 export async function POST() {
-  const r = await requireTenant();
+  // Reachable behind the subscription wall: deleting the account must work
+  // even when the store is inactive (App Store 5.1.1(v), Play account deletion).
+  const r = await requireTenant({ allowSubscriptionRequired: true });
   if (!r.ok) return r.response;
   if (r.ctx.role !== "owner") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });

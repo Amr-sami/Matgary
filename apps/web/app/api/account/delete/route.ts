@@ -12,6 +12,21 @@ const schema = z.object({
   confirmSlug: z.string().min(1).max(80),
 });
 
+// GET /api/account/delete — is the owner's store already scheduled for
+// deletion? { scheduledAt: ISO | null }. Lets the app's "Delete account"
+// screen show the date + a cancel button instead of the delete button.
+export async function GET() {
+  const r = await requireTenant({ allowSubscriptionRequired: true });
+  if (!r.ok) return r.response;
+  if (r.ctx.role !== "owner") return NextResponse.json({ scheduledAt: null });
+  const [t] = await db
+    .select({ at: tenants.deletionScheduledAt })
+    .from(tenants)
+    .where(eq(tenants.id, r.ctx.tenantId))
+    .limit(1);
+  return NextResponse.json({ scheduledAt: t?.at ? new Date(t.at).toISOString() : null });
+}
+
 // POST /api/account/delete — schedule deletion for owner's tenant in 30 days.
 // Confirmation requires the user to type the tenant slug; rate-limit prevents
 // the modal from being weaponised (3 / 24 h / user).
@@ -19,7 +34,9 @@ const DELETE_LIMIT = 3;
 const DELETE_WINDOW_SEC = 24 * 60 * 60;
 
 export async function POST(req: NextRequest) {
-  const r = await requireTenant();
+  // Reachable behind the subscription wall: deleting the account must work
+  // even when the store is inactive (App Store 5.1.1(v), Play account deletion).
+  const r = await requireTenant({ allowSubscriptionRequired: true });
   if (!r.ok) return r.response;
   if (r.ctx.role !== "owner") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });

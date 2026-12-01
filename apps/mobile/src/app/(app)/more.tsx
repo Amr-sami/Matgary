@@ -8,6 +8,8 @@ import { CloudArrowUpIcon as CloudArrowUp } from "phosphor-react-native/src/icon
 import { CompassIcon as Compass } from "phosphor-react-native/src/icons/Compass";
 import { CreditCardIcon as CreditCard } from "phosphor-react-native/src/icons/CreditCard";
 import { GearIcon as Gear } from "phosphor-react-native/src/icons/Gear";
+import { UserMinusIcon as UserMinus } from "phosphor-react-native/src/icons/UserMinus";
+import { HeadsetIcon as Headset } from "phosphor-react-native/src/icons/Headset";
 import { HandCoinsIcon as HandCoins } from "phosphor-react-native/src/icons/HandCoins";
 import { ListChecksIcon as ListChecks } from "phosphor-react-native/src/icons/ListChecks";
 import { MapPinAreaIcon as MapPinArea } from "phosphor-react-native/src/icons/MapPinArea";
@@ -61,6 +63,10 @@ const ITEMS = () =>
   { route: "/whatsapp", label: t("app.whatsappInbox.title"), icon: WhatsappLogo, requires: "manage_whatsapp" },
   { route: "/settings", label: t("app.shell.secondary.settings"), icon: Gear, requires: "view_settings" },
   { route: "/billing", label: t("app.billing.title"), icon: CreditCard, requires: null },
+  { route: "/support", label: t("mobile.support.title"), icon: Headset, requires: null },
+  // App Store 5.1.1(v): members who can't open Settings still need an in-app
+  // way to delete their own account (Settings has the same entry).
+  { route: "/settings/delete-account", label: t("mobile.deleteAccount.title"), icon: UserMinus, requires: null },
 ] as const);
 
 export default function MoreScreen() {
@@ -77,6 +83,9 @@ export default function MoreScreen() {
   const showFinishSetup = me?.onboardingComplete === false;
 
   const visible = ITEMS().filter((i) => {
+    // WhatsApp inbox is off until it ships — hidden, not shown as "coming
+    // soon": App Store 2.1 rejects placeholder / disabled features.
+    if (i.route === "/whatsapp") return false;
     if (i.route === "/tasks") return Boolean(me);
     // Levels: only the admin level (manage_team) manages the team; everyone
     // else reaches their own leave requests through the /leave row.
@@ -84,6 +93,7 @@ export default function MoreScreen() {
     if (i.route === "/leave") return allowed.has("request_leave") || allowed.has("manage_leave");
     // Billing is owner-only on the web (app.billing.ownerOnly).
     if (i.route === "/billing") return Boolean(me?.isOwner);
+    if (i.route === "/settings/delete-account") return !(Boolean(me?.isOwner) || allowed.has("view_settings"));
     // Digital collections inbox (doc 15 spec 08 §4.12): the branch has the
     // feature on AND the member may view collections (owners always may).
     if (i.route === "/collections")
