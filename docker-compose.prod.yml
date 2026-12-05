@@ -228,6 +228,10 @@ services:
       # after. Once a day, 07:00 UTC = 09:00–10:00 Cairo. Idempotent
       # (billing_reminders_sent), so a re-run never double-sends.
       BILLING_REMINDERS_CRON: "0 7 * * *"
+      # IT dashboard probes (apps/web/lib/it/probes.ts): latency + up/down for
+      # db, redis, the public site, the AI key, SMTP, Expo and Meta. Every
+      # 5 min = 12/h, under the route's own 30/h bucket (cron.it_probe).
+      IT_PROBE_CRON: "*/5 * * * *"
     entrypoint:
       - sh
       - -c
@@ -267,8 +271,10 @@ services:
           echo "$$LOW_STOCK_SWEEP_CRON /usr/local/bin/poke-cron.sh /api/cron/low-stock-sweep low-stock-sweep >> /var/log/cron.log 2>&1"
           echo "$$ATTENDANCE_LATE_SWEEP_CRON /usr/local/bin/poke-cron.sh /api/cron/attendance-late-sweep attendance-late-sweep >> /var/log/cron.log 2>&1"
           echo "$$BILLING_REMINDERS_CRON /usr/local/bin/poke-cron.sh /api/cron/billing-reminders billing-reminders >> /var/log/cron.log 2>&1"
+
+          echo "$$IT_PROBE_CRON /usr/local/bin/poke-cron.sh /api/cron/it-probe it-probe >> /var/log/cron.log 2>&1"
         } > /etc/crontabs/root
-        echo "[cron] target: $$CRON_TARGET_URL — 12 jobs scheduled"
+        echo "[cron] target: $$CRON_TARGET_URL — 13 jobs scheduled"
         exec tini -- crond -f -d 8
 
   backup:

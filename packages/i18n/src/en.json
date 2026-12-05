@@ -1263,13 +1263,15 @@
           "broadcasts": "Broadcasts",
           "admins": "Admins",
           "audit": "Audit",
-          "account": "My account"
+          "account": "My account",
+          "it": "IT & systems"
         },
         "roleSuper": "Super admin",
         "roleOps": "Ops admin",
         "signOut": "Sign out",
         "signOutEverywhere": "Sign out everywhere",
-        "signOutEverywhereConfirm": "Sign out from every device? You'll have to log in again here too."
+        "signOutEverywhereConfirm": "Sign out from every device? You'll have to log in again here too.",
+        "roleIt": "IT admin"
       },
       "login": {
         "brand": "TheStoro",
@@ -1649,7 +1651,8 @@
         },
         "roles": {
           "super_admin": "Super admin",
-          "ops_admin": "Ops admin"
+          "ops_admin": "Ops admin",
+          "it_admin": "IT admin"
         },
         "statusActive": "Active",
         "statusDisabled": "Disabled",
@@ -2055,6 +2058,190 @@
           "wrongCurrent": "Current password is incorrect.",
           "reused": "You've used this password recently — pick a new one.",
           "generic": "Could not change password. Try again."
+        }
+      },
+      "it": {
+        "title": "IT & systems",
+        "subtitle": "Server and service health, latency, errors, users, and everything that needs renewing.",
+        "loading": "Loading…",
+        "loadFailed": "Couldn't load the data",
+        "updated": "Updated {time}",
+        "refresh": "Refresh",
+        "status": {
+          "services": "Services",
+          "allUp": "All up",
+          "down": "{n} down",
+          "errors24h": "Errors, last 24 h",
+          "jobs": "Scheduled jobs",
+          "onTime": "On time",
+          "late": "{n} late",
+          "renewals": "Renewals",
+          "nothingSoon": "Nothing due soon",
+          "soon": "{n} due soon"
+        },
+        "services": {
+          "title": "Services & latency",
+          "hint": "Checked every 5 minutes. The big number is the last response time; bars are the hourly average over the last 24 h (red = failures).",
+          "notConfigured": "Not configured",
+          "noData": "No data yet",
+          "up": "Up",
+          "down": "Down",
+          "uptime": "Uptime",
+          "p95": "p95",
+          "names": {
+            "db": "Database",
+            "redis": "Redis (cache)",
+            "site": "Website (thestoro.com)",
+            "ai": "AI key (Gemini)",
+            "smtp": "Email (SMTP)",
+            "expo": "Mobile push (Expo)",
+            "meta": "WhatsApp (Meta API)"
+          }
+        },
+        "errors": {
+          "title": "Server errors",
+          "hint": "Any error raised while handling a request (API or page).",
+          "last24h": "Last 24 hours",
+          "window": "Last 48 h, one bar per hour",
+          "recent": "Latest errors",
+          "none": "No errors recorded"
+        },
+        "users": {
+          "title": "Users & app",
+          "hint": "Sign-ups, installs, activity and devices ready for notifications.",
+          "totalUsers": "All users",
+          "totalStores": "All stores",
+          "signups": "Sign-ups today",
+          "signupsSub": "7 days {w} · 30 days {m}",
+          "active": "Active today",
+          "activeSub": "Week {w} · Month {m}",
+          "onlineNow": "Online now",
+          "installs": "Installs this month",
+          "installsSub": "Today {d} · Week {w}",
+          "devices": "Active devices today",
+          "pushReady": "Devices ready for push",
+          "signupTrend": "Sign-ups, last 30 days",
+          "versions": "App versions in use",
+          "devicesSub": "All devices: Android {a} · iOS {i} · Web {w}"
+        },
+        "delivery": {
+          "mail": "Emails sent",
+          "push": "Mobile notifications",
+          "sent": "sent",
+          "failed": "failed",
+          "days": "last 14 days"
+        },
+        "ai": {
+          "title": "AI assistant",
+          "questions": "Questions this month",
+          "cost": "Estimated cost",
+          "stores": "{n} stores used it in {month}"
+        },
+        "expiry": {
+          "title": "Certificate & domain",
+          "hint": "Checked automatically every 6 hours.",
+          "certificate": "SSL certificate",
+          "domain": "Domain",
+          "daysLeft": "{n} days left",
+          "expired": "Expired",
+          "unknown": "Unknown",
+          "checked": "Last checked {time}"
+        },
+        "config": {
+          "title": "Integrations",
+          "hint": "Whether each service's keys are set on the server (values are never shown).",
+          "set": "Set",
+          "off": "Off",
+          "missing": "Missing",
+          "items": {
+            "GEMINI_API_KEY": "AI (Gemini)",
+            "GROQ_API_KEY": "Voice transcription (Groq)",
+            "META_APP_ID": "Meta app (WhatsApp)",
+            "WHATSAPP_WEBHOOK_VERIFY_TOKEN": "WhatsApp webhook",
+            "SMTP_HOST": "Email (SMTP)",
+            "EXPO_ACCESS_TOKEN": "Expo push token",
+            "EASYKASH_API_KEY": "Payments (EasyKash)",
+            "PAYMOB_API_KEY": "Payments (Paymob)",
+            "SENTRY_DSN": "Error tracking (Sentry)",
+            "CRON_SECRET": "Scheduled jobs secret",
+            "REDIS_URL": "Redis"
+          }
+        },
+        "renewals": {
+          "title": "Renewals",
+          "hint": "Things renewed by hand (Apple, Google Play, server, subscriptions). Orange a month before, red a week before.",
+          "empty": "No renewals added yet",
+          "add": "Add renewal",
+          "name": "Name",
+          "category": "Type",
+          "renewsOn": "Renews on",
+          "cost": "Cost",
+          "notes": "Notes",
+          "save": "Save",
+          "cancel": "Cancel",
+          "edit": "Edit",
+          "remove": "Delete",
+          "removeConfirm": "Delete “{name}”?",
+          "failed": "Couldn't save, try again",
+          "daysLeft": "{n} days left",
+          "overdue": "Overdue",
+          "categories": {
+            "store": "App store",
+            "domain": "Domain",
+            "server": "Server",
+            "api": "Service / API",
+            "other": "Other"
+          }
+        },
+        "jobs": {
+          "title": "Scheduled jobs",
+          "hint": "When each job last ran. “Late” = missed two runs.",
+          "never": "Never ran",
+          "late": "Late",
+          "ok": "OK"
+        },
+        "server": {
+          "title": "Server",
+          "hint": "CPU, memory and disk pressure.",
+          "cpu": "CPU (load)",
+          "memory": "Memory",
+          "disk": "Disk",
+          "appUptime": "App up for",
+          "hostUptime": "Server up for",
+          "appMemory": "App memory",
+          "version": "Version"
+        },
+        "shellTitle": "Storo IT",
+        "backToAdmin": "Admin panel",
+        "adminShort": "Admin",
+        "signOut": "Sign out",
+        "nav": {
+          "overview": "Overview",
+          "errors": "Errors",
+          "users": "Users & downloads",
+          "delivery": "Delivery & AI",
+          "renewals": "Renewals & keys",
+          "server": "Server & jobs"
+        },
+        "navShort": {
+          "overview": "Overview",
+          "errors": "Errors",
+          "users": "Users",
+          "delivery": "Delivery",
+          "renewals": "Renewals",
+          "server": "Server"
+        },
+        "play": {
+          "title": "Google Play",
+          "hint": "Real Google Play numbers: downloads and devices that still have the app. Google updates them once a day.",
+          "notConfigured": "Not connected yet",
+          "pending": "Google hasn't published the app's first report yet (it appears within days of the first release). It will show here automatically.",
+          "error": "Couldn't read the Google report: {e}",
+          "totalInstalls": "Total downloads (Play)",
+          "activeInstalls": "Devices with the app",
+          "installs30": "Downloads, last 30 days",
+          "uninstalls30": "{n} uninstalled",
+          "asOf": "Google data as of {day}"
         }
       }
     },

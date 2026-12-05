@@ -17,7 +17,7 @@ export async function GET() {
 const createSchema = z.object({
   email: z.string().email().max(200),
   displayName: z.string().min(1).max(80),
-  role: z.enum(["super_admin", "ops_admin"]),
+  role: z.enum(["super_admin", "ops_admin", "it_admin"]),
 });
 
 export async function POST(req: NextRequest) {

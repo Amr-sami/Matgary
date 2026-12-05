@@ -17,10 +17,18 @@ import { clientIp as requestIp } from "@/lib/request-ip";
  */
 const schema = z.object({ email: z.string().email().max(200) });
 
-// Same budgets as the link flow (/forgot): 5 per IP and 3 per email per hour.
+// Same budgets as the link flow (/forgot): 5 per IP and 3 per email per hour,
+// plus a per-email cooldown and daily cap. Automated testers (e.g. Google
+// Play's review devices, which rotate IPs) tapped "forgot password" with one
+// address three times a minute; every tap mailed a fresh code to a real
+// inbox. Now one address gets at most one code per 2 minutes and 5 a day —
+// the code already sent stays valid for CODE_TTL_SEC, so a real user who
+// taps twice loses nothing.
 const IP_LIMIT = 5;
 const EMAIL_LIMIT = 3;
 const WINDOW_SEC = 60 * 60;
+const EMAIL_COOLDOWN_SEC = 2 * 60;
+const EMAIL_DAILY_LIMIT = 5;
 
 export async function POST(req: NextRequest) {
   const parsed = schema.safeParse(await req.json().catch(() => null));
@@ -33,8 +41,12 @@ export async function POST(req: NextRequest) {
   const ipRl = await rateLimit("pwd.code", ip, { limit: IP_LIMIT, windowSec: WINDOW_SEC });
   if (!ipRl.ok) return NextResponse.json({ ok: true });
   const emailHash = crypto.createHash("sha256").update(email).digest("hex");
+  const cooldown = await rateLimit("pwd.code.email.cool", emailHash, { limit: 1, windowSec: EMAIL_COOLDOWN_SEC });
+  if (!cooldown.ok) return NextResponse.json({ ok: true });
   const emailRl = await rateLimit("pwd.code.email", emailHash, { limit: EMAIL_LIMIT, windowSec: WINDOW_SEC });
   if (!emailRl.ok) return NextResponse.json({ ok: true });
+  const dailyRl = await rateLimit("pwd.code.email.day", emailHash, { limit: EMAIL_DAILY_LIMIT, windowSec: 24 * 60 * 60 });
+  if (!dailyRl.ok) return NextResponse.json({ ok: true });
 
   const issued = await issueResetCode(email);
   if (issued.emailExists) {

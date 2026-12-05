@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { bump } from "@/lib/it/telemetry";
 import { logger } from "./logger";
 
 // Tiny SMTP wrapper. Production points SMTP_* at any provider (Resend SMTP,
@@ -76,8 +77,10 @@ export async function sendMail(input: SendInput): Promise<MailerSendResult> {
         contentType: f.contentType,
       })),
     });
+    void bump("mail.ok");
     return { delivered: true };
   } catch (err) {
+    void bump("mail.err");
     logger.error({
       event: "mailer.send_failed",
       to: input.to,

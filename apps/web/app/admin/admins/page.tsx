@@ -9,6 +9,8 @@ export default async function AdminsPage() {
   const session = await resolveSessionFromCookies();
   if (!session) redirect("/admin/login");
   if (session.mustRotate) redirect("/admin/account/password?required=1");
+  // IT admins only have the IT dashboard (migration 0076).
+  if (session.adminRole === "it_admin") redirect("/admin/it");
   // ops_admin sees a hard 404 — Spec 05 §6.1.
   if (session.adminRole !== "super_admin") redirect("/admin");
 

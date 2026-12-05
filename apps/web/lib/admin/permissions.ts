@@ -1,12 +1,13 @@
 // Admin role catalog + guards used by every /api/admin/* route.
 //
-// Two roles in v1: super_admin (all powers) and ops_admin (read-only on
-// tenants + extend-trial; no admin mgmt, no plan edits, no impersonation).
+// Three roles: super_admin (all powers), ops_admin (read-only on tenants +
+// extend-trial; no admin mgmt, no plan edits, no impersonation) and it_admin
+// (the IT dashboard only: health, latency, errors, integrations, renewals).
 
 import { NextResponse } from "next/server";
 import { resolveSessionFromCookies, type ResolvedAdminSession } from "./session";
 
-export type AdminRole = "super_admin" | "ops_admin";
+export type AdminRole = "super_admin" | "ops_admin" | "it_admin";
 
 export type AdminPermission =
   | "tenant.read"
@@ -24,7 +25,10 @@ export type AdminPermission =
   | "admin.manage"
   | "broadcast.read"
   | "broadcast.manage"
-  | "audit.read";
+  | "audit.read"
+  // IT dashboard (/admin/it): read everything there; manage the renewals list.
+  | "it.read"
+  | "it.manage";
 
 const SUPER_ADMIN_PERMS = new Set<AdminPermission>([
   "tenant.read",
@@ -39,7 +43,11 @@ const SUPER_ADMIN_PERMS = new Set<AdminPermission>([
   "broadcast.read",
   "broadcast.manage",
   "audit.read",
+  "it.read",
+  "it.manage",
 ]);
+
+const IT_ADMIN_PERMS = new Set<AdminPermission>(["it.read", "it.manage"]);
 
 const OPS_ADMIN_PERMS = new Set<AdminPermission>([
   "tenant.read",
@@ -50,7 +58,9 @@ const OPS_ADMIN_PERMS = new Set<AdminPermission>([
 ]);
 
 export function roleHas(role: AdminRole, permission: AdminPermission): boolean {
-  return (role === "super_admin" ? SUPER_ADMIN_PERMS : OPS_ADMIN_PERMS).has(permission);
+  const perms =
+    role === "super_admin" ? SUPER_ADMIN_PERMS : role === "it_admin" ? IT_ADMIN_PERMS : OPS_ADMIN_PERMS;
+  return perms.has(permission);
 }
 
 export type RequireResult =

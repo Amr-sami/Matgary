@@ -20,7 +20,7 @@ export interface ResolvedAdminSession {
   sessionId: string;
   adminId: string;
   adminEmail: string;
-  adminRole: "super_admin" | "ops_admin";
+  adminRole: "super_admin" | "ops_admin" | "it_admin";
   mustRotate: boolean;
   displayName: string | null;
   expiresAt: Date;
@@ -106,7 +106,7 @@ export async function resolveSession(
     sessionId: row.sessionId,
     adminId: row.adminId,
     adminEmail: row.adminEmail,
-    adminRole: row.adminRole as "super_admin" | "ops_admin",
+    adminRole: row.adminRole as "super_admin" | "ops_admin" | "it_admin",
     mustRotate: row.mustRotate,
     displayName: row.displayName,
     expiresAt: row.expiresAt,

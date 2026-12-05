@@ -9,6 +9,8 @@ export default async function AdminPlansPage() {
   const session = await resolveSessionFromCookies();
   if (!session) redirect("/admin/login");
   if (session.mustRotate) redirect("/admin/account/password?required=1");
+  // IT admins only have the IT dashboard (migration 0076).
+  if (session.adminRole === "it_admin") redirect("/admin/it");
   // Plan editing is super_admin only — the API enforces this independently
   // via requirePermission('plan.update'); the page-level redirect is a
   // friendlier UX so an ops_admin doesn't land on a 404-looking screen.

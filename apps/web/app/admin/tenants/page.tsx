@@ -9,6 +9,8 @@ export default async function AdminTenantsPage() {
   const session = await resolveSessionFromCookies();
   if (!session) redirect("/admin/login");
   if (session.mustRotate) redirect("/admin/account/password?required=1");
+  // IT admins only have the IT dashboard (migration 0076).
+  if (session.adminRole === "it_admin") redirect("/admin/it");
 
   return (
     <AdminShell

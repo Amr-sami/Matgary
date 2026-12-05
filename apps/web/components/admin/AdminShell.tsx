@@ -14,13 +14,14 @@ import {
   User as UserIcon,
   LogOut,
   ShieldCheck,
+  Gauge,
 } from "@/lib/icons";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
 import { LangSwitcher } from "@/components/i18n/LangSwitcher";
 
 interface AdminAccount {
   email: string;
-  role: "super_admin" | "ops_admin";
+  role: "super_admin" | "ops_admin" | "it_admin";
   displayName: string | null;
 }
 
@@ -36,6 +37,9 @@ interface NavItem {
   /** When true, only super_admin sees the entry. Later specs add entries
    *  that flip this flag (admin mgmt, plan editor, impersonation). */
   superAdminOnly?: boolean;
+  /** Roles that see the entry. Omitted = super_admin + ops_admin (the
+   *  original two); it_admin only ever sees the IT dashboard and account. */
+  roles?: AdminAccount["role"][];
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -46,7 +50,8 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/admin/broadcasts", labelKey: "broadcasts", icon: Megaphone, superAdminOnly: true },
   { href: "/admin/admins", labelKey: "admins", icon: UsersGroup, superAdminOnly: true },
   { href: "/admin/audit", labelKey: "audit", icon: History },
-  { href: "/admin/account", labelKey: "account", icon: UserIcon },
+  { href: "/admin/it", labelKey: "it", icon: Gauge, roles: ["super_admin", "it_admin"] },
+  { href: "/admin/account", labelKey: "account", icon: UserIcon, roles: ["super_admin", "ops_admin", "it_admin"] },
 ];
 
 export function AdminShell({ account, children }: AdminShellProps) {
@@ -68,9 +73,11 @@ export function AdminShell({ account, children }: AdminShellProps) {
     router.refresh();
   };
 
-  const visibleItems = NAV_ITEMS.filter(
-    (i) => !i.superAdminOnly || account.role === "super_admin",
-  );
+  const visibleItems = NAV_ITEMS.filter((i) => {
+    const roles = i.roles ?? ["super_admin", "ops_admin"];
+    if (!roles.includes(account.role)) return false;
+    return !i.superAdminOnly || account.role === "super_admin";
+  });
 
   return (
     <div className="min-h-screen bg-bg-main flex">
@@ -129,7 +136,7 @@ export function AdminShell({ account, children }: AdminShellProps) {
             {account.email}
           </p>
           <p className="text-[10px] text-text-secondary">
-            {account.role === "super_admin" ? t.roleSuper : t.roleOps}
+            {account.role === "super_admin" ? t.roleSuper : account.role === "it_admin" ? t.roleIt : t.roleOps}
           </p>
           <button
             type="button"

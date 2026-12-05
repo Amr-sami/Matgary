@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { recordCronRun } from "@/lib/it/telemetry";
 import { timingSafeEqual } from "node:crypto";
 
 import { cleanupIdleDemoClones } from "@/lib/demo/clone-tenant";
@@ -58,6 +59,7 @@ export async function POST(req: NextRequest) {
   if (!checkSecret(bearerToken(req))) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  void recordCronRun(req.nextUrl.pathname);
 
   const idleMinutes = resolveIdleMinutes(req);
   const deleted = await cleanupIdleDemoClones(idleMinutes * 60 * 1000);

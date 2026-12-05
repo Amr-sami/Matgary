@@ -12,6 +12,7 @@
 //   - 401 returned without leaking *why* it was rejected.
 
 import { NextRequest, NextResponse } from "next/server";
+import { recordCronRun } from "@/lib/it/telemetry";
 import { timingSafeEqual } from "node:crypto";
 import { rateLimit } from "@/lib/ratelimit";
 import { clientIp } from "@/lib/request-ip";
@@ -62,5 +63,6 @@ export async function guardCronRequest(
   if (!checkSecret(bearerToken(req))) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  void recordCronRun(req.nextUrl.pathname);
   return null;
 }

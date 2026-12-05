@@ -11,7 +11,7 @@ import { logAuditEvent } from "./audit";
 import { appendPasswordHistory, hashPassword } from "./auth";
 import { revokeAllSessionsForAdmin } from "./session";
 
-export type AdminRole = "super_admin" | "ops_admin";
+export type AdminRole = "super_admin" | "ops_admin" | "it_admin";
 
 export interface AdminListRow {
   id: string;
@@ -190,8 +190,8 @@ export async function addAdmin(
   if (!input.displayName.trim() || input.displayName.length > 80) {
     throw new AdminMgmtError("INVALID_NAME", "Display name 1-80 chars", 400);
   }
-  if (input.role !== "super_admin" && input.role !== "ops_admin") {
-    throw new AdminMgmtError("INVALID_ROLE", "Role must be super_admin or ops_admin", 400);
+  if (input.role !== "super_admin" && input.role !== "ops_admin" && input.role !== "it_admin") {
+    throw new AdminMgmtError("INVALID_ROLE", "Role must be super_admin, ops_admin or it_admin", 400);
   }
 
   const db = getAdminDb();

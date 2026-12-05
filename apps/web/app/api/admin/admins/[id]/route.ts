@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 const patchSchema = z.object({
   displayName: z.string().min(1).max(80).optional(),
-  role: z.enum(["super_admin", "ops_admin"]).optional(),
+  role: z.enum(["super_admin", "ops_admin", "it_admin"]).optional(),
   disabled: z.boolean().optional(),
 });
 

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { recordCronRun } from "@/lib/it/telemetry";
 import { timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import { tenants } from "@/lib/db/schema";
@@ -60,6 +61,7 @@ export async function POST(req: NextRequest) {
   if (!checkSecret(bearerToken(req))) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  void recordCronRun(req.nextUrl.pathname);
 
   // Fetch every tenant — there's no "active" flag today. If we add one later
   // (for cancelled/expired tenants we no longer want to bill or process),

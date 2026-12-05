@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { recordCronRun } from "@/lib/it/telemetry";
 import { timingSafeEqual } from "node:crypto";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { db, withTenant } from "@/lib/db";
@@ -62,6 +63,7 @@ export async function POST(req: NextRequest) {
   if (!checkSecret(bearerToken(req))) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  void recordCronRun(req.nextUrl.pathname);
 
   const tenantRows = await db
     .select({ id: tenants.id, name: tenants.name })

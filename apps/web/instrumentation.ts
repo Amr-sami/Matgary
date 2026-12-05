@@ -67,6 +67,19 @@ export async function onRequestError(
   request: { path: string; method: string; headers: Record<string, string> },
 ): Promise<void> {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  // IT dashboard: errors-per-hour + the last 100 errors (lib/it/telemetry).
+  try {
+    const { recordServerError } = await import("./lib/it/telemetry");
+    const e = err as { message?: string; digest?: string } | null;
+    await recordServerError({
+      path: request.path,
+      method: request.method,
+      message: e?.message ?? String(err),
+      digest: e?.digest ?? null,
+    });
+  } catch {
+    // ignore
+  }
   try {
     const Sentry = await import("@sentry/nextjs");
     Sentry.captureRequestError(err, request, {

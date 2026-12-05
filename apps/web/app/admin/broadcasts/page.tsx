@@ -9,6 +9,8 @@ export default async function BroadcastsPage() {
   const session = await resolveSessionFromCookies();
   if (!session) redirect("/admin/login");
   if (session.mustRotate) redirect("/admin/account/password?required=1");
+  // IT admins only have the IT dashboard (migration 0076).
+  if (session.adminRole === "it_admin") redirect("/admin/it");
   // ops_admin can read history (broadcast.read), but the editor is
   // super_admin-only. Mid-ground: render the page; the API enforces
   // writes. UI hides Create / Edit / End buttons for ops_admin.

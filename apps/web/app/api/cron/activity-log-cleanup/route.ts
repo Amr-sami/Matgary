@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { recordCronRun } from "@/lib/it/telemetry";
 import { timingSafeEqual } from "node:crypto";
 import { pruneActivityAllTenants } from "@/lib/repo/activity";
 import { rateLimit } from "@/lib/ratelimit";
@@ -63,6 +64,7 @@ export async function POST(req: NextRequest) {
   if (!checkSecret(bearerToken(req))) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  void recordCronRun(req.nextUrl.pathname);
 
   const retentionDays = resolveRetentionDays();
   const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);

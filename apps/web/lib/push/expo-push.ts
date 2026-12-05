@@ -7,6 +7,7 @@
 // them. `fetch` is injectable so tests never touch the network.
 
 import { logger } from "@/lib/logger";
+import { bump } from "@/lib/it/telemetry";
 
 export const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 export const EXPO_RECEIPTS_URL = "https://exp.host/--/api/v2/push/getReceipts";
@@ -177,6 +178,9 @@ export async function sendPush(
       });
     }
   }
+  const failed = outcomes.filter((o) => o.ticket.status === "error").length;
+  void bump("push.ok", outcomes.length - failed);
+  void bump("push.err", failed);
   return outcomes;
 }
 

@@ -2415,7 +2415,7 @@ export const admins = pgTable("admins", {
   email: text("email").notNull().unique(),
   passwordHash: text("password_hash").notNull(),
   displayName: text("display_name"),
-  /** 'super_admin' | 'ops_admin' */
+  /** 'super_admin' | 'ops_admin' | 'it_admin' (migration 0076) */
   role: text("role").notNull().default("ops_admin"),
   mustRotate: boolean("must_rotate").notNull().default(false),
   totpSecret: text("totp_secret"),
@@ -2432,6 +2432,20 @@ export const admins = pgTable("admins", {
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
     .default(sql`now()`),
+});
+
+/** IT dashboard renewal tracker (migration 0076) — admin-only, no tenant_id. */
+export const itRenewals = pgTable("it_renewals", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: text("name").notNull(),
+  /** 'store' | 'domain' | 'server' | 'api' | 'other' */
+  category: text("category").notNull().default("other"),
+  renewsOn: date("renews_on").notNull(),
+  cost: text("cost"),
+  notes: text("notes"),
+  createdByAdminId: uuid("created_by_admin_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`now()`),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`now()`),
 });
 
 export const adminSessions = pgTable(

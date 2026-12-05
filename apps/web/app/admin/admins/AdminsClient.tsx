@@ -10,7 +10,7 @@ interface AdminRow {
   id: string;
   email: string;
   displayName: string | null;
-  role: "super_admin" | "ops_admin";
+  role: "super_admin" | "ops_admin" | "it_admin";
   disabled: boolean;
   mustRotate: boolean;
   lastLoginAt: string | null;
@@ -339,7 +339,7 @@ export function AdminsClient({ currentAdminId }: { currentAdminId: string }) {
 }
 
 interface AdminMgmtT {
-  roles: { super_admin: string; ops_admin: string };
+  roles: { super_admin: string; ops_admin: string; it_admin: string };
   addModal: {
     title: string;
     intro: string;
@@ -382,7 +382,7 @@ function AddAdminModal({
 }) {
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
-  const [role, setRole] = useState<"super_admin" | "ops_admin">("ops_admin");
+  const [role, setRole] = useState<"super_admin" | "ops_admin" | "it_admin">("ops_admin");
   const [submitting, setSubmitting] = useState(false);
 
   const submit = async () => {
@@ -437,10 +437,11 @@ function AddAdminModal({
         <Field label={t.addModal.roleLabel}>
           <select
             value={role}
-            onChange={(e) => setRole(e.target.value as "super_admin" | "ops_admin")}
+            onChange={(e) => setRole(e.target.value as "super_admin" | "ops_admin" | "it_admin")}
             className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
           >
             <option value="ops_admin">{t.roles.ops_admin}</option>
+            <option value="it_admin">{t.roles.it_admin}</option>
             <option value="super_admin">{t.roles.super_admin}</option>
           </select>
         </Field>
@@ -471,7 +472,7 @@ function EditAdminModal({
   onSubmit: (patch: Partial<AdminRow>) => Promise<void> | void;
 }) {
   const [displayName, setDisplayName] = useState("");
-  const [role, setRole] = useState<"super_admin" | "ops_admin">("ops_admin");
+  const [role, setRole] = useState<"super_admin" | "ops_admin" | "it_admin">("ops_admin");
   const [disabled, setDisabled] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -515,10 +516,11 @@ function EditAdminModal({
           <select
             value={role}
             disabled={isSelf}
-            onChange={(e) => setRole(e.target.value as "super_admin" | "ops_admin")}
+            onChange={(e) => setRole(e.target.value as "super_admin" | "ops_admin" | "it_admin")}
             className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-50"
           >
             <option value="ops_admin">{t.roles.ops_admin}</option>
+            <option value="it_admin">{t.roles.it_admin}</option>
             <option value="super_admin">{t.roles.super_admin}</option>
           </select>
         </Field>
