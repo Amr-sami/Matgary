@@ -1765,10 +1765,15 @@ export async function settleCustomerPayment(
   }
 
   const result = await withTenant(tenantId, async (tx) => {
-    // Fetch unpaid sales for this customer oldest-first. We deliberately
-    // re-read amount_paid inside the same tx so two cashiers can't double-
-    // apply against the same row (FOR UPDATE would be safer; postgres.js
-    // doesn't expose it cleanly here so we accept the tiny race).
+    // Fetch unpaid sales for this customer oldest-first, LOCKED until
+    // commit. amount_paid is written as an absolute value computed from
+    // this read, so without the lock two payments recorded at the same
+    // moment both read the old amount: every sale_payments row survives but
+    // amount_paid moves once, and a debt can be over-credited (audit
+    // 2026-12: 10 × 50 moved the balance by 50; 5 × 200 on a 300 debt
+    // applied 1,000). A waiting payment re-reads the row after the first
+    // commits and drops lines that became fully paid. The ORDER BY gives
+    // every settlement the same lock order.
     const unpaidRows = (await tx.execute(sql`
       SELECT id,
              invoice_id,
@@ -1789,6 +1794,7 @@ export async function settleCustomerPayment(
              : sql``
          }
        ORDER BY sale_date ASC, id ASC
+         FOR UPDATE
     `)) as unknown as Array<{
       id: string;
       invoice_id: string | null;
