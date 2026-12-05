@@ -14,7 +14,8 @@ export interface AiChatMessage {
 
 export interface AiChatRequest {
   messages: AiChatMessage[];
-  /** Optional model override; defaults to the server's GROQ_MODEL. */
+  /** @deprecated Ignored by the server — the model is always chosen
+   *  server-side. Kept only so existing callers still type-check. */
   model?: string;
   /** F6 — client-generated conversation id (uuid v4). The server keys its
    *  per-conversation context store by `(tenantId, conversationId)` so

@@ -36,6 +36,10 @@ const messageSchema = z.object({
 
 const bodySchema = z.object({
   messages: z.array(messageSchema).min(1).max(40),
+  // Accepted and IGNORED (audit 2026-12): kept only so an old client that
+  // still sends it gets a 200, not a 400. The model is always the server's
+  // configuration (GEMINI_MODEL / provider default) — a client must never
+  // pick a provider model.
   model: z.string().min(1).max(64).optional(),
   // F6 — per-chat conversation id. A missing/invalid id means "no persisted
   // context"; the agent still works but follow-up resolution ("the second
@@ -121,7 +125,7 @@ export async function POST(req: NextRequest) {
       requestId,
     );
   }
-  const { messages, model, conversationId } = parsed.data;
+  const { messages, conversationId } = parsed.data;
 
   // Locale detection: dominant language of the latest user turn (F7).
   const locale = detectLocale(messages);
@@ -158,7 +162,6 @@ export async function POST(req: NextRequest) {
     const { response } = await runAgent({
       ctx,
       messages,
-      model,
       provider,
       conversationId,
       requestId,
