@@ -18,6 +18,7 @@ import * as Sharing from "expo-sharing";
 
 import { t } from "@/i18n";
 import type { catalog } from "@matgary/api-client";
+import { buildStatementMovements } from "./movements";
 
 type Ledger = catalog.CustomerLedger;
 type Payment = catalog.CustomerPaymentEvent;
@@ -112,6 +113,16 @@ function fmtMoney(n: number): string {
   return `${new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)} ج.م`;
 }
 
+function fmtDateTime(iso: string | Date | null | undefined): string {
+  if (!iso) return "—";
+  const d = typeof iso === "string" ? new Date(iso) : iso;
+  if (Number.isNaN(d.getTime())) return "—";
+  const hh = d.getHours();
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const h12 = hh % 12 === 0 ? 12 : hh % 12;
+  return `${fmtDate(d)} ${h12}:${mm} ${hh < 12 ? "ص" : "م"}`;
+}
+
 function fmtDate(iso: string | Date | null | undefined): string {
   if (!iso) return "—";
   const d = typeof iso === "string" ? new Date(iso) : iso;
@@ -166,23 +177,30 @@ function buildStatementHtml(input: StatementInput): string {
     })
     .join("");
 
-  // Voided payments are excluded from paidBalance server-side; omit them here
-  // too so the table reconciles with the KPIs above.
-  const visiblePayments = payments.filter((p) => !p.voidedAt);
-  const paymentsRows = visiblePayments.length
-    ? visiblePayments
+  // Account movements — invoices and every payment (with the time it was
+  // paid), oldest first, with the running balance. Voided payments are
+  // excluded, matching paidBalance server-side.
+  const movements = buildStatementMovements(ledger, payments);
+  const paymentCount = movements.filter((m) => m.kind === "payment").length;
+  const movementRows = movements.length
+    ? movements
         .map(
-          (p) => `
+          (m) => `
           <tr>
-            <td class="num">${esc(fmtDate(p.recordedAt))}</td>
-            <td>${esc(paymentLabel(p.method))}</td>
-            <td class="num mono">${esc(fmtMoney(p.amount))}</td>
-            <td>${esc(p.invoiceId ?? "—")}</td>
+            <td class="num">${esc(m.kind === "payment" ? fmtDateTime(m.at) : fmtDate(m.at))}</td>
+            <td>${
+              m.kind === "invoice"
+                ? `فاتورة ${esc(m.invoiceId ?? "")}`
+                : `دفعة${m.method === "at_sale" ? " عند البيع" : ` — ${esc(paymentLabel(m.method ?? ""))}`}${m.invoiceId ? ` <span class="muted">(${esc(m.invoiceId)})</span>` : ""}`
+            }</td>
+            <td class="num mono">${m.debit ? esc(fmtMoney(m.debit)) : "—"}</td>
+            <td class="num mono">${m.credit ? esc(fmtMoney(m.credit)) : "—"}</td>
+            <td class="num mono"><b>${esc(fmtMoney(m.balance))}</b></td>
           </tr>
         `,
         )
         .join("")
-    : `<tr><td colspan="4" class="empty">لا توجد مدفوعات مسجّلة</td></tr>`;
+    : `<tr><td colspan="5" class="empty">لا توجد حركات</td></tr>`;
 
   // Inline Cairo-first CSS. We lean on standard Arabic fallbacks ("Noto
   // Naskh Arabic", "Geeza Pro") so the PDF renders even if the system has no
@@ -263,6 +281,7 @@ function buildStatementHtml(input: StatementInput): string {
   td.num { white-space: nowrap; }
   td.mono { font-variant-numeric: tabular-nums; direction: ltr; text-align: left; }
   td.empty { text-align: center; color: #6B6B6B; padding: 14px; }
+  span.muted { color: #6B6B6B; font-size: 10px; }
   .pill {
     display: inline-block;
     padding: 2px 8px;
@@ -339,18 +358,19 @@ function buildStatementHtml(input: StatementInput): string {
     </tbody>
   </table>
 
-  <h2>المدفوعات (${visiblePayments.length})</h2>
+  <h2>حركة الحساب (${paymentCount} دفعة)</h2>
   <table>
     <thead>
       <tr>
         <th>التاريخ</th>
-        <th>الطريقة</th>
-        <th>المبلغ</th>
-        <th>الفاتورة</th>
+        <th>البيان</th>
+        <th>عليه</th>
+        <th>دفع</th>
+        <th>الرصيد</th>
       </tr>
     </thead>
     <tbody>
-      ${paymentsRows}
+      ${movementRows}
     </tbody>
   </table>
 

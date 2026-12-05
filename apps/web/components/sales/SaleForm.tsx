@@ -676,6 +676,10 @@ export function SaleForm({
               cartSubtotal: cartSubtotalGross,
               orderDiscountAmount,
               totalPrice: total,
+              // آجل partial payment → PDF prints PAID + ON ACCOUNT.
+              ...(paymentMethod === "deferred"
+                ? { amountPaid: Math.max(0, Math.min(Number(amountPaidNowInput) || 0, total)) }
+                : {}),
               note: note || undefined,
               shopName: settings.shopName,
               shopPhone: settings.shopPhone,

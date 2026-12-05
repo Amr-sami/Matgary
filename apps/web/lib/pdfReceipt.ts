@@ -24,6 +24,9 @@ export interface PdfInvoiceData {
   cartSubtotal: number;
   orderDiscountAmount: number;
   totalPrice: number;
+  /** آجل with a partial payment: what was paid now. When less than
+   *  totalPrice the PDF prints PAID + ON ACCOUNT (the remaining debt). */
+  amountPaid?: number;
   note?: string;
   shopName: string;
   shopPhone: string;
@@ -100,6 +103,7 @@ export async function generateReceiptPdf(
   // Two-pass approach: first measure required height
   let estHeight = PAD; // top
   estHeight += 60; // logo space
+  if (typeof data.amountPaid === "number" && data.amountPaid < data.totalPrice) estHeight += 32;
   estHeight += 14 * 4; // header lines
   estHeight += 8;
   estHeight += 2; // divider
@@ -308,6 +312,10 @@ export async function generateReceiptPdf(
   drawDivider();
 
   drawRowMono("TOTAL AMOUNT", fmtMoney(data.totalPrice), 11, true);
+  if (typeof data.amountPaid === "number" && data.amountPaid < data.totalPrice) {
+    drawRowMono("PAID", fmtMoney(data.amountPaid));
+    drawRowMono("ON ACCOUNT", fmtMoney(data.totalPrice - data.amountPaid), 10, true);
+  }
   for (const r of paymentRows) drawRowMono(r.label, r.value);
 
   drawDivider();

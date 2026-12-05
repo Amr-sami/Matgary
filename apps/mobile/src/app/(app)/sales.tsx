@@ -322,7 +322,17 @@ export default function SalesScreen() {
       const accountMasks = payIds
         .map((id) => accountsQ.accounts?.find((a) => a.id === id)?.mask)
         .filter((m): m is string => typeof m === "string" && m.length > 0);
-      const receiptExtra = accountMasks.length > 0 ? { accountMasks } : {};
+      // آجل: what the customer paid now, clamped exactly as the request body
+      // below clamps it, so the receipt prints PAID + ON ACCOUNT (the
+      // remaining debt) instead of only the total.
+      const deferredPaid =
+        paySnapshot.paymentMethod === "deferred"
+          ? Math.max(0, Math.min(Number(deferredPaidNow.replace(/[^\d.]/g, "")) || 0, totals.afterOrderDiscount))
+          : undefined;
+      const receiptExtra = {
+        ...(accountMasks.length > 0 ? { accountMasks } : {}),
+        ...(deferredPaid !== undefined ? { amountPaid: deferredPaid } : {}),
+      };
       const snapshot = {
         lines: cart.lines.map((l) => ({ ...l, brand: byId.get(l.productId)?.brand ?? null })),
         orderDiscountType: cart.orderDiscountType,

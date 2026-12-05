@@ -146,13 +146,12 @@ export function ScannerSheet({
     // the beep follows the Silent switch like any other sound.
     setAudioModeAsync({ playsInSilentMode: true }).catch(() => {});
   }, []);
-  // On iOS physical devices, CameraView.isAvailableAsync() calls into a
-  // native method the current expo-camera iOS module does not register, so the
-  // Promise rejects and the probe falsely reports "no camera" on hardware that
-  // very much has one. Default `true` on iOS (every iPhone/iPad has a camera);
-  // the probe can still PROMOTE a null to false on web/Android/sim where the
-  // native path actually answers.
-  const [available, setAvailable] = useState<boolean | null>(Platform.OS === "ios" ? true : null);
+  // CameraView.isAvailableAsync() is WEB-ONLY in expo-camera (@platform web):
+  // on iOS and Android the native method does not exist, the Promise rejects,
+  // and the old probe reported "camera not available" on phones that very much
+  // have one (iPhone first, then every Android release build). Native devices
+  // start as available; a real failure comes from CameraView's onMountError.
+  const [available, setAvailable] = useState<boolean | null>(Platform.OS === "web" ? null : true);
   const [manual, setManual] = useState("");
   const last = useRef<{ code: string; at: number } | null>(null);
   // Rolling stability buffer for camera decodes. The decoder fires per frame
@@ -176,14 +175,15 @@ export function ScannerSheet({
     pending.current = null;
     setManual("");
     let cancelled = false;
-    // iOS: the native CameraView.isAvailableAsync is not registered in the
-    // current expo-camera module; the Promise rejects, we fall into .catch,
-    // and `available` snaps to false — so the sheet showed "camera not
-    // available" on every iPhone that very much had a camera. Every iOS
-    // device has at least one camera, so skip the probe on iOS entirely and
-    // let the initial state (`true` on iOS) stand. Android + web still probe
-    // because those platforms genuinely answer the method.
-    if (Platform.OS === "ios") return () => { cancelled = true; };
+    // Native (iOS + Android): no probe — isAvailableAsync is web-only and
+    // rejects there. Reset to available on every open so a past mount error
+    // does not stick; onMountError flips it if the camera really fails.
+    if (Platform.OS !== "web") {
+      setAvailable(true);
+      return () => {
+        cancelled = true;
+      };
+    }
     CameraView.isAvailableAsync()
       .then((ok) => {
         if (!cancelled) setAvailable(ok);
@@ -344,6 +344,7 @@ export function ScannerSheet({
               active={shown}
               barcodeScannerSettings={{ barcodeTypes: BARCODE_TYPES }}
               onBarcodeScanned={onBarcode}
+              onMountError={() => setAvailable(false)}
             />
           ) : null}
 
