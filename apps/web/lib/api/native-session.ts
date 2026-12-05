@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { alertIfNewInstall } from "@/lib/ops/owner-alerts";
 
 import { db } from "@/lib/db";
 import { resolveTenantContext } from "@/lib/auth";
@@ -40,6 +41,17 @@ export async function mintNativeSession(
 ): Promise<NativeSession> {
   const ctx = await resolveTenantContext(user.id);
   if (!ctx.tenantId) return { ok: false, error: "NO_TENANT" };
+
+  // Owner alert on an install's FIRST sign-in — checked before this sign-in's
+  // row exists. Fire-and-forget (lib/ops/owner-alerts).
+  void alertIfNewInstall({
+    installId: meta.installId,
+    tenantId: ctx.tenantId,
+    email: user.email,
+    platform: meta.platform,
+    appVersion: meta.appVersion,
+    deviceName: meta.deviceName,
+  });
 
   // Retire any previous live row for this install before minting a new one,
   // so a reinstall does not leave a session the user cannot see or revoke.

@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { notifyOwner } from "@/lib/ops/owner-alerts";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -96,6 +97,7 @@ export function signupCodeForField(field: SignupField | undefined): SignupErrorC
 export async function createAccount(
   raw: unknown,
   locale: Locale,
+  opts: { via?: "app" | "web" } = {},
 ): Promise<CreateAccountResult> {
   const parsed = signupSchema.safeParse(raw);
   if (!parsed.success) {
@@ -177,6 +179,16 @@ export async function createAccount(
   // Welcome email. Not awaited: SMTP can take a second or two and must never
   // slow down or fail the signup itself (sendMail never throws).
   void sendWelcomeEmail(email, storeName, locale);
+  // Owner alert: a new store signed up (lib/ops/owner-alerts; no-op without
+  // OWNER_ALERT_EMAILS). Demo stores never come through createAccount.
+  void notifyOwner({
+    kind: "signup",
+    email,
+    store: storeName,
+    country: country ?? null,
+    region: region ?? null,
+    via: opts.via ?? "web",
+  });
 
   return { ok: true, userId: created.userId, email, tenantId: created.tenantId };
 }

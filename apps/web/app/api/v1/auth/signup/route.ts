@@ -80,6 +80,7 @@ export async function POST(req: Request) {
       region: body.region,
     },
     body.locale ?? "ar",
+    { via: "app" },
   );
   if (!created.ok) {
     return NextResponse.json(

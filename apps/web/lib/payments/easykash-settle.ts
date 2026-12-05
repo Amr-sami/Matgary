@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { notifyOwner } from "@/lib/ops/owner-alerts";
 
 import {
   hasEasyKashHmacSecret,
@@ -13,7 +14,8 @@ import { settleAttempt } from "@/lib/repo/subscriptions";
 import { bustUserContextCache } from "@/lib/auth";
 import { logActivity } from "@/lib/repo/activity";
 import { db } from "@/lib/db";
-import { tenantMembers } from "@/lib/db/schema";
+import { tenantMembers, tenants } from "@/lib/db/schema";
+import { redis } from "@/lib/redis";
 import { logger } from "@/lib/logger";
 import { markPayLinksUsed } from "@/lib/billing/pay-links";
 
@@ -123,6 +125,32 @@ export async function processEasyKashPayment(
       customerReference: ref,
     },
   });
+
+  // Owner alert, once per payment: the callback and the "back from payment"
+  // confirm can both settle the same reference.
+  void (async () => {
+    try {
+      if (redis) {
+        const fresh = await redis.set(`owner-alert:payment:${ref}`, "1", "EX", 7 * 86_400, "NX");
+        if (fresh !== "OK") return;
+      }
+      const [t] = await db
+        .select({ name: tenants.name, isDemo: tenants.isDemo })
+        .from(tenants)
+        .where(eq(tenants.id, parsed.tenantId))
+        .limit(1);
+      if (!t || t.isDemo) return;
+      await notifyOwner({
+        kind: "payment",
+        store: t.name,
+        plan: planKey,
+        amountEgp: paid,
+        method: typeof payload.PaymentMethod === "string" ? payload.PaymentMethod : null,
+      });
+    } catch {
+      /* never block activation */
+    }
+  })();
 
   return { kind: "activated", status: 200 };
 }
