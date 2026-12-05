@@ -29,6 +29,7 @@ import {
   users,
 } from "@/lib/db/schema";
 import { guardCronRequest } from "@/lib/cron/auth";
+import { withCronLock } from "@/lib/cron/lock";
 import { fanoutEvent } from "@/lib/notifications/dispatch";
 import { wasAlreadyDispatched } from "@/lib/notifications/dedupe";
 import { logger } from "@/lib/logger";
@@ -298,8 +299,14 @@ export async function runAttendanceLateSweep(): Promise<AttendanceLateSweepResul
 }
 
 export async function POST(req: NextRequest) {
-  const blocked = await guardCronRequest(req, { bucket: "cron.attendance_late_sweep" });
+  // Scheduled every 5 min = 12 runs/hour. The guard's default of 6/hour
+  // turned every second run into a 429, so late alerts could pause for up
+  // to 30 min (audit 2026-12). 15 leaves room for a manual poke.
+  const blocked = await guardCronRequest(req, { bucket: "cron.attendance_late_sweep", limit: 15 });
   if (blocked) return blocked;
-  const result = await runAttendanceLateSweep();
-  return NextResponse.json(result);
+  // One sweep at a time: the per-employee dedupe is check-then-send, so two
+  // overlapping sweeps could both pass the check. 4 min < the 5-min schedule.
+  const outcome = await withCronLock("attendance-late-sweep", 4 * 60_000, runAttendanceLateSweep);
+  if (!outcome.ran) return NextResponse.json({ skipped: "already_running" });
+  return NextResponse.json(outcome.value);
 }
