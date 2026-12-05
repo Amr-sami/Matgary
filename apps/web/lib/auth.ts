@@ -176,6 +176,15 @@ export interface UserContext {
 }
 
 export async function resolveTenantContext(userId: string): Promise<UserContext> {
+  const ctx = await loadTenantContext(userId);
+  // The cache stores JSON, so on a hit tenantSuspendedAt comes back as an
+  // ISO string, and callers' `.toISOString()` would throw for a suspended
+  // store (audit 2026-12, B2). Revive it here so every caller gets a Date.
+  const s = ctx.tenantSuspendedAt as Date | string | null;
+  return { ...ctx, tenantSuspendedAt: s == null ? null : s instanceof Date ? s : new Date(s) };
+}
+
+async function loadTenantContext(userId: string): Promise<UserContext> {
   // Cache the resolved context for ~1 min. The JWT callback runs on every
   // page load, so without this we hit 4 tables per request. Callers that
   // mutate any of these fields invoke bustUserContextCache(userId).
