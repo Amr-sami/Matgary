@@ -60,7 +60,7 @@ const config: ExpoConfig = {
   name: "ستورو",
   slug: "matgary",
   scheme: "matgary",
-  version: "1.0.1",
+  version: "1.0.2",
   orientation: "portrait",
   userInterfaceStyle: "light",
   icon: "./assets/images/icon.png",
@@ -276,7 +276,9 @@ const config: ExpoConfig = {
         // opaque RGB and would render as a solid white square on every device;
         // the monochrome adaptive-icon layer already is the transparent mark.
         icon: "./assets/images/android-icon-monochrome.png",
-        color: "#1203E3",
+        // Circle behind the white mark in the shade = the app icon's red, so a
+        // Storo notification looks like the launcher icon (white S on red).
+        color: "#F90201",
         defaultChannel: "default",
         // Sound assets bundled into native. Each entry is copied into the iOS
         // bundle and Android res/raw at prebuild — a NATIVE change, so the dev
