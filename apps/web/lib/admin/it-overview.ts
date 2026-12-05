@@ -13,6 +13,7 @@ import { getDeviceAnalytics, getPlatformPresence, type DeviceAnalytics, type Pre
 import { itRenewals } from "@/lib/db/schema";
 import { getConfigStatus, getExpiryInfo, type ConfigItem, type ExpiryInfo } from "@/lib/it/integrations";
 import { getPlayStats, type PlayStats } from "@/lib/it/play-stats";
+import { listInstalls, type InstallRow } from "./it-business";
 import { PROBES, probeConfigured, type ProbeName } from "@/lib/it/probes";
 import {
   readCronRuns,
@@ -91,6 +92,8 @@ export interface ItOverview {
   ai: { month: string; questions: number; estCostUsd: number; storesUsing: number };
   /** Google Play install statistics (lib/it/play-stats). */
   play: PlayStats;
+  /** Mobile installs with the person behind each (newest first). */
+  installs: InstallRow[];
   expiry: ExpiryInfo;
   config: ConfigItem[];
   renewals: { id: string; name: string; category: string; renewsOn: string; cost: string | null; notes: string | null }[];
@@ -244,7 +247,7 @@ async function systemStats(): Promise<ItOverview["system"]> {
 }
 
 export async function getItOverview(): Promise<ItOverview> {
-  const [system, probes, byHour, recent, mailOk, mailErr, pushOk, pushErr, cronRuns, users, presence, devices, ai, expiry, renewals, play] =
+  const [system, probes, byHour, recent, mailOk, mailErr, pushOk, pushErr, cronRuns, users, presence, devices, ai, expiry, renewals, play, installs] =
     await Promise.all([
       systemStats(),
       Promise.all(PROBES.map(summarizeProbe)),
@@ -262,6 +265,7 @@ export async function getItOverview(): Promise<ItOverview> {
       getExpiryInfo(),
       listRenewals(),
       getPlayStats(),
+      listInstalls(),
     ]);
   const now = Date.now();
   return {
@@ -282,5 +286,6 @@ export async function getItOverview(): Promise<ItOverview> {
     config: getConfigStatus(),
     renewals,
     play,
+    installs,
   };
 }

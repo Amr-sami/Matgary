@@ -20,6 +20,7 @@ import {
   TrendingUp,
   User as UserIcon,
   Users,
+  Wallet,
   type LucideIcon,
 } from "@/lib/icons";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
@@ -27,6 +28,7 @@ import { ItShell, type ItNavItem } from "@/components/admin/ItShell";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { Button } from "@/components/ui/Button";
 import type { ItOverview, ProbeSummary } from "@/lib/admin/it-overview";
+import type { InstallRow, PaymentsSummary } from "@/lib/admin/it-business";
 
 type Renewal = ItOverview["renewals"][number];
 
@@ -46,12 +48,13 @@ const fmtDuration = (sec: number) => {
 const daysUntil = (iso: string | null) =>
   iso ? Math.ceil((Date.parse(iso) - Date.now()) / 86_400_000) : null;
 
-const VIEWS = ["overview", "errors", "users", "delivery", "renewals", "server"] as const;
+const VIEWS = ["overview", "errors", "users", "payments", "delivery", "renewals", "server"] as const;
 type View = (typeof VIEWS)[number];
 const VIEW_ICONS: Record<View, LucideIcon> = {
   overview: LayoutDashboard,
   errors: AlertTriangle,
   users: Users,
+  payments: Wallet,
   delivery: Send,
   renewals: CalendarCheck,
   server: Gauge,
@@ -74,7 +77,10 @@ export function ItClient({
   const dateLocale = locale === "ar" ? "ar-EG" : "en-US";
   const params = useSearchParams();
   const rawView = params.get("view");
-  const view: View = (VIEWS as readonly string[]).includes(rawView ?? "") ? (rawView as View) : "overview";
+  const allowedViews = VIEWS.filter((v) => v !== "payments" || showAdminLink);
+  const view: View = (allowedViews as readonly string[]).includes(rawView ?? "") ? (rawView as View) : "overview";
+  const [payments, setPayments] = useState<PaymentsSummary | null>(null);
+  const [paymentsFailed, setPaymentsFailed] = useState(false);
   const [data, setData] = useState<ItOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -104,7 +110,19 @@ export function ItClient({
 
   const navLabels = t.nav as Record<string, string>;
   const navShort = t.navShort as Record<string, string>;
-  const items: ItNavItem[] = VIEWS.map((v) => ({
+  useEffect(() => {
+    if (view !== "payments") return;
+    let alive = true;
+    fetch("/api/admin/it/payments", { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<PaymentsSummary>) : Promise.reject(new Error(String(r.status)))))
+      .then((d) => alive && setPayments(d))
+      .catch(() => alive && setPaymentsFailed(true));
+    return () => {
+      alive = false;
+    };
+  }, [view]);
+
+  const items: ItNavItem[] = allowedViews.map((v) => ({
     key: v,
     label: navLabels[v] ?? v,
     shortLabel: navShort[v] ?? navLabels[v] ?? v,
@@ -292,8 +310,11 @@ export function ItClient({
             )}
           </Card>
         </div>
+        <InstallsCard rows={data.installs} t={t.installs} time={time} />
       </>
     );
+  } else if (view === "payments") {
+    body = <PaymentsView data={payments} failed={paymentsFailed} t={t.payments} time={time} />;
   } else if (view === "delivery") {
     body = (
       <div className="grid md:grid-cols-3 gap-6 items-start">
@@ -442,7 +463,7 @@ function Bars({ rows, tone }: { rows: { key: string; value: number }[]; tone: "a
       {rows.map((r) => (
         <div
           key={r.key}
-          title={`${r.key.slice(0, 16).replace("T", " ")}: ${r.value}`}
+          title={r.key.includes("T") ? `${r.key.slice(0, 16).replace("T", " ")}: ${r.value}` : r.key.includes("·") ? r.key : `${r.key}: ${r.value}`}
           style={{ height: `${Math.max(3, (r.value / max) * 100)}%` }}
           className={`flex-1 rounded-sm ${r.value === 0 ? "bg-border" : tone === "danger" ? "bg-danger" : "bg-accent"}`}
         />
@@ -732,5 +753,218 @@ function RenewalsCard({
         </div>
       ) : null}
     </Card>
+  );
+}
+
+function InstallsCard({
+  rows,
+  t,
+  time,
+}: {
+  rows: InstallRow[];
+  t: {
+    title: string;
+    hint: string;
+    empty: string;
+    showDemo: string;
+    person: string;
+    store: string;
+    device: string;
+    installed: string;
+    lastSeen: string;
+    status: string;
+    signedIn: string;
+    signedOut: string;
+    total: string;
+    roles: Record<string, string>;
+  };
+  time: (iso: string) => string;
+}) {
+  const [showDemo, setShowDemo] = useState(false);
+  const visible = rows.filter((r) => showDemo || !r.demo);
+  return (
+    <Card title={t.title} hint={t.hint}>
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <p className="text-sm font-medium">{t.total.replace("{n}", fmtNum(visible.length))}</p>
+        <label className="inline-flex items-center gap-2 text-xs text-text-secondary">
+          <input type="checkbox" checked={showDemo} onChange={(e) => setShowDemo(e.target.checked)} />
+          {t.showDemo}
+        </label>
+      </div>
+      {visible.length === 0 ? (
+        <Empty text={t.empty} />
+      ) : (
+        <div className="overflow-x-auto -mx-5 px-5">
+          <table className="w-full text-sm min-w-[720px]">
+            <thead>
+              <tr className="text-xs text-text-secondary border-b border-border">
+                <th className="text-start font-medium py-2">{t.person}</th>
+                <th className="text-start font-medium py-2">{t.store}</th>
+                <th className="text-start font-medium py-2">{t.device}</th>
+                <th className="text-start font-medium py-2">{t.installed}</th>
+                <th className="text-start font-medium py-2">{t.lastSeen}</th>
+                <th className="text-start font-medium py-2">{t.status}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {visible.map((r, i) => (
+                <tr key={`${r.email}-${r.firstSeen}-${i}`}>
+                  <td className="py-2.5">
+                    <p><span dir="ltr">{r.email}</span></p>
+                    {r.name ? <p className="text-xs text-text-secondary">{r.name}</p> : null}
+                  </td>
+                  <td className="py-2.5">
+                    <p>{r.store ?? "—"}</p>
+                    {r.role ? <p className="text-xs text-text-secondary">{t.roles[r.role] ?? r.role}</p> : null}
+                  </td>
+                  <td className="py-2.5">
+                    <p>
+                      <span dir="ltr">
+                        {r.platform === "ios" ? "iOS" : "Android"} {r.appVersion ?? ""}
+                      </span>
+                    </p>
+                    {r.deviceName ? (
+                      <p className="text-xs text-text-secondary">
+                        <span dir="ltr">{r.deviceName}</span>
+                      </p>
+                    ) : null}
+                  </td>
+                  <td className="py-2.5 text-xs whitespace-nowrap">{time(r.firstSeen)}</td>
+                  <td className="py-2.5 text-xs whitespace-nowrap">{r.lastSeen ? time(r.lastSeen) : "—"}</td>
+                  <td className="py-2.5">
+                    <Pill tone={r.active ? "good" : "muted"}>{r.active ? t.signedIn : t.signedOut}</Pill>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function PaymentsView({
+  data,
+  failed,
+  t,
+  time,
+}: {
+  data: PaymentsSummary | null;
+  failed: boolean;
+  t: {
+    loading: string;
+    failed: string;
+    currency: string;
+    thisMonth: string;
+    thisMonthSub: string;
+    last30: string;
+    allTime: string;
+    pending: string;
+    pendingSub: string;
+    paying: string;
+    trials: string;
+    trialsSub: string;
+    expired: string;
+    failed30: string;
+    monthly: string;
+    plans: string;
+    recent: string;
+    recentHint: string;
+    empty: string;
+    store: string;
+    amount: string;
+    provider: string;
+    status: string;
+    date: string;
+    statuses: Record<string, string>;
+    planNames: Record<string, string>;
+    subStatuses: Record<string, string>;
+  };
+  time: (iso: string) => string;
+}) {
+  if (failed) return <p className="text-sm text-danger text-center py-8">{t.failed}</p>;
+  if (!data) return <p className="text-sm text-text-secondary text-center py-8">{t.loading}</p>;
+  const money = (n: number) => `${fmtNum(n)} ${t.currency}`;
+  const tone = (st: string): Tone =>
+    st === "succeeded" ? "good" : st === "failed" ? "bad" : st === "pending" ? "warn" : "muted";
+  return (
+    <>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard title={t.thisMonth} value={money(data.collectedThisMonth)} subtitle={t.thisMonthSub.replace("{n}", fmtNum(data.paymentsThisMonth))} icon={Wallet} color="success" />
+        <StatCard title={t.last30} value={money(data.collectedLast30d)} icon={TrendingUp} />
+        <StatCard title={t.allTime} value={money(data.collectedAllTime)} icon={DollarSign} />
+        <StatCard title={t.pending} value={money(data.pending.amount)} subtitle={t.pendingSub.replace("{n}", fmtNum(data.pending.count))} icon={Clock} color={data.pending.count ? "danger" : "accent"} />
+        <StatCard title={t.paying} value={fmtNum(data.payingStores)} icon={Store} color="success" />
+        <StatCard title={t.trials} value={fmtNum(data.trialing)} subtitle={t.trialsSub.replace("{n}", fmtNum(data.trialsEndingIn7d))} icon={CalendarCheck} />
+        <StatCard title={t.expired} value={fmtNum(data.expired)} icon={AlertTriangle} color={data.expired ? "danger" : "accent"} />
+        <StatCard title={t.failed30} value={fmtNum(data.failed30d)} icon={AlertTriangle} color={data.failed30d ? "danger" : "accent"} />
+      </div>
+      <div className="grid md:grid-cols-2 gap-6 items-start">
+        <Card title={t.monthly}>
+          <Bars rows={data.monthly.map((m) => ({ key: `${m.month} · ${money(m.amount)}`, value: m.amount }))} tone="accent" />
+          <div className="flex justify-between text-[10px] text-text-secondary mt-1" dir="ltr">
+            <span>{data.monthly[0]?.month}</span>
+            <span>{data.monthly[data.monthly.length - 1]?.month}</span>
+          </div>
+        </Card>
+        <Card title={t.plans}>
+          {data.byPlan.length === 0 ? (
+            <Empty text="—" />
+          ) : (
+            <ul className="divide-y divide-border text-sm">
+              {data.byPlan.map((p) => (
+                <li key={`${p.plan}-${p.status}`} className="py-2 flex items-center justify-between gap-2">
+                  <span>
+                    {t.planNames[p.plan] ?? p.plan} · <span className="text-text-secondary">{t.subStatuses[p.status] ?? p.status}</span>
+                  </span>
+                  <span className="tabular-nums font-medium">{fmtNum(p.count)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+      <Card title={t.recent} hint={t.recentHint}>
+        {data.recent.length === 0 ? (
+          <Empty text={t.empty} />
+        ) : (
+          <div className="overflow-x-auto -mx-5 px-5">
+            <table className="w-full text-sm min-w-[640px]">
+              <thead>
+                <tr className="text-xs text-text-secondary border-b border-border">
+                  <th className="text-start font-medium py-2">{t.store}</th>
+                  <th className="text-start font-medium py-2">{t.amount}</th>
+                  <th className="text-start font-medium py-2">{t.provider}</th>
+                  <th className="text-start font-medium py-2">{t.status}</th>
+                  <th className="text-start font-medium py-2">{t.date}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {data.recent.map((p, i) => (
+                  <tr key={i}>
+                    <td className="py-2.5">
+                      <p>{p.store}</p>
+                      {p.ownerEmail ? (
+                        <p className="text-xs text-text-secondary">
+                          <span dir="ltr">{p.ownerEmail}</span>
+                        </p>
+                      ) : null}
+                    </td>
+                    <td className="py-2.5 tabular-nums">{money(p.amountEgp)}</td>
+                    <td className="py-2.5">{p.provider === "easykash" ? "EasyKash" : "Paymob"}</td>
+                    <td className="py-2.5">
+                      <Pill tone={tone(p.status)}>{t.statuses[p.status] ?? p.status}</Pill>
+                      {p.failureReason ? <p className="text-[10px] text-danger mt-0.5">{p.failureReason}</p> : null}
+                    </td>
+                    <td className="py-2.5 text-xs">{time(p.settledAt ?? p.attemptedAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </>
   );
 }

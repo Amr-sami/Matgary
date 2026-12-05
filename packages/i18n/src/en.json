@@ -2221,7 +2221,8 @@
           "users": "Users & downloads",
           "delivery": "Delivery & AI",
           "renewals": "Renewals & keys",
-          "server": "Server & jobs"
+          "server": "Server & jobs",
+          "payments": "Payments & revenue"
         },
         "navShort": {
           "overview": "Overview",
@@ -2229,7 +2230,8 @@
           "users": "Users",
           "delivery": "Delivery",
           "renewals": "Renewals",
-          "server": "Server"
+          "server": "Server",
+          "payments": "Money"
         },
         "play": {
           "title": "Google Play",
@@ -2242,6 +2244,76 @@
           "installs30": "Downloads, last 30 days",
           "uninstalls30": "{n} uninstalled",
           "asOf": "Google data as of {day}"
+        },
+        "installs": {
+          "title": "Who installed the app",
+          "hint": "Every phone that signed in to the app, with the email, store and device. (Google itself never shares names — this comes from the app.)",
+          "empty": "Nobody has installed the app yet",
+          "showDemo": "Show demo-store accounts",
+          "person": "Person",
+          "store": "Store",
+          "device": "Device",
+          "installed": "First sign-in",
+          "lastSeen": "Last used",
+          "status": "Status",
+          "signedIn": "Signed in",
+          "signedOut": "Signed out",
+          "total": "{n} installs",
+          "roles": {
+            "owner": "Owner",
+            "staff": "Staff"
+          }
+        },
+        "payments": {
+          "loading": "Loading…",
+          "failed": "Couldn't load payments",
+          "currency": "EGP",
+          "thisMonth": "Collected this month",
+          "thisMonthSub": "{n} payments",
+          "last30": "Last 30 days",
+          "allTime": "Collected, all time",
+          "pending": "Started, not completed",
+          "pendingSub": "{n} checkouts",
+          "paying": "Paying stores now",
+          "trials": "On trial",
+          "trialsSub": "{n} end within 7 days",
+          "expired": "Expired",
+          "failed30": "Failed payments (30 days)",
+          "monthly": "Revenue, last 12 months",
+          "plans": "Subscriptions by plan",
+          "recent": "Latest payments",
+          "recentHint": "Demo stores excluded. “Pending” = the customer opened checkout and didn't finish.",
+          "empty": "No payments yet",
+          "store": "Store",
+          "amount": "Amount",
+          "provider": "Method",
+          "status": "Status",
+          "date": "Date",
+          "statuses": {
+            "succeeded": "Paid",
+            "pending": "Pending",
+            "failed": "Failed",
+            "abandoned": "Abandoned",
+            "refunded": "Refunded"
+          },
+          "planNames": {
+            "trial": "Trial",
+            "professional": "Professional",
+            "multi_branch": "Multi-branch",
+            "m1": "1 month",
+            "m3": "3 months",
+            "m6": "6 months",
+            "m12": "1 year",
+            "m24": "2 years",
+            "lifetime": "Lifetime"
+          },
+          "subStatuses": {
+            "active": "Active",
+            "trialing": "Trial",
+            "past_due": "Past due",
+            "cancelled": "Cancelled",
+            "expired": "Expired"
+          }
         }
       }
     },
