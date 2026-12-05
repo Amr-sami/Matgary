@@ -9,7 +9,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import * as Notifications from "expo-notifications";
-import { SALE_ALERT_CHANNEL, SALE_ALERT_SOUND } from "@/lib/sale-alerts";
+import { SALE_ALERT_CHANNEL, SALE_ALERT_EVENT, SALE_ALERT_SOUND } from "@/lib/sale-alerts";
 import { useRouter } from "expo-router";
 import { CheckCircleIcon as CheckCircle } from "phosphor-react-native/src/icons/CheckCircle";
 import { ClockCounterClockwiseIcon as ClockCounterClockwise } from "phosphor-react-native/src/icons/ClockCounterClockwise";
@@ -18,7 +18,7 @@ import { MinusIcon as Minus } from "phosphor-react-native/src/icons/Minus";
 import { PlusIcon as Plus } from "phosphor-react-native/src/icons/Plus";
 import { TrashIcon as Trash } from "phosphor-react-native/src/icons/Trash";
 import { WarningCircleIcon as WarningCircle } from "phosphor-react-native/src/icons/WarningCircle";
-import { ApiError, catalog, sales as salesApi } from "@matgary/api-client";
+import { ApiError, catalog, type notifications, sales as salesApi } from "@matgary/api-client";
 import { calcLineDiscount } from "@matgary/domain";
 
 import { api } from "@/api/client";
@@ -449,13 +449,16 @@ export default function SalesScreen() {
       cart.reset();
       setQuery("");
 
-      // __DEV__-only local notification. Mirrors the server's push copy so the
-      // simulator (which cannot receive real Expo pushes — APNs needs a real
-      // device token) and devices on a free Apple team (no Push Notifications
-      // entitlement) can still see the cha-ching banner end-to-end. Stripped
-      // from release bundles. Server-side push still fires in parallel for any
-      // real devices whose tokens live in push_tokens.
-      if (__DEV__) {
+      // The cha-ching on THE PHONE THAT MADE THE SALE. The server's push
+      // skips the recording device (X-Alert-Origin) so it never rings twice,
+      // which left a one-phone shop with no sound at all — so this device
+      // rings locally, instantly and even offline. Mirrors the server's copy.
+      // Respects the user's `sale.alert` switch (Settings → Notifications)
+      // when the preferences are cached; on by default otherwise.
+      const salePref = qc
+        .getQueryData<notifications.NotificationPreferences>(["notification-preferences"])
+        ?.preferences.find((p) => p.eventType === SALE_ALERT_EVENT);
+      if (salePref?.push !== false) {
         const r = sale.result;
         const seller = meUserName?.trim().split(/\s+/)[0] ?? null;
         const firstProduct = r.lines[0]?.productName ?? null;
