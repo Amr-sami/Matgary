@@ -6814,7 +6814,8 @@
       "noProductsTitle": "No products yet",
       "noProductsHint": "Add your first product to start selling.",
       "noProductsAskOwner": "Ask the store owner to add products first.",
-      "addFirstProduct": "Add your first product"
+      "addFirstProduct": "Add your first product",
+      "customerSearchHint": "Type a name or number to pick a past customer"
     },
     "product": {
       "details": "Product details",
@@ -6880,7 +6881,7 @@
       "summary": "{n} returns · {total}",
       "changeLine": "Change item",
       "submit": "Record return",
-      "lineMeta": "{invoice} · {n} pcs",
+      "lineMeta": "Sold {sold} × {price} · already returned {returned}",
       "maxQty": "Maximum: {n}",
       "searchPlaceholder": "Search by invoice number or product",
       "noMatch": "No returns match in this period",
@@ -6896,7 +6897,16 @@
       "saleLoadFailed": "Couldn't load the sale",
       "summaryOne": "1 return · {total}",
       "summaryTwo": "{n} returns · {total}",
-      "summaryFew": "{n} returns · {total}"
+      "summaryFew": "{n} returns · {total}",
+      "pickInvoice": "Pick the invoice to return from:",
+      "pickSearch": "Search by invoice number, customer or product",
+      "changeInvoice": "Change invoice",
+      "wholeInvoice": "Return the whole invoice",
+      "pickItems": "Choose how many of each item to return:",
+      "lineDone": "Fully returned",
+      "less": "Less",
+      "more": "More",
+      "submitN": "Return {n} items · {total}"
     },
     "purchases": {
       "empty": "No purchase orders",

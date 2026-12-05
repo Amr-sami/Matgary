@@ -1984,6 +1984,99 @@ export interface RecordReturnInput {
   reason: string;
 }
 
+type Tx = Parameters<Parameters<typeof withTenant>[1]>[0];
+
+/** One sale line's return inside a caller's transaction. The caller must
+ *  already hold the collections lock for the line's sale (05 §4.9: parts
+ *  before lines), which is why both entry points below take it first. */
+async function recordReturnTx(
+  tx: Tx,
+  tenantId: string,
+  input: RecordReturnInput,
+): Promise<{ returnId: string }> {
+  // FOR UPDATE: two returns against the same line serialise here, so the
+  // second one sums the first one's row below instead of racing past the
+  // cap.
+  const [sale] = await tx
+    .select()
+    .from(sales)
+    .where(and(eq(sales.tenantId, tenantId), eq(sales.id, input.saleId)))
+    .limit(1)
+    .for("update");
+  if (!sale) throw new Error("البيع غير موجود");
+
+  // Cap: a line can give back at most what it sold, less what earlier
+  // returns already took back (doc 14 R25 — the route used to credit any
+  // quantity, 99 against a sale of 1 included). The returns rows are the
+  // ledger; `sales.returned_quantity` is kept as their running total below.
+  const [agg] = await tx
+    .select({
+      total: sql<number>`coalesce(sum(${returnsTable.returnedQuantity}), 0)::int`,
+    })
+    .from(returnsTable)
+    .where(
+      and(
+        eq(returnsTable.tenantId, tenantId),
+        eq(returnsTable.saleId, input.saleId),
+      ),
+    );
+  const alreadyReturned = Number(agg?.total ?? 0);
+  const maxQty = Math.max(0, sale.quantitySold - alreadyReturned);
+  if (input.returnedQuantity > maxQty) {
+    throw new DomainError("RETURN_EXCEEDS_SOLD", 400, {
+      lineId: input.saleId,
+      maxQty,
+    });
+  }
+
+  // Re-credit the product's qty directly — multi-store products always
+  // live at one branch so there's no ambiguity. allowNegative=true on the
+  // off chance the qty went stale via concurrent writes.
+  await adjustProductStock(
+    tx,
+    tenantId,
+    input.productId,
+    input.returnedQuantity,
+    { allowNegative: true },
+  );
+
+  await tx
+    .update(sales)
+    .set({
+      isReturned: true,
+      returnedAt: new Date(),
+      returnedQuantity: alreadyReturned + input.returnedQuantity,
+    })
+    .where(and(eq(sales.tenantId, tenantId), eq(sales.id, input.saleId)));
+
+  const [created] = await tx
+    .insert(returnsTable)
+    .values({
+      tenantId,
+      saleId: input.saleId,
+      productId: input.productId,
+      productName: sale.productName,
+      returnedQuantity: input.returnedQuantity,
+      reason: input.reason || null,
+    })
+    .returning({ id: returnsTable.id });
+
+  await tx.insert(productHistory).values({
+    tenantId,
+    productId: input.productId,
+    productName: sale.productName,
+    type: "returned",
+    delta: input.returnedQuantity,
+    note: input.reason || null,
+  });
+
+  // Flag `returned` on the invoice's live transfer parts; no money change
+  // (refunds are the owner's outgoing transfers, 03 §C.4).
+  await onSaleReturned(tx, tenantId, input.saleId, created.id, input.returnedQuantity);
+
+  return { returnId: created.id };
+}
+
 export async function recordReturn(
   tenantId: string,
   input: RecordReturnInput,
@@ -1991,87 +2084,33 @@ export async function recordReturn(
   const result = await withTenant(tenantId, async (tx) => {
     // Digital collections: parts before lines (05 §4.9 lock order).
     await lockCollectionsForSales(tx, tenantId, [input.saleId]);
-    // FOR UPDATE: two returns against the same line serialise here, so the
-    // second one sums the first one's row below instead of racing past the
-    // cap.
-    const [sale] = await tx
-      .select()
-      .from(sales)
-      .where(and(eq(sales.tenantId, tenantId), eq(sales.id, input.saleId)))
-      .limit(1)
-      .for("update");
-    if (!sale) throw new Error("البيع غير موجود");
+    return recordReturnTx(tx, tenantId, input);
+  });
+  await bustInsightsCache(tenantId);
+  return result;
+}
 
-    // Cap: a line can give back at most what it sold, less what earlier
-    // returns already took back (doc 14 R25 — the route used to credit any
-    // quantity, 99 against a sale of 1 included). The returns rows are the
-    // ledger; `sales.returned_quantity` is kept as their running total below.
-    const [agg] = await tx
-      .select({
-        total: sql<number>`coalesce(sum(${returnsTable.returnedQuantity}), 0)::int`,
-      })
-      .from(returnsTable)
-      .where(
-        and(
-          eq(returnsTable.tenantId, tenantId),
-          eq(returnsTable.saleId, input.saleId),
-        ),
-      );
-    const alreadyReturned = Number(agg?.total ?? 0);
-    const maxQty = Math.max(0, sale.quantitySold - alreadyReturned);
-    if (input.returnedQuantity > maxQty) {
-      throw new DomainError("RETURN_EXCEEDS_SOLD", 400, {
-        lineId: input.saleId,
-        maxQty,
-      });
+/**
+ * Several lines of one invoice returned together ("return these items" /
+ * "return the whole invoice") — all or nothing, in ONE transaction: every
+ * line is capped at sold − already returned, and if any line fails the whole
+ * return rolls back, so stock never ends up half re-credited.
+ */
+export async function recordReturns(
+  tenantId: string,
+  items: { saleId: string; productId: string; returnedQuantity: number }[],
+  reason: string,
+): Promise<{ returnIds: string[] }> {
+  const result = await withTenant(tenantId, async (tx) => {
+    // Parts before lines, for every sale in the batch, once (05 §4.9).
+    await lockCollectionsForSales(tx, tenantId, [...new Set(items.map((i) => i.saleId))]);
+    const returnIds: string[] = [];
+    // Stable order so two concurrent batches lock lines in the same order.
+    for (const item of [...items].sort((a, b) => a.saleId.localeCompare(b.saleId))) {
+      const r = await recordReturnTx(tx, tenantId, { ...item, reason });
+      returnIds.push(r.returnId);
     }
-
-    // Re-credit the product's qty directly — multi-store products always
-    // live at one branch so there's no ambiguity. allowNegative=true on the
-    // off chance the qty went stale via concurrent writes.
-    await adjustProductStock(
-      tx,
-      tenantId,
-      input.productId,
-      input.returnedQuantity,
-      { allowNegative: true },
-    );
-
-    await tx
-      .update(sales)
-      .set({
-        isReturned: true,
-        returnedAt: new Date(),
-        returnedQuantity: alreadyReturned + input.returnedQuantity,
-      })
-      .where(and(eq(sales.tenantId, tenantId), eq(sales.id, input.saleId)));
-
-    const [created] = await tx
-      .insert(returnsTable)
-      .values({
-        tenantId,
-        saleId: input.saleId,
-        productId: input.productId,
-        productName: sale.productName,
-        returnedQuantity: input.returnedQuantity,
-        reason: input.reason || null,
-      })
-      .returning({ id: returnsTable.id });
-
-    await tx.insert(productHistory).values({
-      tenantId,
-      productId: input.productId,
-      productName: sale.productName,
-      type: "returned",
-      delta: input.returnedQuantity,
-      note: input.reason || null,
-    });
-
-    // Flag `returned` on the invoice's live transfer parts; no money change
-    // (refunds are the owner's outgoing transfers, 03 §C.4).
-    await onSaleReturned(tx, tenantId, input.saleId, created.id, input.returnedQuantity);
-
-    return { returnId: created.id };
+    return { returnIds };
   });
   await bustInsightsCache(tenantId);
   return result;

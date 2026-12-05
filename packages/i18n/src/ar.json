@@ -6814,7 +6814,8 @@
       "noProductsTitle": "لا توجد منتجات بعد",
       "noProductsHint": "أضف أول منتج لتبدأ البيع.",
       "noProductsAskOwner": "اطلب من صاحب المتجر إضافة المنتجات أولًا.",
-      "addFirstProduct": "أضف أول منتج"
+      "addFirstProduct": "أضف أول منتج",
+      "customerSearchHint": "اكتب الاسم أو الرقم لاختيار عميل سابق"
     },
     "product": {
       "details": "بيانات المنتج",
@@ -6880,7 +6881,7 @@
       "summary": "{n} مرتجع · {total}",
       "changeLine": "تغيير البند",
       "submit": "تسجيل المرتجع",
-      "lineMeta": "{invoice} · {n} قطعة",
+      "lineMeta": "المباع {sold} × {price} · تم إرجاع {returned}",
       "maxQty": "الحد الأقصى: {n}",
       "searchPlaceholder": "ابحث برقم الفاتورة أو اسم المنتج",
       "noMatch": "لا توجد مرتجعات مطابقة في هذه الفترة",
@@ -6896,7 +6897,16 @@
       "saleLoadFailed": "تعذّر تحميل البيع",
       "summaryOne": "مرتجع واحد · {total}",
       "summaryTwo": "مرتجعان · {total}",
-      "summaryFew": "{n} مرتجعات · {total}"
+      "summaryFew": "{n} مرتجعات · {total}",
+      "pickInvoice": "اختر الفاتورة المراد الإرجاع منها:",
+      "pickSearch": "ابحث برقم الفاتورة أو اسم العميل أو المنتج",
+      "changeInvoice": "تغيير الفاتورة",
+      "wholeInvoice": "إرجاع الفاتورة كلها",
+      "pickItems": "حدد عدد القطع المراد إرجاعها من كل صنف:",
+      "lineDone": "تم إرجاعه بالكامل",
+      "less": "أقل",
+      "more": "أكثر",
+      "submitN": "تسجيل مرتجع {n} قطعة · {total}"
     },
     "purchases": {
       "empty": "لا توجد أوامر شراء",

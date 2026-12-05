@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useKeyboardInset } from "@/components/layout/useKeyboardInset";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChatCircleIcon as ChatCircle } from "phosphor-react-native/src/icons/ChatCircle";
 import { ApiError } from "@matgary/api-client";
@@ -408,6 +409,9 @@ function ConversationRow({ c, last, onPress }: { c: ConversationDTO; last: boole
 
 function ThreadView({ conversationId, onBack }: { conversationId: string; onBack: () => void }) {
   const insets = useSafeAreaInsets();
+  // Android edge-to-edge: the IME covers the window; lift the thread by the
+  // covered band so the composer stays above the keys (0 on iOS).
+  const keyboardInset = useKeyboardInset(insets.bottom);
   const qc = useQueryClient();
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -556,7 +560,7 @@ function ThreadView({ conversationId, onBack }: { conversationId: string; onBack
 
   return (
     <KeyboardAvoidingView
-      style={styles.root}
+      style={[styles.root, keyboardInset > 0 && { paddingBottom: keyboardInset }]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       keyboardVerticalOffset={0}
     >

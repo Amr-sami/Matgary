@@ -188,6 +188,13 @@ export default function SalesScreen() {
   // the remainder as the customer's debt. The reset-on-method-switch effect
   // lives below where `payment` is in scope.
   const [deferredPaidNow, setDeferredPaidNow] = useState("");
+  // Customer picker: which customer field has focus, and the debounced text
+  // to search with. Suggestions come from /api/v1/customers/suggest (indexed,
+  // ≤ 8 rows), fire only after 2 characters and 250 ms of no typing, and are
+  // cached per term so retyping the same letters costs no request.
+  const [customerField, setCustomerField] = useState<"name" | "phone" | null>(null);
+  const [customerTerm, setCustomerTerm] = useState("");
+  const [pickedPhone, setPickedPhone] = useState<string | null>(null);
   // Sales channel (migration 0057). Default "store"; the toggle at the top
   // of the screen flips it to "online" for WhatsApp / Instagram / phone
   // orders. State lives in the screen so it persists across multiple sales
@@ -260,6 +267,21 @@ export default function SalesScreen() {
     if (d) cart.setCollectionAccount(d);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [digital, accountsQ.accounts]);
+
+  const online = useOffline((st) => st.online);
+  useEffect(() => {
+    const raw = customerField === "name" ? cart.customerName : customerField === "phone" ? cart.customerPhone : "";
+    const id = setTimeout(() => setCustomerTerm(raw.trim()), 250);
+    return () => clearTimeout(id);
+  }, [customerField, cart.customerName, cart.customerPhone]);
+  const customerSuggest = useQuery({
+    queryKey: ["customer-suggest", customerTerm],
+    queryFn: () => catalog.suggestCustomers(api, customerTerm),
+    enabled: online && customerField !== null && customerTerm.length >= 2 && pickedPhone === null,
+    staleTime: 60_000,
+    gcTime: 5 * 60_000,
+  });
+  const suggestions = customerField !== null && pickedPhone === null ? customerSuggest.data ?? [] : [];
 
   const products = useQuery({
     queryKey: ["products"],
@@ -1033,17 +1055,50 @@ export default function SalesScreen() {
 
           <View style={styles.customer}>
             <Field
+              testID="pos-customer-name"
               label={t("app.sales.form.customer.nameLabel")}
               value={cart.customerName}
-              onChangeText={(v) => cart.setCustomer(v, cart.customerPhone)}
+              onChangeText={(v) => {
+                setPickedPhone(null);
+                cart.setCustomer(v, cart.customerPhone);
+              }}
+              onFocus={() => setCustomerField("name")}
+              onBlur={() => setCustomerField((f) => (f === "name" ? null : f))}
+              placeholder={t("mobile.pos.customerSearchHint")}
             />
+            {customerField === "name" && suggestions.length ? (
+              <CustomerSuggestions
+                rows={suggestions}
+                onPick={(c) => {
+                  setPickedPhone(c.phone);
+                  cart.setCustomer(c.name ?? cart.customerName, c.phone);
+                  setCustomerField(null);
+                }}
+              />
+            ) : null}
             <Field
+              testID="pos-customer-phone"
               label={t("app.sales.form.customer.phoneLabel")}
               value={cart.customerPhone}
-              onChangeText={(v) => cart.setCustomer(cart.customerName, v)}
+              onChangeText={(v) => {
+                setPickedPhone(null);
+                cart.setCustomer(cart.customerName, v);
+              }}
+              onFocus={() => setCustomerField("phone")}
+              onBlur={() => setCustomerField((f) => (f === "phone" ? null : f))}
               keyboardType="phone-pad"
               placeholder={t("app.sales.form.customer.phonePlaceholder")}
             />
+            {customerField === "phone" && suggestions.length ? (
+              <CustomerSuggestions
+                rows={suggestions}
+                onPick={(c) => {
+                  setPickedPhone(c.phone);
+                  cart.setCustomer(c.name ?? cart.customerName, c.phone);
+                  setCustomerField(null);
+                }}
+              />
+            ) : null}
           </View>
 
           {error ? (
@@ -1150,6 +1205,42 @@ function messageFor(e: unknown): string {
     default:
       return t("mobile.pos.saveFailed");
   }
+}
+
+/**
+ * Past customers matching what the cashier typed in the name or phone field.
+ * Tapping one fills BOTH fields. Rows reuse the product-search result style.
+ */
+function CustomerSuggestions({
+  rows,
+  onPick,
+}: {
+  rows: { phone: string; name: string | null }[];
+  onPick: (c: { phone: string; name: string | null }) => void;
+}) {
+  return (
+    <View style={styles.results} testID="pos-customer-suggestions">
+      {rows.map((c) => (
+        <Pressable
+          key={c.phone}
+          style={styles.result}
+          // Fires before the field's blur hides the list.
+          onPressIn={() => onPick(c)}
+          accessibilityRole="button"
+          accessibilityLabel={`${c.name ?? ""} ${c.phone}`.trim()}
+        >
+          <View style={styles.resultText}>
+            <Text numberOfLines={1} style={styles.resultName}>
+              {c.name || c.phone}
+            </Text>
+            {c.name ? (
+              <Text style={[styles.resultStock, { writingDirection: "ltr" }]}>{c.phone}</Text>
+            ) : null}
+          </View>
+        </Pressable>
+      ))}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({

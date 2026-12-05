@@ -91,6 +91,24 @@ export async function listCustomersPage(
   return { data: res.data ?? [], nextCursor: res.nextCursor ?? null, total: res.total ?? null };
 }
 
+/** A past customer for the till's name/phone picker. */
+export interface CustomerSuggestion {
+  phone: string;
+  name: string | null;
+}
+
+/**
+ * GET /api/v1/customers/suggest — up to 8 past customers of the branch whose
+ * name contains `q` or whose phone contains its digits. Lightweight (indexed,
+ * no aggregation); the full list with totals stays on listCustomersPage.
+ */
+export async function suggestCustomers(c: ApiClient, q: string): Promise<CustomerSuggestion[]> {
+  const res = await c.request<{ data: CustomerSuggestion[] }>("/api/v1/customers/suggest", {
+    query: { q: q.trim() },
+  });
+  return res.data ?? [];
+}
+
 // ---- Customer detail -------------------------------------------------------
 //
 // apps/web/lib/repo/customers.ts — LedgerInvoice, serialised. Phones are
@@ -384,6 +402,15 @@ export interface CreateReturnInput {
 }
 export const createReturn = (c: ApiClient, input: CreateReturnInput) =>
   c.request<{ id: string }>("/api/returns", { method: "POST", body: input });
+
+/** POST /api/returns/batch — several lines of one invoice in ONE transaction
+ *  (all or nothing). Each line is capped at sold − already returned. */
+export interface CreateReturnsInput {
+  items: { saleId: string; productId: string; returnedQuantity: number }[];
+  reason: string;
+}
+export const createReturns = (c: ApiClient, input: CreateReturnsInput) =>
+  c.request<{ returnIds: string[] }>("/api/returns/batch", { method: "POST", body: input });
 
 /** apps/web/app/api/purchase-orders/route.ts. `productName` is required even with a productId. */
 export interface CreatePurchaseOrderInput {

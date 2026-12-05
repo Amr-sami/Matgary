@@ -14,6 +14,7 @@ import {
 import { useRouter } from "expo-router";
 import { useMutation } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useKeyboardInset } from "@/components/layout/useKeyboardInset";
 import { createMMKV } from "react-native-mmkv";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
@@ -275,6 +276,11 @@ const SUGGESTION_KEYS = [
 function AiChatScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // Android runs edge-to-edge, so the IME draws OVER the window instead of
+  // resizing it, and KeyboardAvoidingView (iOS "padding") does nothing there:
+  // the composer sat under the keys and the typed text was invisible. Lift
+  // the whole screen by the covered band (0 on iOS / keyboard hidden).
+  const keyboardInset = useKeyboardInset(insets.bottom);
   const tenantId = useSession((s) => s.me?.tenant.id ?? null);
 
   const [messages, setMessages] = useState<ChatMessage[]>(() => loadHistory(tenantId));
@@ -478,13 +484,13 @@ function AiChatScreen() {
       listRef.current?.scrollToEnd({ animated: true });
     }, 50);
     return () => clearTimeout(timer);
-  }, [messages.length, chat.isPending]);
+  }, [messages.length, chat.isPending, keyboardInset]);
 
   const canSend = draft.trim().length > 0 && !chat.isPending;
 
   return (
     <KeyboardAvoidingView
-      style={styles.root}
+      style={[styles.root, keyboardInset > 0 && { paddingBottom: keyboardInset }]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       {/* Header */}
@@ -579,7 +585,13 @@ function AiChatScreen() {
         </Pressable>
       ) : null}
 
-      <View style={[styles.composer, { paddingBottom: Math.max(spacing.sm, insets.bottom) }]}>
+      <View
+        style={[
+          styles.composer,
+          // The keyboard inset already covers the navigation bar.
+          { paddingBottom: keyboardInset > 0 ? spacing.sm : Math.max(spacing.sm, insets.bottom) },
+        ]}
+      >
         {uploading.isPending ? (
           <View style={styles.uploadingRow}>
             <ActivityIndicator color={colors.accent} />

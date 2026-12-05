@@ -88,14 +88,33 @@ function toDay(d: Date): string {
 }
 
 /**
- * A sale line can be returned ONCE. `recordReturn` (lib/repo/operations.ts)
- * sets `isReturned` and OVERWRITES `returnedQuantity` — no accumulation, and
- * stock is re-credited on every call — so, like the web's SalesTableRow, any
- * `isReturned` line is closed for returns and a fresh line's cap is the full
- * `quantitySold`. Partial "x of y left" is not a state the server can hold.
+ * What is still returnable on a line. The server keeps returns as a ledger
+ * and caps every return at sold − already returned (recordReturnTx), so a
+ * line can be returned in parts: 3 sold, 1 returned → 2 left.
  */
 function returnable(l: SaleRow): number {
-  return l.isReturned ? 0 : l.quantitySold;
+  return Math.max(0, l.quantitySold - (l.returnedQuantity ?? 0));
+}
+
+/** One invoice's lines for the return picker. */
+interface InvoiceGroup {
+  invoiceId: string;
+  date: string | undefined;
+  customer: string | null;
+  lines: SaleRow[];
+  remaining: number;
+}
+
+function groupInvoices(rows: SaleRow[]): InvoiceGroup[] {
+  const m = new Map<string, InvoiceGroup>();
+  for (const l of rows) {
+    const g = m.get(l.invoiceId) ?? { invoiceId: l.invoiceId, date: l.saleDate, customer: null, lines: [], remaining: 0 };
+    g.lines.push(l);
+    g.remaining += returnable(l);
+    g.customer = g.customer ?? l.customerName ?? l.customerPhone ?? null;
+    m.set(l.invoiceId, g);
+  }
+  return [...m.values()].sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
 }
 
 /**
@@ -267,9 +286,11 @@ export default function ReturnsScreen() {
 
   // ---- take-return modal ---------------------------------------------------
   const [open, setOpen] = useState(false);
-  const [line, setLine] = useState<SaleRow | null>(null);
+  // The invoice being returned against, and how many of each line (by sale
+  // line id) go back. A line missing from `qtys` returns 0.
+  const [invoiceId, setInvoiceId] = useState<string | null>(null);
+  const [qtys, setQtys] = useState<Record<string, number>>({});
   const [pick, setPick] = useState("");
-  const [qty, setQty] = useState("1");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -299,13 +320,13 @@ export default function ReturnsScreen() {
     }
     if (preselected) {
       consumed.current = preselectId;
-      setLine(preselected);
-      setQty("1");
-      setError(preselected.isReturned ? t("mobile.returns.fullyReturned") : null);
+      setInvoiceId(preselected.invoiceId);
+      setQtys(returnable(preselected) > 0 ? { [preselected.id]: 1 } : {});
+      setError(returnable(preselected) === 0 ? t("mobile.returns.fullyReturned") : null);
       setOpen(true);
     } else if (preselect.isError) {
       consumed.current = preselectId;
-      setLine(null);
+      setInvoiceId(null);
       // Only a 404 means the sale does not exist; offline / timeout / 5xx get
       // their own copy, and the picker underneath stays usable either way.
       const e = preselect.error;
@@ -315,12 +336,30 @@ export default function ReturnsScreen() {
     }
   }, [preselectId, preselected, preselect.isError, preselect.error, me, canReturn]);
 
+  const groups = useMemo(() => groupInvoices(sales.data ?? []), [sales.data]);
+  const invoice = useMemo((): InvoiceGroup | null => {
+    if (!invoiceId) return null;
+    const g = groups.find((x) => x.invoiceId === invoiceId);
+    if (g) return g;
+    // Preselected line outside the sales window: its invoice is just that line.
+    return preselected && preselected.invoiceId === invoiceId ? groupInvoices([preselected])[0]! : null;
+  }, [invoiceId, groups, preselected]);
+  const chosen = invoice ? invoice.lines.filter((l) => (qtys[l.id] ?? 0) > 0) : [];
+  const chosenCount = chosen.reduce((n, l) => n + (qtys[l.id] ?? 0), 0);
+  const chosenValue = chosen.reduce((n, l) => n + (qtys[l.id] ?? 0) * l.pricePerUnit, 0);
+  const setLineQty = (l: SaleRow, n: number) =>
+    setQtys((prev) => ({ ...prev, [l.id]: Math.max(0, Math.min(returnable(l), n)) }));
+  const returnWholeInvoice = () => {
+    if (!invoice) return;
+    const all: Record<string, number> = {};
+    for (const l of invoice.lines) if (returnable(l) > 0) all[l.id] = returnable(l);
+    setQtys(all);
+  };
+
   const create = useMutation({
     mutationFn: () =>
-      catalog.createReturn(api, {
-        saleId: line!.id,
-        productId: line!.productId,
-        returnedQuantity: Number(qty),
+      catalog.createReturns(api, {
+        items: chosen.map((l) => ({ saleId: l.id, productId: l.productId, returnedQuantity: qtys[l.id]! })),
         reason: reason.trim(),
       }),
     onSuccess: () => {
@@ -336,9 +375,9 @@ export default function ReturnsScreen() {
 
   function closeModal() {
     setOpen(false);
-    setLine(null);
+    setInvoiceId(null);
+    setQtys({});
     setPick("");
-    setQty("1");
     setReason("");
     setError(null);
     // Drop ?saleId= so the next push of the same id is a fresh preselect (the
@@ -347,14 +386,18 @@ export default function ReturnsScreen() {
     if (preselectId) router.setParams({ saleId: undefined, invoiceId: undefined });
   }
 
-  const maxQty = line ? returnable(line) : 0;
-  const n = Number(qty);
-  const canSubmit = line !== null && Number.isInteger(n) && n >= 1 && n <= maxQty && reason.trim().length > 0 && !create.isPending;
+  const canSubmit = invoice !== null && chosenCount > 0 && reason.trim().length > 0 && !create.isPending;
 
   const pickNeedle = pick.trim().toLowerCase();
-  const pickable = (sales.data ?? [])
-    .filter((l) => !l.isReturned)
-    .filter((l) => !pickNeedle || l.invoiceId.toLowerCase().includes(pickNeedle) || l.productName.toLowerCase().includes(pickNeedle))
+  const pickable = groups
+    .filter((g) => g.remaining > 0)
+    .filter(
+      (g) =>
+        !pickNeedle ||
+        g.invoiceId.toLowerCase().includes(pickNeedle) ||
+        (g.customer ?? "").toLowerCase().includes(pickNeedle) ||
+        g.lines.some((l) => l.productName.toLowerCase().includes(pickNeedle)),
+    )
     .slice(0, 40);
 
   const refresh = () => {
@@ -448,9 +491,11 @@ export default function ReturnsScreen() {
         testID="returns"
         bodyStyle={styles.modalContent}
         primaryAction={
-          line
+          invoice
             ? {
-                label: t("mobile.returns.submit"),
+                label: chosenCount
+                  ? t("mobile.returns.submitN", { n: chosenCount, total: money(chosenValue) })
+                  : t("mobile.returns.submit"),
                 onPress: () => create.mutate(),
                 disabled: !canSubmit,
                 loading: create.isPending,
@@ -458,13 +503,13 @@ export default function ReturnsScreen() {
               }
             : undefined
         }
-        secondaryAction={line ? { label: t("app.common.cancel"), onPress: closeModal } : undefined}
+        secondaryAction={invoice ? { label: t("app.common.cancel"), onPress: closeModal } : undefined}
       >
-        {!line ? (
+        {!invoice ? (
           <>
             {error ? <Text style={styles.err}>{error}</Text> : null}
-            <Text style={styles.meta}>{t("mobile.returns.pickLine")}</Text>
-            <SearchField value={pick} onChangeText={setPick} placeholder={t("mobile.returns.searchPlaceholder")} />
+            <Text style={styles.meta}>{t("mobile.returns.pickInvoice")}</Text>
+            <SearchField value={pick} onChangeText={setPick} placeholder={t("mobile.returns.pickSearch")} />
             {sales.isPending && !sales.data ? (
               <SkeletonSelectorRows count={4} avatarSize={0} />
             ) : sales.isError ? (
@@ -475,16 +520,26 @@ export default function ReturnsScreen() {
             ) : pickable.length === 0 ? (
               <Text style={styles.meta}>{t("mobile.returns.noLines")}</Text>
             ) : (
-              pickable.map((l) => (
+              pickable.map((g) => (
                 <Pressable
-                  key={l.id}
+                  key={g.invoiceId}
                   style={({ pressed }) => [styles.pick, pressed && styles.pickPressed]}
-                  onPress={() => { setLine(l); setQty("1"); setError(null); }}
+                  onPress={() => {
+                    setInvoiceId(g.invoiceId);
+                    setQtys({});
+                    setError(null);
+                  }}
                   testID="returns-pick-row"
                 >
                   <View style={styles.pickBody}>
-                    <Text numberOfLines={1} style={styles.pickName}>{l.productName}</Text>
-                    <MetaLine invoice={l.invoiceId} count={l.quantitySold} date={l.saleDate} stacked testID="returns-pick-invoice" />
+                    <Text numberOfLines={1} style={styles.pickName}>
+                      {g.invoiceId}
+                      {g.customer ? ` · ${g.customer}` : ""}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.meta}>
+                      {g.lines.map((l) => `${l.productName} ×${l.quantitySold}`).join("، ")}
+                    </Text>
+                    {g.date ? <Text style={styles.meta}>{new Date(g.date).toLocaleDateString("ar-EG")}</Text> : null}
                   </View>
                   <ChevronForward size={14} />
                 </Pressable>
@@ -493,17 +548,89 @@ export default function ReturnsScreen() {
           </>
         ) : (
           <>
-            <Pressable style={styles.linkHit} onPress={() => { setLine(null); setError(null); }}>
-              <Text style={styles.link}>{t("mobile.returns.changeLine")}</Text>
+            <Pressable
+              style={styles.linkHit}
+              onPress={() => {
+                setInvoiceId(null);
+                setQtys({});
+                setError(null);
+              }}
+            >
+              <Text style={styles.link}>{t("mobile.returns.changeInvoice")}</Text>
             </Pressable>
-            <Text style={styles.pickName} testID="returns-line-name">{line.productName}</Text>
-            <MetaLine invoice={line.invoiceId} count={line.quantitySold} date={line.saleDate} testID="returns-line-invoice" />
-            <Text style={styles.meta}>{t("mobile.returns.maxQty", { n: maxQty })}</Text>
-            {/* selectTextOnFocus: the field is start-aligned, so a tap in its empty area
-                landed the caret before the digit and a backspace deleted nothing. */}
-            <Field label={t("app.sales.returnModal.quantity")} value={qty} onChangeText={setQty} keyboardType="number-pad" selectTextOnFocus editable={maxQty > 0} testID="returns-qty" />
-            <Field label={t("mobile.common.reason")} value={reason} onChangeText={setReason} placeholder={t("mobile.returns.reasonExample")} editable={maxQty > 0} testID="returns-reason" />
-            {error ? <Text style={styles.err} testID="returns-error">{error}</Text> : null}
+            <Text style={styles.pickName} testID="returns-invoice-id">
+              {invoice.invoiceId}
+              {invoice.customer ? ` · ${invoice.customer}` : ""}
+            </Text>
+            {invoice.remaining > 0 ? (
+              <Button
+                label={t("mobile.returns.wholeInvoice")}
+                variant="outline"
+                onPress={returnWholeInvoice}
+                testID="returns-whole-invoice"
+              />
+            ) : null}
+            <Text style={styles.meta}>{t("mobile.returns.pickItems")}</Text>
+            {invoice.lines.map((l) => {
+              const left = returnable(l);
+              const n = qtys[l.id] ?? 0;
+              return (
+                <View key={l.id} style={[styles.lineRow, left === 0 && styles.lineDone]} testID="returns-line">
+                  <View style={styles.pickBody}>
+                    <Text numberOfLines={2} style={styles.pickName}>
+                      {l.productName}
+                    </Text>
+                    <Text style={styles.meta}>
+                      {t("mobile.returns.lineMeta", {
+                        sold: l.quantitySold,
+                        price: money(l.pricePerUnit),
+                        returned: l.returnedQuantity ?? 0,
+                      })}
+                    </Text>
+                  </View>
+                  {left === 0 ? (
+                    <Text style={styles.meta}>{t("mobile.returns.lineDone")}</Text>
+                  ) : (
+                    <View style={styles.stepper}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t("mobile.returns.less")}
+                        disabled={n === 0}
+                        onPress={() => setLineQty(l, n - 1)}
+                        style={[styles.stepBtn, n === 0 && styles.stepBtnOff]}
+                      >
+                        <Text style={styles.stepText}>−</Text>
+                      </Pressable>
+                      <Text style={styles.stepValue} testID="returns-line-qty">
+                        {n}
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t("mobile.returns.more")}
+                        disabled={n >= left}
+                        onPress={() => setLineQty(l, n + 1)}
+                        style={[styles.stepBtn, n >= left && styles.stepBtnOff]}
+                      >
+                        <Text style={styles.stepText}>+</Text>
+                      </Pressable>
+                    </View>
+                  )}
+                </View>
+              );
+            })}
+            <Field
+              label={t("mobile.common.reason")}
+              value={reason}
+              onChangeText={setReason}
+              placeholder={t("mobile.returns.reasonExample")}
+              editable={invoice.remaining > 0}
+              testID="returns-reason"
+            />
+            {error ? (
+              <Text style={styles.err} testID="returns-error">
+                {error}
+              </Text>
+            ) : null}
           </>
         )}
       </Sheet>
@@ -542,6 +669,30 @@ const styles = StyleSheet.create({
   errorBox: { alignItems: "center", gap: spacing.sm },
   // Same gutter and card padding as the Returns list behind it.
   modalContent: { gap: spacing.md },
+  lineRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  lineDone: { opacity: 0.5 },
+  stepper: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  stepBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stepBtnOff: { borderColor: colors.border },
+  stepText: { fontFamily: fonts.bold, fontSize: 18, color: colors.accent },
+  stepValue: { minWidth: 24, textAlign: "center", fontFamily: fonts.bold, fontSize: 16, color: colors.text },
   // Same surface as `row`: the sale line is one card whether it sits on the
   // Returns list or in the picker sheet over it.
   pick: {
