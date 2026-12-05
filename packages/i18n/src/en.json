@@ -6551,7 +6551,11 @@
       "itemsInCartFew": "{n} items in the invoice",
       "channelLabel": "Sale type",
       "channelStore": "In store",
-      "channelOnline": "Online"
+      "channelOnline": "Online",
+      "noProductsTitle": "No products yet",
+      "noProductsHint": "Add your first product to start selling.",
+      "noProductsAskOwner": "Ask the store owner to add products first.",
+      "addFirstProduct": "Add your first product"
     },
     "product": {
       "details": "Product details",
@@ -6573,7 +6577,7 @@
       "attributesNone": "This category has no attributes — straight on to pricing",
       "scanFilled": "Barcode read: {code}",
       "categoriesLoadFailed": "Couldn't load the categories",
-      "categoriesEmpty": "No categories yet — add one on the web version first",
+      "categoriesEmpty": "No categories yet. Add your first one to continue.",
       "brandsLoadFailed": "Couldn't load the brands",
       "attributesRetryFirst": "Retry loading the category's attributes before continuing",
       "priceMin": "Enter a price of at least 1 — a decimal point or comma is fine",
@@ -6603,7 +6607,9 @@
       "photoFailedBlocksSave": "Photo upload failed — retry or remove it in the Photo step before saving",
       "pricePlaceholder": "e.g. 150",
       "quantityPlaceholder": "e.g. 10",
-      "noAttributesStep": "No attributes for this category — step 2 is skipped"
+      "noAttributesStep": "No attributes for this category — step 2 is skipped",
+      "addFirstCategory": "Add your first category",
+      "categoriesEmptyAskOwner": "No categories yet. Ask the store owner to add one first."
     },
     "returns": {
       "empty": "No returns yet",
@@ -6974,14 +6980,15 @@
         "out": "Out",
         "absent": "Absent",
         "review": "Needs review",
-        "noStaff": "No staff yet — add them from Team first.",
+        "noStaff": "No staff yet.",
         "deleteConfirm": "Delete this event from the log?",
         "time": "Time (HH:MM)",
         "invalidTime": "Use the HH:MM format",
         "recordedBy": "Recorded by manager",
         "pastDayHint": "Manual entry for {date}",
         "dayHeading": "Attendance",
-        "pickDateTitle": "Pick a day"
+        "pickDateTitle": "Pick a day",
+        "addFirstStaff": "Add your first staff member"
       },
       "permissionsOwnerOnly": "Only the store owner can change permissions or account settings.",
       "memberMetaOwner": "{email} · all permissions",
@@ -8572,7 +8579,8 @@
         "unsupported": {
           "lowRam": "This phone doesn't let apps read notifications (Android 10 or older with low memory). You can confirm by hand."
         }
-      }
+      },
+      "setupAccounts": "Set up transfer accounts"
     },
     "countdown": {
       "endingTrial": "Your free trial is ending soon",
@@ -8698,6 +8706,14 @@
       "cancelDeletion": "Cancel deletion",
       "errors": {
         "generic": "Something went wrong. Please try again."
+      }
+    },
+    "setupPrompt": {
+      "later": "Later",
+      "receipt": {
+        "title": "Design your receipt first",
+        "body": "Your receipt has no logo or store phone yet. Add them now so receipts carry your store's details.",
+        "setup": "Set up receipt"
       }
     }
   },

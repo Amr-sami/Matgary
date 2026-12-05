@@ -155,6 +155,8 @@ export default function SalesScreen() {
   // (mid-refresh) → do not block; the server is still the authority.
   const permissions = useSession((s) => s.me?.permissions);
   const canRecord = permissions == null || permissions.includes("record_sales");
+  const isOwner = useSession((s) => s.me?.isOwner ?? false);
+  const canAddProduct = isOwner || (permissions ?? []).includes("manage_catalog");
   // Owners always have manage_inventory; for staff, respect the explicit grant.
   // Used to offer the "Restock" shortcut on out-of-stock search results.
   const canRestock = permissions == null || permissions.includes("manage_inventory");
@@ -863,7 +865,25 @@ export default function SalesScreen() {
       ) : null}
 
       {canRecord && cart.lines.length === 0 && !lastSale ? (
-        <EmptyState title={t("mobile.pos.cartEmpty")} hint={t("mobile.pos.emptyCartHint")} />
+        products.isSuccess && products.data.length === 0 ? (
+          // A brand-new store has nothing to sell yet: send them to add the
+          // first product (which itself leads to adding the first category).
+          <View style={styles.firstProduct}>
+            <EmptyState
+              title={t("mobile.pos.noProductsTitle")}
+              hint={canAddProduct ? t("mobile.pos.noProductsHint") : t("mobile.pos.noProductsAskOwner")}
+            />
+            {canAddProduct ? (
+              <Button
+                testID="sales-add-first-product"
+                label={t("mobile.pos.addFirstProduct")}
+                onPress={() => router.push("/add-product")}
+              />
+            ) : null}
+          </View>
+        ) : (
+          <EmptyState title={t("mobile.pos.cartEmpty")} hint={t("mobile.pos.emptyCartHint")} />
+        )
       ) : null}
 
       {canRecord && cart.lines.length > 0 ? (
@@ -1120,6 +1140,7 @@ function messageFor(e: unknown): string {
 }
 
 const styles = StyleSheet.create({
+  firstProduct: { gap: spacing.md },
   historyRow: {
     flexDirection: "row",
     alignItems: "center",

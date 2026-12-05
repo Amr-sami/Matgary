@@ -53,3 +53,8 @@ GoogleService-Info.plist
 
 # local Expo module build output (gradle)
 modules/*/android/build/
+
+# Store binaries (EAS build artifacts)
+store/builds/
+*.aab
+*.apk

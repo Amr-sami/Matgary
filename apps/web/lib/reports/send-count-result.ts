@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { tenantPdfLogo } from "@/lib/pdfLogo";
 
 import { withTenant } from "@/lib/db";
 import { tenants } from "@/lib/db/schema";
@@ -33,7 +34,14 @@ export async function sendCountResultEmail(
     const shopName = tenant?.name ?? "Storo";
     const currency = tenant?.currency ?? "EGP";
     const filename = inventoryCountPdfFilename(report);
-    const pdf = await generateInventoryCountPdf({ report, shopName, currency, filename, locale: "ar" });
+    const pdf = await generateInventoryCountPdf({
+      report,
+      shopName,
+      currency,
+      filename,
+      locale: "ar",
+      logo: await tenantPdfLogo(tenantId),
+    });
 
     const h = report.header;
     const s = report.summary;

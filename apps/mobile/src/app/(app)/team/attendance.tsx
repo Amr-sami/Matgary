@@ -366,7 +366,14 @@ export default function TeamAttendanceScreen() {
           ) : error ? (
             <EmptyState title={errorText(error, t("app.team.roster.loadFailed"))} />
           ) : roster.length === 0 ? (
-            <EmptyState title={t("mobile.team.attendance.noStaff")} />
+            <View style={styles.noStaff}>
+              <EmptyState title={t("mobile.team.attendance.noStaff")} />
+              <Button
+                testID="attendance-add-first-staff"
+                label={t("mobile.team.attendance.addFirstStaff")}
+                onPress={() => router.push("/team/new")}
+              />
+            </View>
           ) : (
             <>
               {/* Totals */}
@@ -637,6 +644,7 @@ function IconButton({
 }
 
 const styles = StyleSheet.create({
+  noStaff: { gap: spacing.md },
   stack: { gap: spacing.md },
   // Same shape as the settings sub-pages: back link, then title, then subtitle.
   fixedHeader: { gap: spacing.xs, alignItems: "flex-start" },

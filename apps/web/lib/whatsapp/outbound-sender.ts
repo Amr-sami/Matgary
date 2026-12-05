@@ -6,6 +6,7 @@
 // itself; the caller persists results via patchOutboundOnSendResult.
 
 import "server-only";
+import { tenantPdfLogo } from "@/lib/pdfLogo";
 import { resolveCloudCredentials } from "./resolve-credentials";
 import { generateReceiptPdf, type PdfInvoiceData } from "@/lib/pdfReceipt";
 import { logger } from "@/lib/logger";
@@ -121,7 +122,10 @@ export async function sendDocumentToMeta(args: {
   // Step 1: render PDF.
   let pdfBytes: Uint8Array;
   try {
-    pdfBytes = await generateReceiptPdf(args.invoice);
+    pdfBytes = await generateReceiptPdf(
+      args.invoice,
+      await tenantPdfLogo(args.tenantId, args.branchId),
+    );
   } catch (err) {
     logger.error({
       event: "wa.outbound.pdf_render_failed",

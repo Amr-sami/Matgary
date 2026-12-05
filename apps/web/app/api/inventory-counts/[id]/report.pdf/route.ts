@@ -9,6 +9,7 @@
 // If none resolve to "ar", the PDF renders in English.
 
 import { NextRequest, NextResponse } from "next/server";
+import { tenantPdfLogo } from "@/lib/pdfLogo";
 import { eq } from "drizzle-orm";
 import { requirePermission } from "@/lib/api/auth-helpers";
 import { withTenant } from "@/lib/db";
@@ -59,6 +60,7 @@ export async function GET(
     currency: tenant?.currency ?? "EGP",
     filename,
     locale,
+    logo: await tenantPdfLogo(r.ctx.tenantId),
   });
 
   return new NextResponse(bytes as unknown as BodyInit, {

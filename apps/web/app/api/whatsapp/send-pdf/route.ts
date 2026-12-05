@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { tenantPdfLogo } from "@/lib/pdfLogo";
 import { z } from "zod";
 import { normalizePhone } from "@/lib/settings";
 import { generateReceiptPdf, type PdfInvoiceData } from "@/lib/pdfReceipt";
@@ -73,7 +74,10 @@ export async function POST(req: Request) {
   const invoice = parsed.data.invoice as PdfInvoiceData;
   let pdfBytes: Uint8Array;
   try {
-    pdfBytes = await generateReceiptPdf(invoice);
+    pdfBytes = await generateReceiptPdf(
+      invoice,
+      await tenantPdfLogo(auth.ctx.tenantId, auth.ctx.branchId),
+    );
   } catch (err) {
     console.error("[send-pdf] PDF generation failed", err);
     return NextResponse.json(

@@ -1,6 +1,7 @@
 import { Tabs } from "expo-router";
 
 import { BottomNav } from "@/components/layout/BottomNav";
+import { SetupPromptHost } from "@/components/shell/SetupPromptHost";
 import { RouteErrorFallback } from "@/observability/sentry";
 
 /**
@@ -34,52 +35,56 @@ export { LayoutErrorFallback as ErrorBoundary } from "@/observability/sentry";
  */
 export default function AppLayout() {
   return (
-    <Tabs
-      tabBar={(props) => <BottomNav {...props} />}
-      // Detail routes (sales/[id], inventory/[id], customers/[phone], …) are
-      // sibling tabs, so the default "firstRoute" made every back link land
-      // on Home. "history" pops to the screen the user actually came from.
-      backBehavior="history"
-      screenOptions={{
-        headerShown: false,
-        // The custom BottomNav draws its own curved background (hump + raised
-        // FAB). Transparent so our SVG shape is the only visible surface;
-        // borderTopWidth + elevation zeroed to kill the default hairline /
-        // Android shadow that would cut a straight line across the whole
-        // screen width through the curved shoulders.
-        tabBarStyle: {
-          backgroundColor: "transparent",
-          borderTopWidth: 0,
-          elevation: 0,
-        },
-      }}
-    >
-      <Tabs.Screen name="index" />
-      <Tabs.Screen name="inventory" />
-      <Tabs.Screen name="sales" />
-      <Tabs.Screen name="add-product" />
-      <Tabs.Screen name="purchases" />
-      <Tabs.Screen name="insights" />
-      <Tabs.Screen name="more" />
+    <>
+      <Tabs
+        tabBar={(props) => <BottomNav {...props} />}
+        // Detail routes (sales/[id], inventory/[id], customers/[phone], …) are
+        // sibling tabs, so the default "firstRoute" made every back link land
+        // on Home. "history" pops to the screen the user actually came from.
+        backBehavior="history"
+        screenOptions={{
+          headerShown: false,
+          // The custom BottomNav draws its own curved background (hump + raised
+          // FAB). Transparent so our SVG shape is the only visible surface;
+          // borderTopWidth + elevation zeroed to kill the default hairline /
+          // Android shadow that would cut a straight line across the whole
+          // screen width through the curved shoulders.
+          tabBarStyle: {
+            backgroundColor: "transparent",
+            borderTopWidth: 0,
+            elevation: 0,
+          },
+        }}
+      >
+        <Tabs.Screen name="index" />
+        <Tabs.Screen name="inventory" />
+        <Tabs.Screen name="sales" />
+        <Tabs.Screen name="add-product" />
+        <Tabs.Screen name="purchases" />
+        <Tabs.Screen name="insights" />
+        <Tabs.Screen name="more" />
 
-      <Tabs.Screen name="tasks" />
-      <Tabs.Screen name="customers" />
-      {/* Digital collections inbox (doc 15 spec 08) — reached from More. */}
-      <Tabs.Screen name="collections" />
-      <Tabs.Screen name="expenses" />
-      <Tabs.Screen name="suppliers" />
-      <Tabs.Screen name="returns" />
-      <Tabs.Screen name="team" />
-      <Tabs.Screen name="activity" />
-      <Tabs.Screen name="leave" />
-      <Tabs.Screen name="whatsapp" />
-      <Tabs.Screen name="settings" />
-      <Tabs.Screen name="onboarding" />
-      <Tabs.Screen name="billing" />
-      <Tabs.Screen name="notifications" />
-      <Tabs.Screen name="attendance" />
-      <Tabs.Screen name="sync" />
-      <Tabs.Screen name="ai-chat" />
-    </Tabs>
+        <Tabs.Screen name="tasks" />
+        <Tabs.Screen name="customers" />
+        {/* Digital collections inbox (doc 15 spec 08) — reached from More. */}
+        <Tabs.Screen name="collections" />
+        <Tabs.Screen name="expenses" />
+        <Tabs.Screen name="suppliers" />
+        <Tabs.Screen name="returns" />
+        <Tabs.Screen name="team" />
+        <Tabs.Screen name="activity" />
+        <Tabs.Screen name="leave" />
+        <Tabs.Screen name="whatsapp" />
+        <Tabs.Screen name="settings" />
+        <Tabs.Screen name="onboarding" />
+        <Tabs.Screen name="billing" />
+        <Tabs.Screen name="notifications" />
+        <Tabs.Screen name="attendance" />
+        <Tabs.Screen name="sync" />
+        <Tabs.Screen name="ai-chat" />
+      </Tabs>
+      {/* First-time setup prompts (lib/setupPrompt), in the app's own popup style. */}
+      <SetupPromptHost />
+    </>
   );
 }

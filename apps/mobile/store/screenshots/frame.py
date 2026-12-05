@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""Builds the framed App Store screenshots (iPhone 6.9", 1320x2868).
+"""Builds the framed store screenshots + the Play feature graphic.
 
-raw/*.png  — straight simulator captures (xcrun simctl io <udid> screenshot)
-ios-6.9/   — framed output: brand-blue background, Arabic headline + line,
-             the raw capture inside a phone bezel. Rendered by headless Chrome
-             so Arabic shaping is exact, in the app's own Cairo font.
+raw/*.png        straight simulator captures (xcrun simctl io <udid> screenshot),
+                 iPhone 6.9" = 1320x2868
+ios-6.9/         App Store, 1320x2868
+android/         Google Play phone screenshots, 1080x1920 (Play allows at most
+                 2:1, so the tall iPhone size can't be reused as-is)
+android/feature-graphic.png   Play feature graphic, 1024x500 (required)
+
+Each shot: brand-blue background, Arabic headline + line, the raw capture in
+a phone bezel. Rendered by headless Chrome so Arabic shaping is exact, in the
+app's own Cairo font.
 
     python3 apps/mobile/store/screenshots/frame.py
 
@@ -17,11 +23,11 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 RAW = HERE / "raw"
-OUT = HERE / "ios-6.9"
 ROOT = HERE.parents[3]
 FONTS = ROOT / "node_modules/@expo-google-fonts/cairo"
+LOGO = ROOT / "apps/mobile/assets/images/logo-ar-white.png"
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-W, H = 1320, 2868
+RW, RH = 1320, 2868  # raw capture size
 BLUE = "#1203E3"
 
 # Upload order. (raw file, headline, line under it)
@@ -38,13 +44,33 @@ SHOTS = [
     ("10-signup", "ابدأ في دقيقة", "سجّل متجرك وابدأ البيع على طول"),
 ]
 
-DEVICE_W = 1060
-BEZEL = 22
-SCREEN_H = round(DEVICE_W * H / W)
+# out dir, canvas, device screen width, bezel, headline top, h1 px, line px
+PROFILES = [
+    dict(out="ios-6.9", w=1320, h=2868, device_w=1060, bezel=22, top=150, h1=118, p=54),
+    dict(out="android", w=1080, h=1920, device_w=700, bezel=16, top=80, h1=84, p=40),
+]
 
 # Camera area of the scanner capture, in raw pixels: between the header and
 # the manual-entry sheet.
 CAM_TOP, CAM_BOTTOM = 330, 2205
+
+
+def font_faces() -> str:
+    return "".join(
+        f"@font-face{{font-family:Cairo;font-weight:{wt};src:url('file://{FONTS}/{d}/Cairo_{d}.ttf')}}"
+        for wt, d in [(500, "500Medium"), (700, "700Bold"), (900, "900Black")]
+    )
+
+
+FIT_SCRIPT = """<script>
+// One line each: shrink a headline / line until it fits the width.
+document.fonts.ready.then(() => {
+  for (const el of document.querySelectorAll('.fit')) {
+    let size = parseFloat(getComputedStyle(el).fontSize);
+    while (el.scrollWidth > el.clientWidth && size > 24) el.style.fontSize = (size -= 2) + 'px';
+  }
+});
+</script>"""
 
 
 def barcode_svg() -> str:
@@ -56,12 +82,11 @@ def barcode_svg() -> str:
         if bit == "1":
             bars.append(f'<rect x="{x}" y="0" width="{unit}" height="260" fill="#111"/>')
         x += unit
-    digits = "6 221234 567893"
     return (
         f'<svg width="{x}" height="320" viewBox="0 0 {x} 320" xmlns="http://www.w3.org/2000/svg">'
         + "".join(bars)
         + f'<text x="{x/2}" y="310" font-family="Menlo, monospace" font-size="44" '
-        f'text-anchor="middle" fill="#111" letter-spacing="6">{digits}</text></svg>'
+        f'text-anchor="middle" fill="#111" letter-spacing="6">6 221234 567893</text></svg>'
     )
 
 
@@ -78,60 +103,82 @@ def camera_scene() -> str:
     </div>"""
 
 
-def page(raw: pathlib.Path, title: str, line: str, scanner: bool) -> str:
-    font_faces = "".join(
-        f"@font-face{{font-family:Cairo;font-weight:{wt};src:url('file://{FONTS}/{d}/Cairo_{d}.ttf')}}"
-        for wt, d in [(500, "500Medium"), (700, "700Bold"), (900, "900Black")]
-    )
-    scale = DEVICE_W / W
+def page(prof: dict, raw: pathlib.Path, title: str, line: str, scanner: bool) -> str:
+    W, H, dw, bz = prof["w"], prof["h"], prof["device_w"], prof["bezel"]
+    dh = round(dw * RH / RW)
+    k = dw / RW  # raw → device scale
     overlay = ""
     if scanner:
         overlay = (
-            f'<div style="position:absolute;left:0;top:0;width:{W}px;height:{H}px;'
-            f'transform:scale({scale});transform-origin:0 0">{camera_scene()}</div>'
+            f'<div style="position:absolute;left:0;top:0;width:{RW}px;height:{RH}px;'
+            f'transform:scale({k});transform-origin:0 0">{camera_scene()}</div>'
         )
     return f"""<!doctype html><html><head><meta charset="utf-8"><style>
-{font_faces}
+{font_faces()}
 html,body{{margin:0;width:{W}px;height:{H}px;overflow:hidden;background:{BLUE}}}
-.head{{position:absolute;top:150px;left:90px;right:90px;direction:rtl;text-align:center;color:#fff;font-family:Cairo}}
-h1{{margin:0;font-weight:900;font-size:118px;line-height:1.25;white-space:nowrap}}
-p{{margin:10px 0 0;font-weight:500;font-size:54px;line-height:1.4;color:rgba(255,255,255,.82);white-space:nowrap}}
-.device{{position:absolute;left:{(W-DEVICE_W)/2 - BEZEL}px;top:{H - SCREEN_H - 2*BEZEL - 24}px;
-  width:{DEVICE_W}px;height:{SCREEN_H}px;padding:{BEZEL}px;background:#0b0b10;border-radius:136px;
-  box-shadow:0 40px 90px rgba(0,0,0,.35)}}
-.screen{{position:relative;width:{DEVICE_W}px;height:{SCREEN_H}px;border-radius:114px;overflow:hidden;background:#fff}}
-.screen img{{display:block;width:{DEVICE_W}px;height:{SCREEN_H}px}}
+.head{{position:absolute;top:{prof['top']}px;left:{W*0.07}px;right:{W*0.07}px;direction:rtl;text-align:center;color:#fff;font-family:Cairo}}
+h1{{margin:0;font-weight:900;font-size:{prof['h1']}px;line-height:1.25;white-space:nowrap}}
+p{{margin:{prof['p']*0.2}px 0 0;font-weight:500;font-size:{prof['p']}px;line-height:1.4;color:rgba(255,255,255,.82);white-space:nowrap}}
+.device{{position:absolute;left:{(W-dw)/2 - bz}px;top:{H - dh - 2*bz - round(24*W/1320)}px;
+  width:{dw}px;height:{dh}px;padding:{bz}px;background:#0b0b10;border-radius:{136*k*1320/1060*0.8:.0f}px;
+  box-shadow:0 {40*k:.0f}px {90*k:.0f}px rgba(0,0,0,.35)}}
+.screen{{position:relative;width:{dw}px;height:{dh}px;border-radius:{114*k*1320/1060*0.8:.0f}px;overflow:hidden;background:#fff}}
+.screen img{{display:block;width:{dw}px;height:{dh}px}}
 </style></head><body>
-<div class="head"><h1>{title}</h1><p>{line}</p></div>
+<div class="head"><h1 class="fit">{title}</h1><p class="fit">{line}</p></div>
 <div class="device"><div class="screen"><img src="file://{raw}">{overlay}</div></div>
-<script>
-// One line each: shrink a headline / line until it fits the width.
-document.fonts.ready.then(() => {{
-  for (const el of document.querySelectorAll('.head h1, .head p')) {{
-    let size = parseFloat(getComputedStyle(el).fontSize);
-    while (el.scrollWidth > el.clientWidth && size > 40) el.style.fontSize = (size -= 2) + 'px';
-  }}
-}});
-</script>
+{FIT_SCRIPT}
 </body></html>"""
 
 
+def feature_graphic() -> str:
+    """Play feature graphic: logo + tagline on the right, home screen on the left."""
+    W, H = 1024, 500
+    dw, bz = 300, 9
+    dh = round(dw * RH / RW)
+    return f"""<!doctype html><html><head><meta charset="utf-8"><style>
+{font_faces()}
+html,body{{margin:0;width:{W}px;height:{H}px;overflow:hidden;background:{BLUE};font-family:Cairo}}
+.copy{{position:absolute;right:64px;top:92px;width:560px;direction:rtl;text-align:right;color:#fff}}
+.copy img{{height:150px;margin-bottom:-40px;margin-top:-50px;display:block;margin-right:0;margin-left:auto}}
+h1{{margin:26px 0 0;font-weight:900;font-size:68px;line-height:1.2;white-space:nowrap}}
+p{{margin:10px 0 0;font-weight:500;font-size:28px;color:rgba(255,255,255,.85);white-space:nowrap}}
+.device{{position:absolute;left:80px;top:70px;width:{dw}px;height:{dh}px;padding:{bz}px;background:#0b0b10;
+  border-radius:44px;transform:rotate(-6deg);box-shadow:0 20px 50px rgba(0,0,0,.35)}}
+.screen{{width:{dw}px;height:{dh}px;border-radius:36px;overflow:hidden}}
+.screen img{{display:block;width:{dw}px}}
+</style></head><body>
+<div class="device"><div class="screen"><img src="file://{RAW / '02-home.png'}"></div></div>
+<div class="copy"><img src="file://{LOGO}"><h1 class="fit">بِع. تابِع. اربح.</h1>
+<p class="fit">نظام كامل لمتجرك من موبايلك</p></div>
+{FIT_SCRIPT}
+</body></html>"""
+
+
+def render(html_text: str, tmp: str, name: str, out: pathlib.Path, w: int, h: int) -> None:
+    html = pathlib.Path(tmp) / f"{name}.html"
+    html.write_text(html_text, encoding="utf-8")
+    subprocess.run(
+        [CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars",
+         "--allow-file-access-from-files", "--force-device-scale-factor=1",
+         f"--window-size={w},{h}", f"--screenshot={out}", f"file://{html}"],
+        check=True, capture_output=True,
+    )
+    print("wrote", out.relative_to(HERE))
+
+
 def main() -> None:
-    OUT.mkdir(exist_ok=True)
-    for old in OUT.glob("*.png"):
-        old.unlink()
     with tempfile.TemporaryDirectory() as tmp:
-        for i, (name, title, line) in enumerate(SHOTS, 1):
-            html = pathlib.Path(tmp) / f"{name}.html"
-            html.write_text(page(RAW / f"{name}.png", title, line, name == "07-scanner"), encoding="utf-8")
-            out = OUT / f"{i:02d}-{name.split('-', 1)[1]}.png"
-            subprocess.run(
-                [CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars",
-                 "--allow-file-access-from-files", "--force-device-scale-factor=1",
-                 f"--window-size={W},{H}", f"--screenshot={out}", f"file://{html}"],
-                check=True, capture_output=True,
-            )
-            print("wrote", out.name)
+        for prof in PROFILES:
+            out_dir = HERE / prof["out"]
+            out_dir.mkdir(exist_ok=True)
+            for old in out_dir.glob("*.png"):
+                old.unlink()
+            for i, (name, title, line) in enumerate(SHOTS, 1):
+                out = out_dir / f"{i:02d}-{name.split('-', 1)[1]}.png"
+                render(page(prof, RAW / f"{name}.png", title, line, name == "07-scanner"),
+                       tmp, f"{prof['out']}-{name}", out, prof["w"], prof["h"])
+        render(feature_graphic(), tmp, "feature", HERE / "android/feature-graphic.png", 1024, 500)
 
 
 if __name__ == "__main__":

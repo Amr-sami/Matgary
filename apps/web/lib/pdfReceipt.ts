@@ -3,6 +3,7 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { embedPdfLogo, type PdfLogo } from "@/lib/pdfLogo";
 import { receiptPaymentRows, type ReceiptPayment } from "@matgary/domain/receipt/payment";
 
 export interface PdfInvoiceLine {
@@ -82,20 +83,12 @@ async function loadCairoFont(): Promise<Uint8Array> {
   return cachedFontBytes;
 }
 
-let cachedLogoBytes: Uint8Array | null = null;
-async function loadLogo(): Promise<Uint8Array | null> {
-  if (cachedLogoBytes) return cachedLogoBytes;
-  try {
-    const p = path.join(process.cwd(), "public", "logo.png");
-    const buf = await readFile(p);
-    cachedLogoBytes = new Uint8Array(buf);
-    return cachedLogoBytes;
-  } catch {
-    return null;
-  }
-}
-
-export async function generateReceiptPdf(data: PdfInvoiceData): Promise<Uint8Array> {
+/** `logo` is the store's own logo (see lib/pdfLogo) — resolved server-side,
+ *  never taken from the client payload. Null/absent → no logo. */
+export async function generateReceiptPdf(
+  data: PdfInvoiceData,
+  logoSrc: PdfLogo | null = null,
+): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
 
@@ -147,10 +140,9 @@ export async function generateReceiptPdf(data: PdfInvoiceData): Promise<Uint8Arr
   let y = pageHeight - PAD;
 
   // Logo
-  const logoBytes = await loadLogo();
-  if (logoBytes) {
+  const logo = await embedPdfLogo(pdf, logoSrc);
+  if (logo) {
     try {
-      const logo = await pdf.embedPng(logoBytes);
       const targetW = 28 * PT_PER_MM;
       const aspect = logo.width / logo.height;
       const targetH = targetW / aspect;

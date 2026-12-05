@@ -237,8 +237,8 @@ function normalizeCustomBlocks(
   return out;
 }
 /** Strip everything except a small allowlist of image data URIs. Returning
- *  empty string is the "no custom logo" signal — receipt falls back to the
- *  static /logo.png so the visual default stays the same as before. */
+ *  empty string is the "no custom logo" signal — the receipt then prints no
+ *  logo (there is no shared fallback image). */
 export function sanitizeLogoDataUri(v: unknown): string {
   if (typeof v !== "string" || v.length === 0) return "";
   if (v.length > LOGO_DATA_URI_MAX) return "";
@@ -510,8 +510,7 @@ export async function saveShopSettings(
     if (patch.receiptShowLoyalty !== undefined)
       set.receiptShowLoyalty = !!patch.receiptShowLoyalty;
     if (patch.receiptLogoUrl !== undefined) {
-      // Empty string clears the column → receipt falls back to the bundled
-      // /logo.png. Anything else has to pass the data-URI sanitiser; bad
+      // Empty string clears the column → receipt prints no logo. Anything else has to pass the data-URI sanitiser; bad
       // values are dropped silently to avoid a 500 from a malformed paste.
       const clean = sanitizeLogoDataUri(patch.receiptLogoUrl);
       set.logoPath = clean.length > 0 ? clean : null;

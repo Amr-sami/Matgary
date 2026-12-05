@@ -3,6 +3,7 @@ import { Dimensions, Modal, Pressable, StyleSheet, Text, View, useWindowDimensio
 import { router, useIsFocused } from "expo-router";
 
 import { BoldHeading, NextArrow } from "@/components/auth/Bold";
+import { PopupCard } from "@/components/ui/AppPopup";
 import { getLocale, t, useLocale } from "@/i18n";
 import { useSession } from "@/stores/session";
 import {
@@ -70,7 +71,7 @@ export function FirstVisitGuide({ onStart }: { onStart?: () => void } = {}) {
     <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={finish}>
       <View style={[styles.fill, directionStyle(getLocale() === "ar")]}>
         {phase === "intro" ? (
-          <CenterCard
+          <PopupCard
             title={t("mobile.guide.intro.title")}
             body={t("mobile.guide.intro.body")}
             primary={t("mobile.guide.intro.show")}
@@ -81,7 +82,7 @@ export function FirstVisitGuide({ onStart }: { onStart?: () => void } = {}) {
         ) : phase === "steps" ? (
           <Steps onSkip={finish} onDone={toDone} onStart={onStart} />
         ) : (
-          <CenterCard
+          <PopupCard
             title={t("mobile.guide.done.title")}
             body={t("mobile.guide.done.body")}
             primary={t("mobile.guide.done.cta")}
@@ -228,39 +229,6 @@ function Steps({ onSkip, onDone, onStart }: { onSkip: () => void; onDone: () => 
   );
 }
 
-function CenterCard({
-  title,
-  body,
-  primary,
-  onPrimary,
-  secondary,
-  onSecondary,
-}: {
-  title: string;
-  body: string;
-  primary: string;
-  onPrimary: () => void;
-  secondary?: string;
-  onSecondary?: () => void;
-}) {
-  return (
-    <View style={[styles.fill, styles.center, { backgroundColor: DIM }]}>
-      <View style={styles.centerCard}>
-        <BoldHeading size={40}>{title}</BoldHeading>
-        <Text style={styles.body}>{body}</Text>
-        <Pressable testID="guide-primary" onPress={onPrimary} accessibilityRole="button" style={styles.primary}>
-          <Text style={styles.primaryText}>{primary}</Text>
-        </Pressable>
-        {secondary && onSecondary ? (
-          <Pressable testID="guide-later" onPress={onSecondary} accessibilityRole="button" style={styles.secondary}>
-            <Text style={styles.secondaryText}>{secondary}</Text>
-          </Pressable>
-        ) : null}
-      </View>
-    </View>
-  );
-}
-
 const pad = (n: number) => (n < 10 ? `0${n}` : String(n));
 
 const styles = StyleSheet.create({
@@ -289,24 +257,4 @@ const styles = StyleSheet.create({
   dash: { height: 3 },
   next: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: MIN_TOUCH },
   nextText: { fontFamily: fonts.extrabold, fontSize: 16, color: colors.accent },
-  center: { justifyContent: "center", paddingHorizontal: spacing.lg },
-  centerCard: { backgroundColor: "#FFFFFF", borderRadius: 6, paddingHorizontal: 22, paddingVertical: 24, gap: 10 },
-  primary: {
-    height: 52,
-    borderRadius: 6,
-    backgroundColor: colors.accent,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 8,
-  },
-  primaryText: { fontFamily: fonts.bold, fontSize: 16, color: colors.onAccent },
-  secondary: {
-    height: 52,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: colors.text,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  secondaryText: { fontFamily: fonts.bold, fontSize: 16, color: colors.text },
 });

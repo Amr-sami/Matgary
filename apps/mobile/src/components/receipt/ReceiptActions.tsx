@@ -1,11 +1,13 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
 import { PrinterIcon as Printer } from "phosphor-react-native/src/icons/Printer";
 import { ShareNetworkIcon as ShareNetwork } from "phosphor-react-native/src/icons/ShareNetwork";
 import { WhatsappLogoIcon as WhatsappLogo } from "phosphor-react-native/src/icons/WhatsappLogo";
 
 import { toE164 } from "@/lib/customer-phone";
+import { askSetupOnce } from "@/lib/setupPrompt";
 
 import { Segmented } from "@/components/ui/Segmented";
 import { t } from "@/i18n";
@@ -86,6 +88,7 @@ export function ReceiptActions({
   customerPhone,
 }: ReceiptActionsProps) {
   const qc = useQueryClient();
+  const router = useRouter();
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -127,6 +130,20 @@ export function ReceiptActions({
         if (!(await confirmDefaultLayout())) return;
       } else if (loaded.source === "saved") {
         setNotice(t("mobile.receipt.settingsSaved"));
+      }
+      // First receipt of a store that never set its receipt up (no logo or
+      // no phone): offer to go design it first. Asked once; "Later" prints.
+      const s = loaded.settings;
+      if (!loaded.fallback && (!s.receiptLogoUrl || !s.shopPhone)) {
+        const choice = await askSetupOnce("receipt", {
+          title: t("mobile.setupPrompt.receipt.title"),
+          body: t("mobile.setupPrompt.receipt.body"),
+          setup: t("mobile.setupPrompt.receipt.setup"),
+        });
+        if (choice === "setup") {
+          router.push("/settings/receipt");
+          return;
+        }
       }
       if (kind === "share") await shareReceipt(sale, qc, width, loaded);
       else await printReceipt(sale, qc, width, loaded);

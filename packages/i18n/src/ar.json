@@ -6551,7 +6551,11 @@
       "itemsInCartFew": "{n} قطع في الفاتورة",
       "channelLabel": "نوع البيعة",
       "channelStore": "في المحل",
-      "channelOnline": "أونلاين"
+      "channelOnline": "أونلاين",
+      "noProductsTitle": "لا توجد منتجات بعد",
+      "noProductsHint": "أضف أول منتج لتبدأ البيع.",
+      "noProductsAskOwner": "اطلب من صاحب المتجر إضافة المنتجات أولًا.",
+      "addFirstProduct": "أضف أول منتج"
     },
     "product": {
       "details": "بيانات المنتج",
@@ -6573,7 +6577,7 @@
       "attributesNone": "لا توجد خصائص لهذا القسم — ننتقل مباشرة إلى التسعير",
       "scanFilled": "تمت قراءة الباركود: {code}",
       "categoriesLoadFailed": "تعذّر تحميل الفئات",
-      "categoriesEmpty": "لا توجد فئات بعد — أضِف واحدة من نسخة الويب أولًا",
+      "categoriesEmpty": "لا توجد أقسام بعد. أضف أول قسم لتكمل إضافة المنتج.",
       "brandsLoadFailed": "تعذّر تحميل الماركات",
       "attributesRetryFirst": "أعد المحاولة لتحميل خصائص الفئة قبل المتابعة",
       "priceMin": "يجب أن يكون السعر 1 أو أكثر — الكسور العشرية مقبولة",
@@ -6603,7 +6607,9 @@
       "photoFailedBlocksSave": "تعذّر رفع الصورة — أعد المحاولة أو احذفها من خطوة الصورة قبل الحفظ",
       "pricePlaceholder": "مثال: 150",
       "quantityPlaceholder": "مثال: 10",
-      "noAttributesStep": "لا خصائص لهذه الفئة — سيتم تخطي الخطوة 2"
+      "noAttributesStep": "لا خصائص لهذه الفئة — سيتم تخطي الخطوة 2",
+      "addFirstCategory": "أضف أول قسم",
+      "categoriesEmptyAskOwner": "لا توجد أقسام بعد. اطلب من صاحب المتجر إضافة قسم أولًا."
     },
     "returns": {
       "empty": "لا توجد مرتجعات",
@@ -6974,14 +6980,15 @@
         "out": "انصرف",
         "absent": "غائب",
         "review": "يحتاج مراجعة",
-        "noStaff": "لا يوجد موظفون بعد — أضفهم من الفريق أولًا.",
+        "noStaff": "لا يوجد موظفون بعد.",
         "deleteConfirm": "حذف هذا الحدث من السجل؟",
         "time": "الوقت (HH:MM)",
         "invalidTime": "اكتب الوقت بصيغة HH:MM",
         "recordedBy": "سجّله المدير",
         "pastDayHint": "تسجيل يدوي بتاريخ {date}",
         "dayHeading": "الحضور",
-        "pickDateTitle": "اختر اليوم"
+        "pickDateTitle": "اختر اليوم",
+        "addFirstStaff": "أضف أول موظف"
       },
       "permissionsOwnerOnly": "صاحب المتجر فقط يقدر يغيّر الصلاحيات أو إعدادات الحساب.",
       "memberMetaOwner": "كل الصلاحيات · {email}",
@@ -8572,7 +8579,8 @@
         "unsupported": {
           "lowRam": "هذا الهاتف لا يسمح للتطبيقات بقراءة الإشعارات (أندرويد 10 أو أقدم بذاكرة منخفضة). يمكنك التأكيد يدويًا."
         }
-      }
+      },
+      "setupAccounts": "إعداد حسابات التحويل"
     },
     "countdown": {
       "endingTrial": "تجربتك المجانية قربت تخلص",
@@ -8698,6 +8706,14 @@
       "cancelDeletion": "إلغاء الحذف",
       "errors": {
         "generic": "حصلت مشكلة. حاول تاني."
+      }
+    },
+    "setupPrompt": {
+      "later": "لاحقًا",
+      "receipt": {
+        "title": "صمّم فاتورتك أولًا",
+        "body": "فاتورتك بدون شعار أو رقم هاتف المتجر حتى الآن. أضفهما الآن لتظهر الفاتورة باسم متجرك.",
+        "setup": "إعداد الفاتورة"
       }
     }
   },

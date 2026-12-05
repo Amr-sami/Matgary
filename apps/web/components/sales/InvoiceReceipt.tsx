@@ -71,7 +71,8 @@ export function InvoiceReceipt({ invoice }: { invoice: InvoiceReceiptData }) {
       ? `tel:${shopPhone.replace(/\D/g, "")}`
       : `RECEIPT ${code}`;
   const qrUrl = qrImageUrl(qrPayload);
-  const logoSrc = settings.receiptLogoUrl || "/logo.png";
+  // No fallback image: a store without its own logo prints no logo.
+  const logoSrc = settings.receiptLogoUrl;
 
   const lineDiscountsTotal = invoice.lines.reduce(
     (s, l) => s + l.lineDiscountAmount,
@@ -87,7 +88,7 @@ export function InvoiceReceipt({ invoice }: { invoice: InvoiceReceiptData }) {
 
   const FIXED_BLOCKS: Record<ReceiptFixedBlock, React.ReactNode> = {
     logo:
-      settings.receiptLogoSize !== "hidden" ? (
+      settings.receiptLogoSize !== "hidden" && logoSrc ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={logoSrc}

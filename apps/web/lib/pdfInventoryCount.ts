@@ -9,6 +9,7 @@
 // is reproducible from the numbers it prints.
 
 import { PDFDocument, PDFFont, PDFPage, rgb, StandardFonts } from "pdf-lib";
+import { embedPdfLogo, type PdfLogo } from "@/lib/pdfLogo";
 // @ts-ignore — fontkit ships without types
 import fontkit from "@pdf-lib/fontkit";
 import { readFile } from "node:fs/promises";
@@ -32,6 +33,8 @@ export interface InventoryCountPdfInput {
   /** "en" renders all labels in English, "ar" in Arabic. Product / brand /
    *  category values are passed through as-is: Cairo renders either script. */
   locale?: ReportLocale;
+  /** The store's own logo (lib/pdfLogo). Absent → no logo. */
+  logo?: PdfLogo | null;
 }
 
 // Dictionary per locale. One source of truth — tweaking a label updates
@@ -157,18 +160,6 @@ async function loadCairo(): Promise<Uint8Array> {
   );
   cachedFontBytes = new Uint8Array(buf);
   return cachedFontBytes;
-}
-
-let cachedLogoBytes: Uint8Array | null = null;
-async function loadLogo(): Promise<Uint8Array | null> {
-  if (cachedLogoBytes) return cachedLogoBytes;
-  try {
-    const buf = await readFile(path.join(process.cwd(), "public", "logo.png"));
-    cachedLogoBytes = new Uint8Array(buf);
-    return cachedLogoBytes;
-  } catch {
-    return null;
-  }
 }
 
 function fmtInt(n: number): string {
@@ -390,11 +381,10 @@ export async function generateInventoryCountPdf(
   // ── Top cover block (first page only) ─────────────────────────────────────
   // In LTR: logo on the left, shop name + ref on the right.
   // In RTL (Arabic): mirror — logo on the right, shop name + ref on the left.
-  const logo = await loadLogo();
+  const img = await embedPdfLogo(pdf, input.logo);
   const LOGO_H = 40;
-  if (logo) {
+  if (img) {
     try {
-      const img = await pdf.embedPng(logo);
       const w = (img.width / img.height) * LOGO_H;
       page.drawImage(img, {
         x: isRtl ? A4.w - MARGIN - w : MARGIN,

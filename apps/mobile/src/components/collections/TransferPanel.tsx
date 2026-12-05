@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { useRouter } from "expo-router";
 import { PlusIcon as Plus } from "phosphor-react-native/src/icons/Plus";
 import { TrashIcon as Trash } from "phosphor-react-native/src/icons/Trash";
 import { WhatsappLogoIcon as WhatsappLogo } from "phosphor-react-native/src/icons/WhatsappLogo";
@@ -23,6 +24,7 @@ import {
 import type { AccountsState } from "@/collections/queries";
 import { AccountPicker } from "@/components/collections/AccountPicker";
 import { IpaQr } from "@/components/collections/IpaQr";
+import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { SkeletonListRow } from "@/components/ui/skeleton";
 import { t } from "@/i18n";
@@ -75,6 +77,7 @@ export function TransferPanel({
   defaultAccountId: string | null;
   validation: TransferValidation;
 }) {
+  const router = useRouter();
   const split = value.collectionParts.length > 0;
   const byId = new Map(accounts.map((a) => [a.id, a]));
   const listed = accounts.length > 0;
@@ -140,7 +143,14 @@ export function TransferPanel({
       ) : !listed ? (
         <View style={styles.gapSm}>
           <Text style={styles.hint}>{t("app.collections.pos.noAccounts")}</Text>
-          {canManageAccounts ? <Text style={styles.hint}>{t("app.collections.pos.noAccountsOwnerHint")}</Text> : null}
+          {canManageAccounts ? (
+            <Button
+              testID="transfer-setup-accounts"
+              variant="outline"
+              label={t("mobile.collections.setupAccounts")}
+              onPress={() => router.push("/settings/collections")}
+            />
+          ) : null}
         </View>
       ) : null}
 

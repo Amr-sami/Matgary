@@ -12,6 +12,7 @@
 // given, so a frozen sheet reproduces identically forever.
 
 import { PDFDocument, PDFFont, PDFPage, rgb, StandardFonts } from "pdf-lib";
+import { embedPdfLogo, type PdfLogo } from "@/lib/pdfLogo";
 // @ts-ignore — fontkit ships without types
 import fontkit from "@pdf-lib/fontkit";
 import { readFile } from "node:fs/promises";
@@ -32,6 +33,8 @@ export interface PayrollRegisterPdfInput {
   filename: string;
   currency?: string;
   locale?: PayrollPdfLocale;
+  /** The store's own logo (lib/pdfLogo). Absent → no logo. */
+  logo?: PdfLogo | null;
 }
 
 export interface PayrollStatementPdfInput {
@@ -40,6 +43,8 @@ export interface PayrollStatementPdfInput {
   filename: string;
   currency?: string;
   locale?: PayrollPdfLocale;
+  /** The store's own logo (lib/pdfLogo). Absent → no logo. */
+  logo?: PdfLogo | null;
 }
 
 /* ─────────────────────────── Dictionary ──────────────────────────────── */
@@ -141,18 +146,6 @@ async function loadCairo(): Promise<Uint8Array> {
   const buf = await readFile(path.join(process.cwd(), "public", "fonts", "Cairo.ttf"));
   cachedFontBytes = new Uint8Array(buf);
   return cachedFontBytes;
-}
-
-let cachedLogoBytes: Uint8Array | null = null;
-async function loadLogo(): Promise<Uint8Array | null> {
-  if (cachedLogoBytes) return cachedLogoBytes;
-  try {
-    const buf = await readFile(path.join(process.cwd(), "public", "logo.png"));
-    cachedLogoBytes = new Uint8Array(buf);
-    return cachedLogoBytes;
-  } catch {
-    return null;
-  }
 }
 
 /* ─────────────────────────── Formatters ─────────────────────────────── */
@@ -293,10 +286,10 @@ export async function generatePayrollRegisterPdf(
   };
 
   // Header band — store identity + period
-  const logo = await loadLogo();
+  const logo = await embedPdfLogo(pdf, input.logo);
   let y = A4L.h - MARGIN;
   if (logo) {
-    const image = await pdf.embedPng(logo);
+    const image = logo;
     const h = 28;
     const w = (image.width * h) / image.height;
     page.drawImage(image, { x: MARGIN, y: y - h, width: w, height: h });
@@ -494,10 +487,10 @@ export async function generatePayrollStatementPdf(
   const s = sheet.snapshot;
   const comp = sheet.compensationSnapshot;
 
-  const logo = await loadLogo();
+  const logo = await embedPdfLogo(pdf, input.logo);
   let y = A4P.h - MARGIN;
   if (logo) {
-    const image = await pdf.embedPng(logo);
+    const image = logo;
     const h = 28;
     const w = (image.width * h) / image.height;
     page.drawImage(image, { x: MARGIN, y: y - h, width: w, height: h });

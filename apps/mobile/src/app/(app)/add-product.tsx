@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Image, Linking, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Device from "expo-device";
@@ -27,6 +27,7 @@ import { Card } from "@/components/ui/Card";
 import { Chip } from "@/components/ui/Chip";
 import { Field } from "@/components/ui/Field";
 import { money } from "@/lib/format";
+import { useSession } from "@/stores/session";
 import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
 import { isRTL, t } from "@/i18n";
@@ -84,6 +85,9 @@ interface PhotoFile {
 export default function AddProductScreen() {
   const router = useRouter();
   const qc = useQueryClient();
+  const me = useSession((s) => s.me);
+  const canManageCatalog = !!me && (me.isOwner || me.permissions.includes("manage_catalog"));
+  const awaitingFirstCategory = useRef(false);
   const { sku, at } = useLocalSearchParams<{ sku?: string | string[]; at?: string | string[] }>();
 
   const [stepIdx, setStepIdx] = useState(0);
@@ -250,6 +254,17 @@ export default function AddProductScreen() {
     setCustomBrand("");
     setAttrValues({});
   };
+
+  // Came back from "add your first category": select the category they just
+  // made so they can carry on with the product without another tap.
+  useEffect(() => {
+    if (!awaitingFirstCategory.current || category !== null) return;
+    const list = categories.data ?? [];
+    if (list.length === 0) return;
+    awaitingFirstCategory.current = false;
+    if (list.length === 1) pickCategory(list[0]!.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categories.data, category]);
 
   // ---- photo: camera-first, library second, uploaded on pick ----------------
 
@@ -420,7 +435,22 @@ export default function AddProductScreen() {
                 </View>
               ) : null}
               {categories.isSuccess && categories.data.length === 0 ? (
-                <Text style={styles.hint}>{t("mobile.product.categoriesEmpty")}</Text>
+                canManageCatalog ? (
+                  <View style={styles.firstCategory}>
+                    <Text style={styles.hintTight}>{t("mobile.product.categoriesEmpty")}</Text>
+                    <Button
+                      testID="add-product-first-category"
+                      label={t("mobile.product.addFirstCategory")}
+                      variant="outline"
+                      onPress={() => {
+                        awaitingFirstCategory.current = true;
+                        router.push({ pathname: "/settings/categories", params: { add: "1", returnTo: "add-product" } });
+                      }}
+                    />
+                  </View>
+                ) : (
+                  <Text style={styles.hint}>{t("mobile.product.categoriesEmptyAskOwner")}</Text>
+                )
               ) : null}
               <View style={styles.chipRow}>
                 {(categories.data ?? []).map((c) => (
@@ -815,6 +845,7 @@ const styles = StyleSheet.create({
   // Under a Card title (which owns the gap above): bottom margin only.
   stepHint: { fontFamily: fonts.regular, fontSize: 13, color: colors.textSecondary, marginBottom: spacing.sm, ...RTL_TEXT },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  firstCategory: { gap: spacing.sm, marginBottom: spacing.sm },
   otherBrand: { marginTop: spacing.md },
   photoEmpty: {
     gap: spacing.md,

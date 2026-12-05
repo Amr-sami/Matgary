@@ -72,16 +72,14 @@ export function Receipt({ sale }: ReceiptProps) {
     ? `tel:${shopPhone.replace(/\D/g, "")}`
     : `INVOICE ${code}`;
   const qrUrl = qrImageUrl(qrPayload);
-  // Custom upload wins; bundled /logo.png is the fallback so historical
-  // tenants render unchanged. The settings UI can clear receiptLogoUrl to
-  // get back to the static default.
-  const logoSrc = settings.receiptLogoUrl || "/logo.png";
+  // No fallback image: a store without its own logo prints no logo.
+  const logoSrc = settings.receiptLogoUrl;
 
   // Each block renders to JSX or null. The order array drives composition;
   // dividers go between non-empty blocks so we don't draw two in a row.
   const FIXED_BLOCKS: Record<ReceiptFixedBlock, React.ReactNode> = {
     logo:
-      settings.receiptLogoSize !== "hidden" ? (
+      settings.receiptLogoSize !== "hidden" && logoSrc ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={logoSrc}

@@ -8,6 +8,7 @@
 // stored snapshot; for DRAFT / MISSING the live engine result.
 
 import { NextRequest, NextResponse } from "next/server";
+import { tenantPdfLogo } from "@/lib/pdfLogo";
 import { payrollFilename } from "@matgary/domain";
 
 import { requirePermission } from "@/lib/api/auth-helpers";
@@ -42,6 +43,7 @@ export async function GET(req: NextRequest) {
   // to Arabic since Storo's default UI locale is Arabic.
   const localeParam = req.nextUrl.searchParams.get("locale");
   const locale: "en" | "ar" = localeParam === "en" ? "en" : "ar";
+  const logo = await tenantPdfLogo(r.ctx.tenantId);
 
   if (employeeId) {
     const sheet = await getEmployeePayrollMonth(r.ctx.tenantId, employeeId, periodStart);
@@ -56,6 +58,7 @@ export async function GET(req: NextRequest) {
       sheet,
       filename,
       locale,
+      logo,
     });
     return new NextResponse(new Uint8Array(bytes), {
       status: 200,
@@ -78,6 +81,7 @@ export async function GET(req: NextRequest) {
     rows,
     filename,
     locale,
+    logo,
   });
   return new NextResponse(new Uint8Array(bytes), {
     status: 200,

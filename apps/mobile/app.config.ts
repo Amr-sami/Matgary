@@ -15,18 +15,17 @@ import type { ExpoConfig } from "expo/config";
 //     gets. EAS Build ignores them (eas.json `appVersionSource: "remote"` +
 //     `autoIncrement` on the production profile) and keeps its own counter,
 //     so two people building the same commit cannot collide.
-//   - `runtimeVersion.policy: "fingerprint"` (doc 06 §9.7) hashes the native
-//     project — installed native modules, plugin props, permission strings,
-//     icons, schemes — so an `eas update` can only reach binaries whose
-//     native side is byte-for-byte compatible. A native change therefore
-//     never has to be remembered: the fingerprint changes on its own and an
-//     old binary is simply not offered the update. Two consequences:
-//       * every native change still needs an `eas build` + store release
-//         before the next `eas update` can reach anyone;
-//       * the fingerprint hashes the *resolved* config, so `eas update` must
-//         run with the same EAS_PROJECT_ID / EXPO_PUBLIC_API_URL / SENTRY_*
-//         the build worker had (runbook §8) — otherwise the update lands on
-//         a runtime no binary has (nothing breaks, nothing arrives).
+//   - `runtimeVersion.policy: "appVersion"`: an `eas update` only reaches
+//     binaries with the same `version` (above). This replaced the
+//     "fingerprint" policy (doc 06 §9.7): in this monorepo the fingerprint
+//     computed by eas-cli on a developer machine never matched the one the
+//     EAS worker computes after prebuild, and every store build failed with
+//     "Runtime version calculated on local machine not equal to runtime
+//     version calculated during build". The rule that comes with it:
+//       * ANY native change (new/updated native module, config plugin,
+//         permission string, icon, scheme) → bump `version` and ship a new
+//         store build. JS-only changes may go out as `eas update` on the
+//         same version.
 
 // EAS project id — written by `eas init`. Absent locally, so the dev client
 // never tries to reach the update server and `expo config` still parses.
@@ -77,7 +76,7 @@ const config: ExpoConfig = {
   // STORO_DEV_CLIENT_BUILD comes from eas.json's development profile `env`,
   // which the CLI applies both locally and on the worker (EAS_BUILD_PROFILE is
   // only set on the worker, so it cannot be used for this).
-  runtimeVersion: process.env.STORO_DEV_CLIENT_BUILD === "1" ? "development" : { policy: "fingerprint" },
+  runtimeVersion: process.env.STORO_DEV_CLIENT_BUILD === "1" ? "development" : { policy: "appVersion" },
   ...(EAS_PROJECT_ID
     ? {
         updates: {
@@ -310,6 +309,9 @@ const config: ExpoConfig = {
         isIosBackgroundLocationEnabled: false,
       },
     ],
+    // Must stay BEFORE react-native-ble-plx (mods run in reverse order): drops the BLE
+    // plugin's duplicate location permissions that Play rejects.
+    "./plugins/with-dedupe-location-permissions.js",
     [
       "react-native-ble-plx",
       {

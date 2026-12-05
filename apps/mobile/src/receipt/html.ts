@@ -200,12 +200,11 @@ export function receiptQrPayload(sale: ReceiptSale, settings: ReceiptSettings): 
   return phone ? `tel:${phone}` : `RECEIPT ${receiptCode(sale)}`;
 }
 
-/** The web's fallback when the tenant has not uploaded a logo. */
-export const DEFAULT_LOGO_PATH = "/logo.png";
-
 export function receiptLogoUrl(settings: ReceiptSettings, apiBaseUrl: string): string | null {
   if (settings.receiptLogoSize === "hidden") return null;
-  const raw = settings.receiptLogoUrl || DEFAULT_LOGO_PATH;
+  // No fallback image: a store without its own logo prints no logo.
+  const raw = settings.receiptLogoUrl;
+  if (!raw) return null;
   if (/^(https?:|data:)/i.test(raw)) return raw;
   return `${apiBaseUrl.replace(/\/+$/, "")}/${raw.replace(/^\/+/, "")}`;
 }

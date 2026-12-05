@@ -7,6 +7,7 @@ import {
   View,
 } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { ApiError, catalog, taxonomy } from "@matgary/api-client";
 import type { Icon } from "phosphor-react-native";
 import { CaretDownIcon as CaretDown } from "phosphor-react-native/src/icons/CaretDown";
@@ -105,6 +106,14 @@ export default function CategoriesSettingsScreen() {
 
   const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [sheet, setSheet] = useState<{ mode: "add" } | { mode: "edit"; category: Category } | null>(null);
+  // `?add=1` opens the Add sheet straight away (the "add your first category"
+  // shortcut from Add product); `returnTo` sends them back once it is saved.
+  const router = useRouter();
+  const params = useLocalSearchParams<{ add?: string; returnTo?: string }>();
+  const returnAfterCreate = params.returnTo === "add-product";
+  useEffect(() => {
+    if (params.add === "1" && canManage) setSheet({ mode: "add" });
+  }, [params.add, canManage]);
 
   const q = useQuery({
     queryKey: ["categories"],
@@ -143,8 +152,15 @@ export default function CategoriesSettingsScreen() {
         icon: input.icon,
         position: categories.length,
       }),
-    onSuccess: () => {
+    onSuccess: async () => {
       setSheet(null);
+      if (returnAfterCreate && router.canGoBack()) {
+        // Refetch before leaving so Add product shows (and selects) it at once.
+        await qc.invalidateQueries({ queryKey: ["categories"] });
+        void qc.invalidateQueries({ queryKey: ["brands"] });
+        router.back();
+        return;
+      }
       setNotice({ tone: "ok", text: t("app.catalog.categoriesAdmin.toasts.categoryAdded") });
       invalidate();
     },
