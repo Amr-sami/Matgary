@@ -169,13 +169,19 @@ async function adjustProductStock(
   delta: number,
   opts: { allowNegative?: boolean; floorAtZero?: boolean } = {},
 ): Promise<number> {
+  // FOR UPDATE: the new quantity is computed from this read, so the row
+  // must stay locked until the transaction commits. Without the lock two
+  // concurrent sales both read the same quantity and one decrement is lost
+  // (audit 2026-12, B1). Re-locking a row this transaction already holds
+  // (the cart path locks its products up front) is a no-op.
   const [row] = await tx
     .select({ quantity: products.quantity, branchId: products.branchId })
     .from(products)
     .where(
       and(eq(products.tenantId, tenantId), eq(products.id, productId)),
     )
-    .limit(1);
+    .limit(1)
+    .for("update");
   if (!row) {
     // Typed so the legacy single-line POST /api/sales answers 404, not a 500.
     throw new DomainError("PRODUCT_NOT_FOUND", 404, { message: "المنتج غير موجود" });
@@ -823,13 +829,21 @@ async function recordCartSaleImpl(
     // Bulk-load every product + every attribute snapshot in two queries
     // instead of two per line. Mixed product IDs collapse via the Map; a
     // duplicate line just hits the same Map entry without an extra read.
+    //
+    // FOR UPDATE, in id order: the stock check below and the decrement in
+    // the line loop must see the same, current quantity, so every product
+    // in the cart stays locked until commit (audit 2026-12, B1). A fixed
+    // lock order means two carts sharing products queue instead of
+    // deadlocking.
     const productIds = Array.from(new Set(lines.map((l) => l.productId)));
     const productRows = await tx
       .select()
       .from(products)
       .where(
         and(eq(products.tenantId, tenantId), inArray(products.id, productIds)),
-      );
+      )
+      .orderBy(products.id)
+      .for("update");
     const productById = new Map(productRows.map((p) => [p.id, p] as const));
     const attrsByProductId = await loadAttributeSnapshotsBulk(
       tx,
@@ -1458,15 +1472,26 @@ export async function updateSale(
   patch: UpdateSaleInput,
 ): Promise<void> {
   await withTenant(tenantId, async (tx) => {
+    const [existing] = await tx
+      .select({ id: sales.id })
+      .from(sales)
+      .where(and(eq(sales.tenantId, tenantId), eq(sales.id, saleId)))
+      .limit(1);
+    if (!existing) throw new Error("البيع غير موجود");
+    // Digital collections: lock the invoice's parts before the line (the
+    // decision paths' order, 05 §4.9); onSaleUpdated runs after the UPDATE.
+    await lockCollectionsForSales(tx, tenantId, [saleId]);
+    // Then the line itself, FOR UPDATE: the stock give-back below is
+    // oldQty − newQty, so two edits of the same line must not both read the
+    // same oldQty (audit 2026-12, B1). Parts → line → product, the order
+    // returns use too.
     const [sale] = await tx
       .select()
       .from(sales)
       .where(and(eq(sales.tenantId, tenantId), eq(sales.id, saleId)))
-      .limit(1);
+      .limit(1)
+      .for("update");
     if (!sale) throw new Error("البيع غير موجود");
-    // Digital collections: lock the invoice's parts before the line (the
-    // decision paths' order, 05 §4.9); onSaleUpdated runs after the UPDATE.
-    await lockCollectionsForSales(tx, tenantId, [saleId]);
 
     const oldQty = sale.quantitySold;
     const newQty = patch.quantitySold ?? oldQty;
@@ -1492,11 +1517,13 @@ export async function updateSale(
     const totalPrice = subtotal - discountAmount;
 
     if (newQty !== oldQty) {
+      // Locked: nextStock is computed from this read (audit 2026-12, B1).
       const [p] = await tx
         .select({ quantity: products.quantity })
         .from(products)
         .where(and(eq(products.tenantId, tenantId), eq(products.id, sale.productId)))
-        .limit(1);
+        .limit(1)
+        .for("update");
       if (p) {
         const stockDelta = oldQty - newQty;
         const nextStock = Math.max(0, p.quantity + stockDelta);

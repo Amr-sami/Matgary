@@ -387,7 +387,13 @@ export async function _receivePurchaseOrderTx(
             eq(products.tenantId, tenantId),
             inArray(products.id, productIds),
           ),
-        );
+        )
+        // Locked in id order until commit: the new quantity below is
+        // computed from this read, so a sale committing in between would
+        // otherwise be overwritten (audit 2026-12, B1). Same lock order as
+        // the cart sale path, so the two queue instead of deadlocking.
+        .orderBy(products.id)
+        .for("update");
       for (const r of rows) productMap.set(r.id, { name: r.name, quantity: r.quantity });
     }
 
