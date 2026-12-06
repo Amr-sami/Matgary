@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requirePermission } from "@/lib/api/auth-helpers";
+import { forbidDuringImpersonation, requirePermission } from "@/lib/api/auth-helpers";
 import { renameStoreHandle, TeamConflictError } from "@/lib/repo/team";
 
 const schema = z.object({
@@ -16,6 +16,9 @@ export async function POST(req: NextRequest) {
   // the manage_team permission (which only owners hold by default).
   const r = await requirePermission("manage_team");
   if (!r.ok) return r.response;
+  // SEC-21 — never from an impersonation session.
+  const imp = await forbidDuringImpersonation();
+  if (imp) return imp;
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {

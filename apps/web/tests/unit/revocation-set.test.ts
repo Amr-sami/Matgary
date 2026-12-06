@@ -43,7 +43,18 @@ vi.mock("next/headers", () => ({
 
 vi.mock("@/lib/auth", () => ({
   auth: async () => null,
-  resolveTenantContext: async () => ({ tenantSuspendedReason: null }),
+  // SEC-02/14: the bearer path authorizes from the live context; this is the
+  // "DB" view matching the tokens minted below (owner, token_version 1).
+  resolveTenantContext: async () => ({
+    tenantId: "33333333-3333-4333-8333-333333333333",
+    role: "owner",
+    permissions: [],
+    tokenVersion: 1,
+    tenantSuspendedAt: null,
+    tenantSuspendedReason: null,
+    mustChangePassword: false,
+    subscriptionAccessActive: true,
+  }),
 }));
 
 const { ACCESS_TTL_SEC, signAccessToken } = await import("@/lib/api/native-token");

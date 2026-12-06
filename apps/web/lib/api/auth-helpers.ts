@@ -5,11 +5,16 @@ import type { Permission } from "@/lib/permissions";
 import { can } from "@/lib/permissions";
 import { logger } from "@/lib/logger";
 import {
-  ACCESS_TTL_SEC,
   bearerFromHeader,
   verifyAccessToken,
 } from "@/lib/api/native-token";
-import { cacheGet, cacheSet, globalKey } from "@/lib/cache";
+import { cacheGet } from "@/lib/cache";
+import {
+  markDevicesRevoked,
+  markUserRevoked,
+  revokedDeviceKey,
+  revokedUserKey,
+} from "@/lib/session-revocation";
 import {
   enterRequestContext,
   getRequestContext,
@@ -71,47 +76,13 @@ async function ensureRequestContext(
 // at the next refresh) rather than locking every native client out.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** `revoked:did:<deviceId>` — the auth_devices row an access token names. */
-export function revokedDeviceKey(deviceId: string): string {
-  return globalKey("revoked", "did", deviceId);
-}
-
-/** `revoked:uid:<userId>` — every device of the user, set on a token_version
- *  bump. */
-export function revokedUserKey(userId: string): string {
-  return globalKey("revoked", "uid", userId);
-}
+// Marker keys and writers live in lib/session-revocation.ts (shared with the
+// repositories that revoke); re-exported for existing imports.
+export { markDevicesRevoked, markUserRevoked, revokedDeviceKey, revokedUserKey };
 
 /** Marker value: when (ms since epoch) the revocation happened. */
 interface RevokedMark {
   at: number;
-}
-
-/** Mark auth_devices rows as revoked for the access-token lifetime. Empty
- *  ids (a token minted without a device row) are skipped. Never throws. */
-export async function markDevicesRevoked(deviceIds: readonly string[]): Promise<void> {
-  const ids = deviceIds.filter((id) => typeof id === "string" && id.length > 0);
-  if (ids.length === 0) return;
-  const mark: RevokedMark = { at: Date.now() };
-  try {
-    await Promise.all(ids.map((id) => cacheSet(revokedDeviceKey(id), mark, ACCESS_TTL_SEC)));
-  } catch (err) {
-    logger.warn({ event: "auth.revocation_mark_failed", scope: "device", err: String(err) });
-  }
-}
-
-/** Mark every access token of a user minted up to NOW as revoked, for the
- *  access-token lifetime — the companion of a users.token_version bump. A
- *  token the user mints afterwards (logging back in within the 15 minutes)
- *  carries a later `iat` and passes. Never throws. */
-export async function markUserRevoked(userId: string): Promise<void> {
-  if (!userId) return;
-  const mark: RevokedMark = { at: Date.now() };
-  try {
-    await cacheSet(revokedUserKey(userId), mark, ACCESS_TTL_SEC);
-  } catch (err) {
-    logger.warn({ event: "auth.revocation_mark_failed", scope: "user", err: String(err) });
-  }
 }
 
 /** Pure verdict for the user-level marker: a token is revoked when it was
@@ -167,6 +138,12 @@ export type AuthedContext = {
    *  session (middleware.ts already enforced them) and for any route that did
    *  not opt out. Optional so hand-built contexts (tests, jobs) stay valid. */
   walls?: readonly BypassedWall[];
+  /** Bearer only: the auth_devices row the access token names (for
+   *  device-bound operations such as push-token ownership). */
+  deviceId?: string | null;
+  /** Cookie only: the platform admin impersonating this owner, if any.
+   *  Such a session is read-only (SEC-21). */
+  impersonatedBy?: string | null;
 };
 
 export type AuthedBranchContext = AuthedContext & {
@@ -210,7 +187,11 @@ type SessionResult =
    *  contract regardless of transport. */
   | {
       kind: "blocked";
-      code: "TENANT_SUSPENDED" | "PASSWORD_CHANGE_REQUIRED" | "SUBSCRIPTION_REQUIRED";
+      code:
+        | "TENANT_SUSPENDED"
+        | "PASSWORD_CHANGE_REQUIRED"
+        | "SUBSCRIPTION_REQUIRED"
+        | "IMPERSONATION_READ_ONLY";
       status: 402 | 403;
       /** Human text for the client to show verbatim. Today only the
        *  suspension reason the platform admin typed (Spec 03). */
@@ -258,51 +239,61 @@ async function resolveSession(opts: ResolveOptions = {}): Promise<SessionResult>
       return { kind: "revoked" };
     }
 
+    // SEC-02 / SEC-14 — the token's claims are a SNAPSHOT from mint time.
+    // Authorization is decided from the authoritative state instead
+    // (resolveTenantContext: membership, role, permissions, token_version,
+    // suspension, must-change-password, subscription — cached ≤ 60 s in
+    // Redis and busted by every path that changes any of them):
+    //   - token_version moved on (password change / reset, owner or admin
+    //     reset, demotion, revoke-all, 2FA toggle) → 401 REVOKED;
+    //   - membership gone, or moved to another tenant (staff removed /
+    //     self-deleted) → 401 REVOKED;
+    //   - role and permissions come from the DB, never from the token.
+    let live: Awaited<ReturnType<typeof resolveTenantContext>>;
+    try {
+      live = await resolveTenantContext(claims.sub);
+    } catch (err) {
+      logger.error({ event: "native_auth.context_failed", err: String(err) });
+      return { kind: "none" };
+    }
+    if (!live.tenantId || live.tenantId !== claims.tenantId || live.tokenVersion !== claims.tv) {
+      logger.info({
+        event: "native_auth.access_stale",
+        userId: claims.sub,
+        reason: !live.tenantId
+          ? "no_membership"
+          : live.tenantId !== claims.tenantId
+            ? "tenant_changed"
+            : "token_version",
+      });
+      return { kind: "revoked" };
+    }
+
     // middleware.ts applies these three gates to cookie sessions and skips
     // them for bearer requests, because the edge runtime cannot verify the
-    // token. They are enforced here instead, in the same order, so the two
-    // transports are behaviourally identical.
-    if (claims.susp) {
-      // The web shows `tenantSuspendedReason` off the NextAuth session; a
-      // bearer has no session, so the reason rides on the 403 body instead.
-      // Cached ~60s in resolveTenantContext and only ever hit on the
-      // suspended path, so it costs nothing on the hot path. Best-effort: a
-      // failed lookup still answers 403 TENANT_SUSPENDED, just without text.
-      let detail: string | null = null;
-      try {
-        detail = (await resolveTenantContext(claims.sub)).tenantSuspendedReason;
-      } catch {
-        detail = null;
-      }
-      return { kind: "blocked", code: "TENANT_SUSPENDED", status: 403, detail };
-    }
-    const walls: BypassedWall[] = [];
-    if (claims.mcp) {
-      if (!opts.allowPasswordChangeRequired) {
-        return { kind: "blocked", code: "PASSWORD_CHANGE_REQUIRED", status: 403 };
-      }
-      walls.push("PASSWORD_CHANGE_REQUIRED");
-    }
-    if (!claims.sub_ok) {
-      // Expired store on the app = read-only: it can still browse (GET/HEAD),
-      // every write gets 402 and the app shows the "store paused" sheet.
-      // The method comes from middleware (x-matgary-method), never the client.
-      const method = h.get("x-matgary-method") ?? "";
-      const isRead = method === "GET" || method === "HEAD";
-      if (!opts.allowSubscriptionRequired && !isRead) {
-        return { kind: "blocked", code: "SUBSCRIPTION_REQUIRED", status: 402 };
-      }
-      walls.push("SUBSCRIPTION_REQUIRED");
-    }
+    // token. They are enforced here instead, in the same order, from the
+    // LIVE state (not the token's susp / mcp / sub_ok snapshot).
+    const walled = applyWalls(
+      {
+        suspended: !!live.tenantSuspendedAt,
+        suspendedReason: live.tenantSuspendedReason,
+        mustChangePassword: live.mustChangePassword,
+        subscriptionActive: live.subscriptionAccessActive,
+      },
+      opts,
+      h.get("x-matgary-method") ?? "",
+    );
+    if (walled.kind === "blocked") return walled;
 
     return {
       kind: "ok",
       ctx: {
         userId: claims.sub,
-        tenantId: claims.tenantId,
-        role: claims.role,
-        permissions: claims.permissions,
-        walls,
+        tenantId: live.tenantId,
+        role: live.role,
+        permissions: live.permissions,
+        walls: walled.walls,
+        deviceId: claims.did || null,
       },
       // Internal — consumed by requireTenant to fire the presence heartbeat.
       // Not part of the public AuthedContext shape to prevent handlers
@@ -314,8 +305,49 @@ async function resolveSession(opts: ResolveOptions = {}): Promise<SessionResult>
     };
   }
 
+  // Cookie session. `auth()` runs the Node jwt callback (lib/auth.ts
+  // refreshJwtClaims), which re-derives every claim from the authoritative
+  // state and logs the session out on a token_version mismatch, a removed
+  // membership, or a dead impersonation. The walls below are therefore
+  // decided on FRESH claims — middleware.ts only ever sees the claims frozen
+  // in the cookie (the edge has no DB), which is why a suspended store's old
+  // cookie used to keep full access (SEC-02).
   const session = await auth();
   if (!session?.user?.id || !session.user.tenantId) return { kind: "none" };
+  const method = h.get("x-matgary-method") ?? "";
+  const walled = applyWalls(
+    {
+      suspended: !!session.user.tenantSuspendedAt,
+      suspendedReason: session.user.tenantSuspendedReason ?? null,
+      mustChangePassword: !!session.user.mustChangePassword,
+      subscriptionActive: session.user.subscriptionAccessActive !== false,
+    },
+    opts,
+    method,
+  );
+  if (walled.kind === "blocked") return walled;
+
+  // SEC-21 — an impersonation session (a platform admin viewing the owner's
+  // store) is READ-ONLY. Every mutating request through requireTenant is
+  // refused; the admin's way out (/api/admin/impersonation/exit) does not go
+  // through here. Account-security routes additionally refuse impersonation
+  // on every method (forbidDuringImpersonation).
+  if (session.impersonation) {
+    const isRead = method === "GET" || method === "HEAD";
+    if (!isRead) {
+      logger.warn({
+        event: "impersonation.write_blocked",
+        adminId: session.impersonation.adminId,
+        sessionId: session.impersonation.sessionId,
+        tenantId: session.user.tenantId,
+        method,
+        path: h.get("x-matgary-path") ?? null,
+      });
+      void auditImpersonationBlock(session.impersonation, session.user.tenantId, method, h);
+      return { kind: "blocked", code: "IMPERSONATION_READ_ONLY", status: 403 };
+    }
+  }
+
   return {
     kind: "ok",
     ctx: {
@@ -323,13 +355,98 @@ async function resolveSession(opts: ResolveOptions = {}): Promise<SessionResult>
       tenantId: session.user.tenantId,
       role: session.user.role,
       permissions: (session.user.permissions ?? []) as Permission[],
-      walls: [],
+      walls: walled.walls,
+      impersonatedBy: session.impersonation?.adminId ?? null,
     },
     _heartbeat: {
       kind: "cookie",
       userAgent: h.get("user-agent"),
     },
   };
+}
+
+interface WallState {
+  suspended: boolean;
+  suspendedReason: string | null;
+  mustChangePassword: boolean;
+  subscriptionActive: boolean;
+}
+
+type WallVerdict =
+  | {
+      kind: "blocked";
+      code: "TENANT_SUSPENDED" | "PASSWORD_CHANGE_REQUIRED" | "SUBSCRIPTION_REQUIRED";
+      status: 402 | 403;
+      detail?: string | null;
+    }
+  | { kind: "pass"; walls: BypassedWall[] };
+
+/** The three account walls, shared by both transports. Pure. */
+export function applyWalls(state: WallState, opts: ResolveOptions, method: string): WallVerdict {
+  if (state.suspended) {
+    // The reason rides on the 403 body so a client with no NextAuth session
+    // (native) can show it too.
+    return { kind: "blocked", code: "TENANT_SUSPENDED", status: 403, detail: state.suspendedReason };
+  }
+  const walls: BypassedWall[] = [];
+  if (state.mustChangePassword) {
+    if (!opts.allowPasswordChangeRequired) {
+      return { kind: "blocked", code: "PASSWORD_CHANGE_REQUIRED", status: 403 };
+    }
+    walls.push("PASSWORD_CHANGE_REQUIRED");
+  }
+  if (!state.subscriptionActive) {
+    // Expired store = read-only: it can still browse (GET/HEAD), every write
+    // gets 402. The method comes from middleware (x-matgary-method), never
+    // the client.
+    const isRead = method === "GET" || method === "HEAD";
+    if (!opts.allowSubscriptionRequired && !isRead) {
+      return { kind: "blocked", code: "SUBSCRIPTION_REQUIRED", status: 402 };
+    }
+    walls.push("SUBSCRIPTION_REQUIRED");
+  }
+  return { kind: "pass", walls };
+}
+
+async function auditImpersonationBlock(
+  imp: { adminId: string; sessionId: string },
+  tenantId: string,
+  method: string,
+  h: Headers,
+): Promise<void> {
+  try {
+    const { logAuditEvent } = await import("@/lib/admin/audit");
+    await logAuditEvent({
+      adminId: imp.adminId,
+      action: "impersonate.write_blocked",
+      targetKind: "tenant",
+      targetId: tenantId,
+      ip: null,
+      userAgent: h.get("user-agent"),
+      after: { sessionId: imp.sessionId, method, path: h.get("x-matgary-path") ?? null },
+    });
+  } catch {
+    /* audit is best-effort here; the request is already refused */
+  }
+}
+
+/**
+ * SEC-21 — refuse a request made from an impersonation session outright
+ * (any method). For the account-security surface — password, 2FA, export,
+ * store deletion, store handle, sessions — which an impersonating admin must
+ * never touch, not even to read. Returns a response to send, or null.
+ */
+export async function forbidDuringImpersonation(): Promise<NextResponse | null> {
+  const h = await headers();
+  if (bearerFromHeader(h.get("authorization"))) return null; // native: never impersonated
+  const session = await auth();
+  if (!session?.impersonation) return null;
+  logger.warn({
+    event: "impersonation.account_route_blocked",
+    adminId: session.impersonation.adminId,
+    path: h.get("x-matgary-path") ?? null,
+  });
+  return NextResponse.json({ error: "IMPERSONATION_FORBIDDEN" }, { status: 403 });
 }
 
 export async function requireTenant(opts: ResolveOptions = {}): Promise<

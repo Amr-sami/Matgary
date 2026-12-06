@@ -20,7 +20,7 @@ import {
   tenants,
   users,
 } from "@/lib/db/schema";
-import { bustUserContextCache } from "@/lib/auth";
+import { bustUserContextCache, finishUserRevocation } from "@/lib/session-revocation";
 import { getAdminDb } from "./db";
 import { logAuditEvent } from "./audit";
 
@@ -124,8 +124,12 @@ export async function suspendTenant(
     after: { suspendedAt: now.toISOString(), suspendedReason: reason.trim() },
   });
 
-  // Evict every active session so the suspension is instant. The proxy
-  // also enforces it on every subsequent request via session.user.tenantSuspendedAt.
+  // SEC-02 — make the suspension instant on both transports: busting every
+  // member's cached context means the very next request of ANY existing
+  // session (web cookie via refreshJwtClaims, native access token via the
+  // live check in requireTenant) reads suspended_at from the DB and gets
+  // 403 TENANT_SUSPENDED. Sessions are deliberately NOT signed out: the
+  // owner must still be able to reach /service-paused and see the reason.
   await evictTenantUsers(tenantId);
 }
 
@@ -463,10 +467,11 @@ export async function resetOwnerPassword(
     });
   });
 
-  // Post-transaction: bust the in-memory JWT cache so an in-flight request
-  // that raced past the DELETE ... sessions can't be served with the old
-  // decoded claims. Safe to retry the tx — the mutation is already durable.
-  await bustUserContextCache(owner.userId);
+  // Post-transaction (SEC-14): bust the cached context and mark live native
+  // access tokens revoked, so whoever holds the owner's old session — web
+  // cookie or phone — is refused on the very next request (token_version was
+  // bumped above; auth_devices rows were deleted in the transaction).
+  await finishUserRevocation(owner.userId, "admin_password_reset");
 
   return {
     temporaryPassword,

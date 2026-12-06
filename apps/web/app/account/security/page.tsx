@@ -194,16 +194,24 @@ export default function SecurityPage() {
       const res = await fetch("/api/account/2fa/enable", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ secret: preview.secret, code }),
+        // SEC-21 — enrolment re-authenticates with the current password.
+        body: JSON.stringify({ secret: preview.secret, code, password }),
       });
       const body = (await res.json()) as { recoveryCodes?: string[]; error?: string };
       if (!res.ok) {
-        setError(body.error === "INVALID_TOTP" ? t.errors.badCode : t.errors.enableFailed);
+        setError(
+          body.error === "INVALID_TOTP"
+            ? t.errors.badCode
+            : body.error === "BAD_PASSWORD"
+              ? t.errors.badPassword
+              : t.errors.enableFailed,
+        );
         return;
       }
       setRecoveryCodes(body.recoveryCodes ?? []);
       setStatus("showingCodes");
       setCode("");
+      setPassword("");
     } finally {
       setBusy(false);
     }
@@ -364,9 +372,10 @@ export default function SecurityPage() {
             inputMode="numeric"
             autoComplete="one-time-code"
           />
+          <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} placeholder={t.currentPasswordPlaceholder} autoComplete="current-password" />
           <div className="flex gap-2">
             <Button variant="secondary" onClick={() => setStatus("off")} disabled={busy}>{t.cancel}</Button>
-            <Button onClick={confirmEnroll} loading={busy} disabled={code.length !== 6}>{t.confirmEnroll}</Button>
+            <Button onClick={confirmEnroll} loading={busy} disabled={code.length !== 6 || !password}>{t.confirmEnroll}</Button>
           </div>
         </div>
       )}

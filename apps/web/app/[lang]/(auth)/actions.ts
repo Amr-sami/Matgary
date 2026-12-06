@@ -162,6 +162,9 @@ export async function completeOnboardingAction(
   if (!session?.user?.tenantId) {
     return { ok: false, code: "UNAUTHORIZED" };
   }
+  // SEC-13 / SEC-21 — owner-only is enforced inside completeOnboarding (from
+  // the membership row); an impersonating admin is read-only.
+  if (session.impersonation) return { ok: false, code: "FORBIDDEN" };
 
   const parsed = parseOnboardingInput({
     shopName: formData.get("shopName"),

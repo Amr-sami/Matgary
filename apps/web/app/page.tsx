@@ -15,8 +15,7 @@
 
 import { Suspense } from "react";
 import { headers } from "next/headers";
-import { auth } from "@/lib/auth";
-import { redirect } from "next/navigation";
+import { requirePageSession } from "@/lib/page-session";
 import { AppShell } from "@/components/layout/AppShell";
 import { Greeting } from "@/components/dashboard/Greeting";
 import { SelfCheckIn } from "@/components/team/SelfCheckIn";
@@ -42,10 +41,9 @@ export default async function DashboardPage() {
   // Auth gate. Middleware redirects unauthenticated requests to /login
   // already, but a stale cookie or onboarding-incomplete tenant lands here
   // — bounce to the right place rather than crashing the page.
-  const session = await auth();
-  if (!session?.user?.tenantId) {
-    redirect("/ar/login");
-  }
+  // SEC-02 — walls decided on FRESH claims (suspension, forced password
+  // change, lapsed subscription), not the cookie's frozen copy.
+  const session = await requirePageSession("/ar/login");
   const userId = session.user.id;
   const tenantId = session.user.tenantId;
 

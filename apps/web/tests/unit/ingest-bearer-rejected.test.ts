@@ -28,6 +28,9 @@ const C = vi.hoisted(() => ({
 const req = vi.hoisted(() => ({
   authorization: null as string | null,
   cookieSession: false,
+  // SEC-02/14: the bearer path authorizes from the LIVE context, not the
+  // token claims — this is what the "DB" says about the caller.
+  live: { role: "owner" as string, permissions: [] as string[] },
 }));
 
 vi.mock("next/headers", () => ({
@@ -47,7 +50,16 @@ vi.mock("@/lib/auth", () => ({
           },
         }
       : null,
-  resolveTenantContext: async () => ({ tenantSuspendedReason: null }),
+  resolveTenantContext: async () => ({
+    tenantId: C.TENANT,
+    role: req.live.role,
+    permissions: req.live.permissions,
+    tokenVersion: 1,
+    tenantSuspendedAt: null,
+    tenantSuspendedReason: null,
+    mustChangePassword: false,
+    subscriptionAccessActive: true,
+  }),
 }));
 
 vi.mock("@/lib/cache", () => ({
@@ -94,6 +106,7 @@ const {
 } = await import("@/lib/api/auth-helpers");
 
 async function bearerFor(role: "owner" | "staff", permissions: Permission[] = []): Promise<string> {
+  req.live = { role, permissions };
   const token = await signAccessToken({
     sub: C.USER,
     tenantId: C.TENANT,

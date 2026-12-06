@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { redis } from "@/lib/redis";
 import { globalKey } from "@/lib/cache";
-import { bustUserContextCache } from "@/lib/auth";
+import { finishUserRevocation } from "@/lib/session-revocation";
 import { logger } from "@/lib/logger";
 
 // Tokens live in Redis with a 30-min TTL — short enough to limit damage if a
@@ -161,9 +161,12 @@ export async function consumeResetToken(
   }
 
   const key = tokenKey(hashToken(rawToken));
+  // Atomic single use (F-15): GET and DEL in one MULTI, so two parallel
+  // consumes of the same token cannot both succeed.
   let stored: string | null;
   try {
-    stored = await redis.get(key);
+    const res = await redis.multi().get(key).del(key).exec();
+    stored = (res?.[0]?.[1] as string | null | undefined) ?? null;
   } catch {
     return { ok: false, reason: "internal" };
   }
@@ -212,13 +215,10 @@ export async function consumeResetToken(
     return { ok: false, reason: "internal" };
   }
 
-  // Best-effort: drop the token + the cached auth context.
-  try {
-    await redis.del(key);
-  } catch {
-    /* ignored — token is single-use logically; expiring naturally is fine */
-  }
-  await bustUserContextCache(payload.userId);
+  // SEC-14 / F-06 — token_version was bumped above; also tombstone native
+  // sessions, bust the cached context and mark live access tokens revoked,
+  // so a stolen phone loses access now, not in 15 minutes.
+  await finishUserRevocation(payload.userId, "password_reset");
 
   return { ok: true, email: payload.email, locale };
 }
