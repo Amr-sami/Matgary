@@ -160,6 +160,97 @@
       },
       "margin": {
         "unit": "%"
+      },
+      "crud": {
+        "search": "Search",
+        "searchPlaceholder": "Title, reference, note",
+        "status": "Status",
+        "statusPosted": "Posted",
+        "statusVoided": "Voided",
+        "statusAll": "All",
+        "statusActive": "Active",
+        "statusInactive": "Inactive",
+        "category": "Category",
+        "allCategories": "All categories",
+        "pickCategory": "Pick a category",
+        "paymentMethod": "Payment method",
+        "paymentShort": "Payment",
+        "anyMethod": "Any method",
+        "none": "None",
+        "date": "Date",
+        "title": "Title",
+        "amount": "Amount",
+        "kind": "Kind",
+        "allKinds": "All kinds",
+        "description": "Description",
+        "descriptionColumn": "Description",
+        "direction": "Direction",
+        "directionIn": "In",
+        "directionOut": "Out",
+        "referenceNumber": "Reference #",
+        "notes": "Notes",
+        "period": "Period",
+        "monthly": "Monthly",
+        "weekly": "Weekly",
+        "edit": "Edit",
+        "void": "Void",
+        "cancel": "Cancel",
+        "create": "Create",
+        "save": "Save",
+        "saving": "Saving...",
+        "loading": "Loading...",
+        "forbiddenTitle": "You don't have access",
+        "paymentMethods": {
+          "cash": "Cash",
+          "instapay": "InstaPay",
+          "wallet": "Wallet",
+          "card": "Card",
+          "other": "Other"
+        },
+        "errors": {
+          "titleRequired": "Title is required",
+          "pickCategory": "Pick a category",
+          "missingFields": "Missing fields",
+          "permissionDenied": "Permission denied",
+          "unknown": "Something went wrong"
+        }
+      },
+      "expensesPage": {
+        "newExpense": "New expense",
+        "editExpense": "Edit expense",
+        "voidTitle": "Void expense?",
+        "voidMessage": "\"{title}\" will be excluded from the P&L. The record is preserved for audit.",
+        "voidConfirm": "Void expense",
+        "forbiddenHint": "You need view_financials and manage_expenses."
+      },
+      "movementsPage": {
+        "explainer": "Money movements are kept separate from P&L. Deposits, withdrawals, loans, and transfers are not revenue or expenses.",
+        "newMovement": "New movement",
+        "formTitle": "New money movement",
+        "voidTitle": "Void movement?",
+        "voidMessage": "The movement will be marked voided. The record is preserved for audit.",
+        "voidConfirm": "Void movement",
+        "forbiddenHint": "You need view_financials and manage_money_movements.",
+        "kinds": {
+          "owner_deposit": "Owner deposit",
+          "owner_withdrawal": "Owner withdrawal",
+          "cash_transfer": "Cash transfer",
+          "loan_received": "Loan received",
+          "loan_principal_repayment": "Loan repayment",
+          "supplier_payment_direct": "Supplier payment",
+          "customer_deposit": "Customer deposit",
+          "other": "Other"
+        }
+      },
+      "recurringPage": {
+        "explainer": "Recurring templates generate real expense rows on schedule. Re-running is safe — the database enforces no duplicates via a partial UNIQUE index.",
+        "generatedOne": "Generated {n} expense",
+        "generatedMany": "Generated {n} expenses",
+        "generating": "Generating...",
+        "generateNow": "Generate now",
+        "newTemplate": "New template",
+        "formTitle": "New recurring template",
+        "forbiddenHint": "You need view_financials and manage_recurring_expenses."
       }
     },
     "insights": {
@@ -576,7 +667,8 @@
           "total": "Total"
         },
         "save": "Save changes",
-        "error": "Couldn't update the sale"
+        "error": "Couldn't update the sale",
+        "original": "Original"
       },
       "returnModal": {
         "title": "Record return",
@@ -745,7 +837,8 @@
           "sessionMissing": "Your session is incomplete. Please reload the page.",
           "priceOverrideForbidden": "Changing the price needs the \"Sell at a price other than the list price\" permission from the owner. Use a discount instead.",
           "backdateForbidden": "Recording a sale more than 3 days back needs the \"Record backdated sales\" permission from the owner.",
-          "oversellForbidden": "Selling more than the stock on hand needs the \"Sell more than the stock on hand\" permission from the owner."
+          "oversellForbidden": "Selling more than the stock on hand needs the \"Sell more than the stock on hand\" permission from the owner.",
+          "invalidCustomerPhone": "Enter a valid Egyptian mobile number (e.g. 01012345678) or leave it empty"
         }
       }
     },
@@ -2495,6 +2588,59 @@
         "deferredBadge": "On account",
         "markPaidBusy": "…",
         "markPaid": "Confirm payment"
+      },
+      "detail": {
+        "title": "Customer details",
+        "back": "Customers",
+        "noInvoicesInBranch": "This customer has no invoices in the current branch.",
+        "noData": "No data.",
+        "genericError": "Something went wrong",
+        "updateFailed": "Couldn't update",
+        "customerFallback": "Customer",
+        "markedOne": "Payment of {amount} confirmed",
+        "confirmMarkAll": "All deferred invoices ({amount}) will be marked paid. Are you sure?",
+        "markedAll": "{count} invoices marked paid ({amount})",
+        "branchData": "Branch data: {branch}",
+        "outstanding": "Owed by customer",
+        "lifetime": "Total spent",
+        "paid": "Paid",
+        "invoiceCount": "Invoices",
+        "lastVisit": "Last visit",
+        "markAllPaid": "Mark all paid",
+        "remindAll": "Remind about all deferred",
+        "thankYou": "Thank-you message",
+        "remind": "Remind",
+        "itemsCount": "{n} items",
+        "paidOn": "paid {date}",
+        "paidAmount": "Paid: {amount}",
+        "remainingAmount": "Remaining: {amount}",
+        "wallet": {
+          "title": "Customer wallet",
+          "adjust": "Add / deduct credit",
+          "points": "Points",
+          "potentialDiscount": "potential discount",
+          "credit": "Credit",
+          "add": "Add",
+          "deduct": "Deduct",
+          "amountLabel": "Amount (EGP)",
+          "reasonLabel": "Reason",
+          "reasonPlaceholder": "e.g. compensation for a damaged item",
+          "cancel": "Cancel",
+          "save": "Save",
+          "recent": "Recent activity",
+          "pointsUnit": "{n} points",
+          "added": "{amount} added to the customer's credit",
+          "deducted": "{amount} deducted from the customer's credit",
+          "events": {
+            "points_earn": "Points earned on an invoice",
+            "points_redeem": "Points used on an invoice",
+            "points_expire": "Points expired",
+            "credit_grant": "Credit added",
+            "credit_redeem": "Credit used on an invoice",
+            "credit_refund": "Credit from a return",
+            "credit_deduct": "Manual credit deduction"
+          }
+        }
       }
     },
     "receiptDesigner": {
@@ -3308,7 +3454,14 @@
           "standardHoursPlaceholder": "180",
           "effectiveFrom": "Effective from",
           "save": "Save update",
-          "historyHeading": "Change history"
+          "historyHeading": "Change history",
+          "commissionLabel": "Commission on sales",
+          "commissionHint": "Paid as a % of the employee's attributed sales minus returns for the month.",
+          "commissionPlaceholder": "e.g. 5",
+          "commissionAria": "Commission %",
+          "bonusLabel": "Eligible for monthly bonuses",
+          "bonusHint": "Owner can add one-off bonuses or deductions to this employee's payroll each month.",
+          "effectiveNote": "Changes apply from the effective date onward. They do NOT rewrite payroll sheets that are already finalized — void the sheet first if you need to redo a previous month."
         },
         "summary": {
           "fixed": "Monthly salary {amount}",
@@ -3334,6 +3487,18 @@
           "saveFailed": "Couldn't save",
           "saveSuccess": "Salary saved"
         }
+      },
+      "payrollForm": {
+        "searchPlaceholder": "Employee name…",
+        "addHeading": "Add bonus or deduction",
+        "bonus": "Bonus",
+        "deduction": "Deduction",
+        "amountPlaceholder": "Amount",
+        "reasonPlaceholder": "Reason (optional)",
+        "add": "Add",
+        "added": "Adjustment added.",
+        "removed": "Adjustment removed.",
+        "failed": "Couldn't save the adjustment"
       }
     },
     "leave": {
@@ -3923,7 +4088,8 @@
           "low": "Low stock",
           "out": "Out of stock",
           "alert": "Needs restock"
-        }
+        },
+        "priceRangeInverted": "The minimum price must be at most the maximum price"
       },
       "sort": {
         "label": "Sort:",
@@ -4036,7 +4202,11 @@
         "locationPlaceholder": "Storage location",
         "export": "Export",
         "delete": "Delete",
-        "clearTitle": "Clear selection"
+        "clearTitle": "Clear selection",
+        "percentZero": "Enter a percentage other than 0",
+        "percentNegativeResult": "The price of “{name}” would go below 0 — change refused",
+        "percentTooLarge": "The price of “{name}” would exceed the maximum — change refused",
+        "percentExactNote": "New prices are calculated exactly to the piaster"
       },
       "searchBar": {
         "placeholder": "Search products, brands, or categories…"

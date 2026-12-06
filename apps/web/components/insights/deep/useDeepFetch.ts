@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { InsightsBranchScope, InsightsWindow } from "@/hooks/useInsights";
+import { apiErrorMessage } from "@/lib/forms/api-error";
 
 // Tiny fetcher hook shared by every deep-dive report. Each report builds a
 // URL from its own `report` slug + report-specific params; the hook handles
@@ -78,7 +79,7 @@ export function useDeepFetch<T>(args: UseDeepFetchArgs): DeepFetchState<T> {
         if (cancelled) return;
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
-          throw new Error(body.error || `request failed (${res.status})`);
+          throw new Error(apiErrorMessage(body, `request failed (${res.status})`));
         }
         const json = (await res.json()) as T;
         if (!cancelled) setData(json);

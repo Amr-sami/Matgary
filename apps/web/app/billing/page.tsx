@@ -10,6 +10,7 @@ import { PeriodPlanCards } from "@/components/pricing/PeriodPlanCards";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { chosenPlanFromSearch } from "@/lib/billing/chosen-plan";
 import type { PeriodPlanKey } from "@/lib/payments/plans";
+import { apiErrorMessage } from "@/lib/forms/api-error";
 
 interface PublicPlan {
   key: PlanKey;
@@ -120,7 +121,7 @@ export default function BillingPage() {
       });
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error || t.errors.cantOpenCheckout);
+        setError(apiErrorMessage(json, t.errors.cantOpenCheckout));
         return;
       }
       // Redirect into Paymob iframe on the same tab — Paymob bounces back
@@ -145,7 +146,7 @@ export default function BillingPage() {
       if (res.ok) await refresh();
       else {
         const json = await res.json();
-        setError(json.error || t.errors.cantCancel);
+        setError(apiErrorMessage(json, t.errors.cantCancel));
       }
     } finally {
       setBusy(false);

@@ -1,5 +1,7 @@
 "use client";
 
+import { digitCodeTyping } from "@/lib/forms/codes";
+import { localDateString } from "@/lib/forms/dates";
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 // `qrcode` is loaded on-demand inside startEnroll() — the user only ever
@@ -12,6 +14,7 @@ import { PasswordInput } from "@/components/ui/PasswordInput";
 import { ShieldCheck } from "@/lib/icons";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
 import { SignedInDevices } from "@/components/account/SignedInDevices";
+import { apiErrorMessage } from "@/lib/forms/api-error";
 
 // "Sign out everywhere" — bumps only the caller's own token_version, so it is
 // shown to every member alongside their device list (same as mobile).
@@ -61,6 +64,7 @@ function DeleteTenantCard({ isOwner }: { isOwner: boolean }) {
 
   if (!isOwner) return null;
   const schedule = async () => {
+    if (busy) return;
     setError(null);
     setBusy(true);
     try {
@@ -75,7 +79,7 @@ function DeleteTenantCard({ isOwner }: { isOwner: boolean }) {
           SLUG_MISMATCH: t.errors.slugMismatch,
           Forbidden: t.errors.forbidden,
         };
-        setError(map[body.error ?? ""] ?? t.errors.genericError);
+        setError(apiErrorMessage(body, t.errors.genericError, (c) => map[c]));
         return;
       }
       setScheduledAt(body.scheduledAt ?? null);
@@ -104,7 +108,7 @@ function DeleteTenantCard({ isOwner }: { isOwner: boolean }) {
           <p className="text-xs text-text-secondary">
             {t.scheduledLabel}{" "}
             <span dir="ltr" className="font-mono">
-              {new Date(scheduledAt).toISOString().slice(0, 10)}
+              {localDateString(new Date(scheduledAt))}
             </span>
           </p>
           <Button variant="secondary" onClick={cancel} loading={busy}>{t.cancelButton}</Button>
@@ -112,7 +116,7 @@ function DeleteTenantCard({ isOwner }: { isOwner: boolean }) {
       ) : (
         <>
           <p className="text-xs text-text-secondary">{t.confirmHint}</p>
-          <Input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder={t.slugPlaceholder} dir="ltr" />
+          <Input value={slug} onChange={(e) => setSlug(e.target.value)} maxLength={80} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder={t.slugPlaceholder} dir="ltr" />
           {error && <p className="text-xs text-danger">{error}</p>}
           <Button variant="secondary" onClick={schedule} loading={busy} disabled={!slug.trim()} className="min-h-11">
             {t.startButton}
@@ -188,6 +192,7 @@ export default function SecurityPage() {
 
   const confirmEnroll = async () => {
     if (!preview) return;
+    if (busy) return;
     setError(null);
     setBusy(true);
     try {
@@ -200,11 +205,9 @@ export default function SecurityPage() {
       const body = (await res.json()) as { recoveryCodes?: string[]; error?: string };
       if (!res.ok) {
         setError(
-          body.error === "INVALID_TOTP"
-            ? t.errors.badCode
-            : body.error === "BAD_PASSWORD"
-              ? t.errors.badPassword
-              : t.errors.enableFailed,
+          apiErrorMessage(body, t.errors.enableFailed, (c) =>
+            c === "INVALID_TOTP" ? t.errors.badCode : c === "BAD_PASSWORD" ? t.errors.badPassword : undefined,
+          ),
         );
         return;
       }
@@ -218,6 +221,7 @@ export default function SecurityPage() {
   };
 
   const disable = async () => {
+    if (busy) return;
     setError(null);
     setBusy(true);
     try {
@@ -233,7 +237,7 @@ export default function SecurityPage() {
           INVALID_TOTP: t.errors.badCode,
           NOT_ENROLLED: t.errors.notEnrolled,
         };
-        setError(map[body.error ?? ""] ?? t.errors.disableFailed);
+        setError(apiErrorMessage(body, t.errors.disableFailed, (c) => map[c]));
         return;
       }
       setStatus("off");
@@ -245,6 +249,7 @@ export default function SecurityPage() {
   };
 
   const regenerate = async () => {
+    if (busy) return;
     setError(null);
     setBusy(true);
     try {
@@ -365,14 +370,14 @@ export default function SecurityPage() {
           </p>
           <Input
             value={code}
-            onChange={(e) => setCode(e.target.value)}
+            onChange={(e) => setCode(digitCodeTyping(e.target.value, 6))}
             placeholder="123456"
             maxLength={6}
             dir="ltr"
             inputMode="numeric"
             autoComplete="one-time-code"
           />
-          <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} placeholder={t.currentPasswordPlaceholder} autoComplete="current-password" />
+          <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} maxLength={128} placeholder={t.currentPasswordPlaceholder} autoComplete="current-password" />
           <div className="flex gap-2">
             <Button variant="secondary" onClick={() => setStatus("off")} disabled={busy}>{t.cancel}</Button>
             <Button onClick={confirmEnroll} loading={busy} disabled={code.length !== 6 || !password}>{t.confirmEnroll}</Button>
@@ -451,8 +456,8 @@ export default function SecurityPage() {
             </p>
             <div className="space-y-3 pt-2">
               <p className="text-sm font-medium">{t.regenerateHeading}</p>
-              <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} placeholder={t.currentPasswordPlaceholder} autoComplete="current-password" />
-              <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder={t.codePlaceholder} maxLength={6} dir="ltr" inputMode="numeric" autoComplete="one-time-code" />
+              <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} maxLength={128} placeholder={t.currentPasswordPlaceholder} autoComplete="current-password" />
+              <Input value={code} onChange={(e) => setCode(digitCodeTyping(e.target.value, 6))} placeholder={t.codePlaceholder} maxLength={6} dir="ltr" inputMode="numeric" autoComplete="one-time-code" />
               <Button onClick={regenerate} loading={busy}>{t.regenerate}</Button>
             </div>
           </div>

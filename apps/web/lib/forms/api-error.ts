@@ -60,9 +60,13 @@ export function apiFieldIssues(body: unknown): ApiFieldIssue[] {
 
 /**
  * One line to show for a failed request.
- *  - contract body → its localised `message`
- *  - legacy body → `error` passed through `codeToText` (feature i18n lookup)
- *    when given, else the raw `error` string (pre-contract behaviour)
+ *  - contract body (VALIDATION_ERROR / INVALID_JSON) → its localised `message`
+ *  - a coded body (INVALID_BODY, INVALID_REQUEST, INVALID_PRICE, …) → the
+ *    feature's own text via `codeToText` when it knows the code, else the
+ *    server's localised `message` when the body carries `fields[]` (the
+ *    validation pass added message + fields to those routes), else
+ *    `fallback` (with `codeToText`) or the raw `error` (pre-contract
+ *    behaviour, without it)
  *  - nothing usable → `fallback`
  */
 export function apiErrorMessage(
@@ -71,16 +75,25 @@ export function apiErrorMessage(
   codeToText?: (code: string) => string | undefined,
 ): string {
   const b = asBody(body);
-  if (isValidationBody(b)) {
-    if (typeof b.message === "string" && b.message.trim()) return b.message;
-    return fallback;
-  }
+  const message = typeof b.message === "string" && b.message.trim() ? b.message : undefined;
+  if (isValidationBody(b)) return message ?? fallback;
   const code = apiErrorCode(b);
   if (code) {
-    if (codeToText) return codeToText(code) ?? fallback;
-    return code;
+    const known = codeToText?.(code);
+    if (known) return known;
+    if (message && Array.isArray(b.fields)) return message;
+    return codeToText ? fallback : code;
   }
   return fallback;
+}
+
+/** The server's localised validation message, when the body carries one
+ *  (contract codes, or any code answered with `fields[]`). */
+export function validationMessageOf(body: unknown): string | undefined {
+  const b = asBody(body);
+  const message = typeof b.message === "string" && b.message.trim() ? b.message : undefined;
+  if (!message) return undefined;
+  return isValidationBody(b) || Array.isArray(b.fields) ? message : undefined;
 }
 
 /**

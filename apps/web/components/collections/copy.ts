@@ -25,10 +25,12 @@ export function errorCopy(
   serverMessage?: string,
 ): string {
   if ((code === "VALIDATION_ERROR" || code === "INVALID_JSON") && serverMessage) return serverMessage;
-  if (!code) return fallback;
+  if (!code) return serverMessage ?? fallback;
   for (const t of tables) {
     const v = t?.[code];
     if (typeof v === "string" && v.length > 0) return v;
   }
-  return fallback;
+  // A code the tables don't know (INVALID_REQUEST answered with fields[])
+  // → the server's localised validation message beats a generic fallback.
+  return serverMessage ?? fallback;
 }

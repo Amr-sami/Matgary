@@ -39,6 +39,7 @@ import {
   shiftPeriod,
   type ReportKind,
 } from "@/lib/reports/periods";
+import { localDateString } from "@/lib/forms/dates";
 
 interface ReportOverview {
   metrics: {
@@ -316,7 +317,7 @@ function ReportBody({ overview, locale, t, from }: { overview: ReportOverview; l
                 <div
                   key={d.date}
                   className="flex-1 h-full flex items-end"
-                  title={`${formatDate(day.toISOString().slice(0, 10), locale)} — ${money(d.revenue)}`}
+                  title={`${formatDate(localDateString(day), locale)} — ${money(d.revenue)}`}
                 >
                   <div className="w-full bg-accent rounded-sm" style={{ height: `${pct}%` }} />
                 </div>

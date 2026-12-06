@@ -20,6 +20,7 @@ import {
   apiFieldErrors,
   apiFieldIssues,
   isValidationBody,
+  validationMessageOf,
 } from "@/lib/forms/api-error";
 import { isDateOnly, isMonthOnly, isRangeInverted, localDateString, localToday } from "@/lib/forms/dates";
 import { digitCodeTyping, recoveryCodeTyping } from "@/lib/forms/codes";
@@ -142,6 +143,13 @@ describe("server error contract → form", () => {
     expect(apiErrorMessage({ error: "SKU_TAKEN" }, "fallback", (c) => (c === "SKU_TAKEN" ? "taken" : undefined))).toBe("taken");
     expect(apiErrorMessage({ error: "OTHER" }, "fallback", () => undefined)).toBe("fallback");
     expect(apiErrorMessage(null, "fallback")).toBe("fallback");
+    // Coded routes that now also send message + fields (INVALID_BODY, INVALID_PRICE…)
+    const coded = { error: "INVALID_BODY", message: "Enter a whole number", fields: [{ path: "days", code: "NOT_INTEGER" }] };
+    expect(apiErrorMessage(coded, "fallback")).toBe("Enter a whole number");
+    expect(apiErrorMessage(coded, "fallback", () => undefined)).toBe("Enter a whole number");
+    expect(apiErrorMessage(coded, "fallback", (c) => (c === "INVALID_BODY" ? "feature text" : undefined))).toBe("feature text");
+    expect(validationMessageOf(coded)).toBe("Enter a whole number");
+    expect(validationMessageOf({ error: "X", message: "m" })).toBeUndefined();
     expect(apiErrorMessage("<html>", "fallback")).toBe("fallback");
   });
   it("maps fields by path (first issue wins) with optional renaming", () => {

@@ -4,7 +4,7 @@
 // is taken TYPE-ONLY from @matgary/api-client/endpoints/collections, so a shape
 // change in spec 05 is a web `tsc` error, not a runtime surprise.
 
-import { apiErrorMessage, apiFieldIssues, isValidationBody, type ApiFieldIssue } from "@/lib/forms/api-error";
+import { apiFieldIssues, validationMessageOf, type ApiFieldIssue } from "@/lib/forms/api-error";
 import type * as api from "@matgary/api-client/endpoints/collections";
 import { NO_FEATURES } from "@/components/collections/rules";
 import type {
@@ -48,7 +48,7 @@ export class CollectionsApiError extends Error {
     this.code = init.code;
     this.status = init.status;
     this.detail = init.detail;
-    this.serverMessage = isValidationBody(init.body) ? apiErrorMessage(init.body, "") || undefined : undefined;
+    this.serverMessage = validationMessageOf(init.body);
     this.fields = apiFieldIssues(init.body);
   }
 }
