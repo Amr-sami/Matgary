@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { domainErrorBody, isDomainError } from "@/lib/errors";
 import {
   requireTenant,
   requireTenantWithBranch,
@@ -43,9 +44,15 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) {
     return validationErrorResponse(parsed.error, req);
   }
-  const result = await addBrand(r.ctx.tenantId, r.ctx.branchId, {
-    name: parsed.data.name,
-    categoryId: parsed.data.categoryId ?? null,
-  });
-  return NextResponse.json(result, { status: 201 });
+  try {
+    const result = await addBrand(r.ctx.tenantId, r.ctx.branchId, {
+      name: parsed.data.name,
+      categoryId: parsed.data.categoryId ?? null,
+    });
+    return NextResponse.json(result, { status: 201 });
+  } catch (err) {
+    // L-C2: a foreign / unknown categoryId → 400.
+    if (isDomainError(err)) return NextResponse.json(domainErrorBody(err), { status: err.httpStatus });
+    throw err;
+  }
 }
