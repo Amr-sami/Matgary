@@ -55,6 +55,10 @@ RUN LC=$(node -p "JSON.parse(require('fs').readFileSync('node_modules/lightningc
 FROM node:22-alpine AS builder
 WORKDIR /repo
 COPY --from=deps /repo/node_modules ./node_modules
+# npm nests a package under the workspace when its version conflicts with a
+# root peer range (nodemailer 10 vs next-auth's ^7 peer → apps/web/node_modules).
+# .dockerignore keeps the host's copy out, so carry the deps stage's over.
+COPY --from=deps /repo/apps/web/node_modules ./apps/web/node_modules
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 # Next 16 evaluates module-level code during page-data collection. Modules like
@@ -95,6 +99,7 @@ FROM node:22-alpine AS migrator
 WORKDIR /repo
 RUN apk add --no-cache libc6-compat
 COPY --from=deps /repo/node_modules ./node_modules
+COPY --from=deps /repo/apps/web/node_modules ./apps/web/node_modules
 COPY package.json ./
 COPY apps/web/package.json apps/web/tsconfig.json apps/web/tsconfig.scripts.json \
      apps/web/drizzle.config.ts ./apps/web/
