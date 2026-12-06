@@ -1,5 +1,10 @@
 import type { NextRequest } from "next/server";
 import { requireTenant } from "@/lib/api/auth-helpers";
+import { resolveTenantContext } from "@/lib/auth";
+import {
+  streamSessionStillValid,
+  type StreamSessionBaseline,
+} from "@/lib/auth-stream-liveness";
 import {
   listNotificationsForUser,
   unreadNotificationCount,
@@ -31,6 +36,14 @@ import {
 //     polling. The client never has to know.
 //   - The SSE client (EventSource) auto-reconnects on disconnect, so the
 //     forced close is invisible to the user.
+//
+// L-A4 — liveness. The session is checked once when the stream opens; the
+// stream then used to live for up to STREAM_MAX_DURATION_MS whatever happened
+// to the session. On every heartbeat the stream now re-checks
+// `streamSessionStillValid` and closes on a mismatch. The reconnect then goes
+// through requireTenant and is refused. The check reads the cached user
+// context (≤ 60 s, busted by every revocation path), so at most one DB read
+// per minute per open stream. It does not run a query per heartbeat.
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,6 +56,13 @@ export async function GET(req: NextRequest) {
   const r = await requireTenant();
   if (!r.ok) return r.response;
   const { tenantId, userId } = r.ctx;
+  const baseline: StreamSessionBaseline = {
+    userId,
+    tenantId,
+    tokenVersion: (await resolveTenantContext(userId)).tokenVersion,
+    deviceId: r.ctx.deviceId ?? null,
+    openedAtSec: Math.floor(Date.now() / 1000),
+  };
 
   const encoder = new TextEncoder();
 
@@ -111,7 +131,13 @@ export async function GET(req: NextRequest) {
           : null;
 
       const heartbeat = setInterval(() => {
-        sendComment("ping");
+        void (async () => {
+          if (!(await streamSessionStillValid(baseline))) {
+            cleanup();
+            return;
+          }
+          sendComment("ping");
+        })();
       }, HEARTBEAT_MS);
 
       const lifeguard = setTimeout(() => {
