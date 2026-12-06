@@ -29,6 +29,7 @@ vi.mock("@auth/drizzle-adapter", () => ({ DrizzleAdapter: () => ({}) }));
 const { db } = await import("@/lib/db");
 const { redis } = await import("@/lib/redis");
 const F = await import("./_auth-fixtures");
+const { wipeOwnRateLimitKeys } = await import("./_rl-cleanup");
 const memberRoute = await import("@/app/api/team/[userId]/route");
 const teamRoute = await import("@/app/api/team/route");
 const pwdRoute = await import("@/app/api/team/[userId]/password/route");
@@ -65,8 +66,13 @@ afterAll(async () => {
 }, 60_000);
 
 beforeEach(async () => {
-  const keys = await redis!.keys("matgary:*:rl:*");
-  if (keys.length) await redis!.del(...keys);
+  // Only this suite's own buckets (never other processes' state).
+  await wipeOwnRateLimitKeys([
+    fx.slug,
+    fx.tenantId,
+    fx.ownerId,
+    ...[manager, peerAdmin, cashier, payroll].map((s) => s?.userId),
+  ]);
 });
 
 function as(bearer: string, method: string) {

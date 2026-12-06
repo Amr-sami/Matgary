@@ -40,10 +40,12 @@ const { db } = await import("@/lib/db");
 const { getAdminDb: adminDb } = await import("@/lib/admin/db");
 const { redis } = await import("@/lib/redis");
 const F = await import("./_auth-fixtures");
+const { wipeOwnRateLimitKeys } = await import("./_rl-cleanup");
 const { totpCode, wrongCode } = await import("./_totp");
 const { verifyAndEnable, verifySecondFactor } = await import("@/lib/repo/account-security");
 const { startEnrollment } = await import("@/lib/repo/account-security");
 const { isLegacyTotpSecret } = await import("@/lib/totp-secret");
+const { globalKey } = await import("@/lib/cache");
 const adminLogin = await import("@/app/api/admin/auth/login/route");
 const mfaStart = await import("@/app/api/admin/auth/mfa/start/route");
 const mfaEnable = await import("@/app/api/admin/auth/mfa/enable/route");
@@ -53,6 +55,7 @@ const { isSameOriginPost } = await import("@/lib/url-safe");
 
 let fx: Awaited<ReturnType<typeof F.makeTenant>>;
 const ADMIN_EMAIL = `harden-admin-${Date.now()}@fixture.test`;
+let ADMIN_ID = "";
 
 beforeAll(async () => {
   if (!redis) throw new Error("needs Redis");
@@ -61,6 +64,10 @@ beforeAll(async () => {
     INSERT INTO admins (email, password_hash, display_name, role, must_rotate)
     VALUES (${ADMIN_EMAIL}, ${await bcrypt.hash(F.PASSWORD, 4)}, 'Harden', 'super_admin', false)
   `);
+  const [adm] = await F.rows<{ id: string }>(
+    adminDb().execute(sql`SELECT id::text AS id FROM admins WHERE email = ${ADMIN_EMAIL}`),
+  );
+  ADMIN_ID = adm.id;
 }, 60_000);
 
 afterAll(async () => {
@@ -69,11 +76,13 @@ afterAll(async () => {
 }, 60_000);
 
 beforeEach(async () => {
-  const keys = await redis!.keys("matgary:*:rl:*");
-  if (keys.length) await redis!.del(...keys);
+  // Only this suite's own buckets (never other processes' state).
+  await wipeOwnRateLimitKeys([fx?.slug, fx?.ownerId, fx?.tenantId, ADMIN_EMAIL, ADMIN_ID, ":10.5.5."]);
   H.headers = {};
   H.cookies = {};
 });
+
+const nowSec = () => Math.floor(Date.now() / 1000);
 
 async function userTotp(userId: string) {
   const [r] = await F.rows<{ totp_secret: string | null; totp_enabled_at: Date | null }>(
@@ -93,14 +102,18 @@ describe("SEC-21 — 2FA enrolment needs the current password", () => {
 
   it("right password + code → enabled, secret sealed at rest; re-enrolment over it is refused", async () => {
     const { secret } = await startEnrollment(fx.ownerEmail);
-    const res = await verifyAndEnable(fx.ownerId, secret, totpCode(secret), F.PASSWORD);
+    // L-A2 — every accepted code consumes its time step, so each step below
+    // uses a newer one (the ±1 window allows previous / current / next).
+    const res = await verifyAndEnable(fx.ownerId, secret, totpCode(secret, nowSec() - 30), F.PASSWORD);
     expect(res.recoveryCodes.length).toBeGreaterThan(0);
     const row = await userTotp(fx.ownerId);
     expect(row.totp_enabled_at).not.toBeNull();
     expect(row.totp_secret!.startsWith("v1:")).toBe(true);
     expect(row.totp_secret).not.toContain(secret);
-    // The sealed secret still verifies.
+    // The sealed secret still verifies — once per time step (L-A2).
     expect(await verifySecondFactor(fx.ownerId, totpCode(secret))).toBe(true);
+    expect(await verifySecondFactor(fx.ownerId, totpCode(secret))).toBe(false);
+    expect(await verifySecondFactor(fx.ownerId, totpCode(secret, nowSec() - 30))).toBe(false);
     expect(await verifySecondFactor(fx.ownerId, wrongCode(secret))).toBe(false);
 
     const attacker = await startEnrollment(fx.ownerEmail);
@@ -113,8 +126,11 @@ describe("SEC-21 — 2FA enrolment needs the current password", () => {
     const LEGACY = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
     await db.execute(sql`UPDATE users SET totp_secret = ${LEGACY}, totp_enabled_at = now() WHERE id = ${fx.ownerId}`);
     expect(isLegacyTotpSecret((await userTotp(fx.ownerId)).totp_secret)).toBe(true);
-    expect(await verifySecondFactor(fx.ownerId, totpCode(LEGACY))).toBe(true);
+    // The previous test already consumed the current step for this user.
+    expect(await verifySecondFactor(fx.ownerId, totpCode(LEGACY, nowSec() + 30))).toBe(true);
     expect(isLegacyTotpSecret((await userTotp(fx.ownerId)).totp_secret)).toBe(false);
+    // A fresh step window (as 30 s later): the re-sealed secret still works.
+    await redis!.del(globalKey("totp", "step", `user:${fx.ownerId}`));
     expect(await verifySecondFactor(fx.ownerId, totpCode(LEGACY))).toBe(true);
     await db.execute(sql`UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL WHERE id = ${fx.ownerId}`);
   });
@@ -173,7 +189,7 @@ describe("SEC-22 — platform admin: hashed sessions, mandatory MFA", () => {
       new Request("http://localhost/x", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ code: totpCode(secret) }),
+        body: JSON.stringify({ code: totpCode(secret, nowSec() - 30) }),
       }) as never,
     );
     expect(ok.status).toBe(200);
@@ -194,6 +210,11 @@ describe("SEC-22 — platform admin: hashed sessions, mandatory MFA", () => {
     expect(wrong.token).toBeNull();
     const good = await login({ email: ADMIN_EMAIL, password: F.PASSWORD, totp: totpCode(secret) }, "10.5.5.6");
     expect(good.res.status).toBe(200);
+    // L-A2 — the same code (and the older enrolment one) cannot be replayed.
+    const replay = await login({ email: ADMIN_EMAIL, password: F.PASSWORD, totp: totpCode(secret) }, "10.5.5.7");
+    expect(replay.res.status).toBe(401);
+    expect(replay.json.error).toBe("INVALID_TOTP");
+    expect(replay.token).toBeNull();
     expect(good.json.redirectTo).toBe("/admin");
     H.cookies = { [ADMIN_SESSION_COOKIE]: good.token! };
     expect((await requireAdmin()).ok).toBe(true);
