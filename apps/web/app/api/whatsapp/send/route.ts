@@ -85,6 +85,8 @@ export async function POST(req: Request) {
       },
       body: bodyBytes,
       redirect: "follow",
+      // 15 s ceiling (audit 2026-12, P1-6): fails into the catch below.
+      signal: AbortSignal.timeout(15_000),
     });
     const text = await upstream.text();
     let json: { idMessage?: string; message?: string; error?: string } | null = null;

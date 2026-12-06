@@ -157,6 +157,8 @@ export async function sendDocumentToMeta(args: {
       method: "POST",
       headers: { Authorization: `Bearer ${creds.token}` },
       body: uploadForm,
+      // 15 s ceiling (audit 2026-12, P1-6): fails into the catch below.
+      signal: AbortSignal.timeout(15_000),
     });
     const upText = await upRes.text();
     let upJson: { id?: string; error?: { message?: string; code?: number } } | null = null;
@@ -220,6 +222,8 @@ async function graphPost(
   try {
     const upstream = await fetch(url, {
       method: "POST",
+      // 15 s ceiling (audit 2026-12, P1-6): fails into the catch below.
+      signal: AbortSignal.timeout(15_000),
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",

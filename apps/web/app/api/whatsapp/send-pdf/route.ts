@@ -106,7 +106,8 @@ export async function POST(req: Request) {
   form.append("file", blob, fileName);
 
   try {
-    const upstream = await fetch(url, { method: "POST", body: form, redirect: "follow" });
+    // 15 s ceiling (audit 2026-12, P1-6): fails into the catch below.
+    const upstream = await fetch(url, { method: "POST", body: form, redirect: "follow", signal: AbortSignal.timeout(15_000) });
     const text = await upstream.text();
     let json: { idMessage?: string; message?: string; error?: string } | null = null;
     try {

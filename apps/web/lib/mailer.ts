@@ -38,6 +38,13 @@ function getTransport(): nodemailer.Transporter | null {
     auth: process.env.SMTP_USER
       ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS ?? "" }
       : undefined,
+    // Explicit ceilings (audit 2026-12, P1-6). nodemailer's defaults (2 min to
+    // connect, 10 min of socket idle) let a stuck SMTP server hold a password
+    // reset or support request open for minutes. Failures already surface
+    // through each caller's existing error path.
+    connectionTimeout: 15_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 30_000,
   });
   return cachedTransport;
 }

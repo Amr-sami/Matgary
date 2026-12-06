@@ -25,6 +25,9 @@
 
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/lib/db";
+import { redis } from "@/lib/redis";
+
+const rowsOf = (r: unknown): unknown[] => (Array.isArray(r) ? r : ((r as { rows?: unknown[] }).rows ?? []));
 
 // ─── Canonical constants ────────────────────────────────────────────────────
 
@@ -156,7 +159,9 @@ export function classifyWebPlatform(userAgent: string | null): "web" | "other" {
  *     WHERE web_live_sessions.last_activity_at < now()-60s
  *
  * Both paths are a single statement — PostgreSQL enforces the throttle
- * atomically across concurrent requests. No in-memory cache, no race.
+ * atomically across concurrent requests. A Redis gate in front (see below)
+ * skips the transaction while the DB throttle would refuse anyway; the DB
+ * statement stays the authority.
  */
 export async function touchHeartbeat(
   userId: string,
@@ -164,12 +169,46 @@ export async function touchHeartbeat(
   transport: HeartbeatTransport,
 ): Promise<void> {
   try {
+    if (transport.kind === "bearer" && !transport.deviceId) return;
+    // Redis gate in front of the DB throttle (audit 2026-12, A9). Without it
+    // every authenticated request opened a transaction (4 round trips) only
+    // for the 60-second WHERE below to discard it. The gate is set for 60 s
+    // after a write that happened — the moment the DB throttle would allow
+    // the next one, so presence is exactly as fresh as before — and for 10 s
+    // when the DB refused (a write landed elsewhere in the last minute).
+    // Redis unavailable → straight to the DB, as before.
+    const gateKey = `presence:gate:${userId}:${transport.kind === "bearer" ? transport.deviceId : "web"}`;
+    if (redis) {
+      try {
+        if (await redis.exists(gateKey)) return;
+      } catch {
+        /* fall through to the DB */
+      }
+    }
+    const wrote = await writeHeartbeat(userId, tenantId, transport);
+    if (redis) {
+      await redis.set(gateKey, "1", "EX", wrote ? 60 : 10).catch(() => {});
+    }
+  } catch {
+    // Presence is best-effort. A DB blip must NEVER break an authenticated
+    // request. Silent failure is intentional; the next hit from the same
+    // user will re-attempt.
+  }
+}
+
+/** One heartbeat statement; true when a row was actually written. */
+async function writeHeartbeat(
+  userId: string,
+  tenantId: string,
+  transport: HeartbeatTransport,
+): Promise<boolean> {
+  {
     if (transport.kind === "bearer") {
-      if (!transport.deviceId) return;
+      if (!transport.deviceId) return false;
       // withTenant sets the per-tx GUC so any RLS policy on auth_devices
       // sees a valid tenant. The UPDATE is still PK-scoped — server
       // identity is the only authority.
-      await withTenant(tenantId, (tx) =>
+      const updated = await withTenant(tenantId, (tx) =>
         tx.execute(sql`
           UPDATE auth_devices
           SET last_used_at = now()
@@ -180,13 +219,14 @@ export async function touchHeartbeat(
               last_used_at IS NULL
               OR last_used_at < now() - INTERVAL '60 seconds'
             )
+          RETURNING 1
         `),
       );
-      return;
+      return rowsOf(updated).length > 0;
     }
     const platform = classifyWebPlatform(transport.userAgent);
     const uaTrimmed = (transport.userAgent ?? "").slice(0, 255);
-    await withTenant(tenantId, (tx) =>
+    const upserted = await withTenant(tenantId, (tx) =>
       tx.execute(sql`
         INSERT INTO web_live_sessions (user_id, tenant_id, platform, user_agent, last_activity_at)
         VALUES (${userId}, ${tenantId}, ${platform}, ${uaTrimmed}, now())
@@ -196,11 +236,9 @@ export async function touchHeartbeat(
             platform = EXCLUDED.platform,
             user_agent = EXCLUDED.user_agent
         WHERE web_live_sessions.last_activity_at < now() - INTERVAL '60 seconds'
+        RETURNING 1
       `),
     );
-  } catch {
-    // Presence is best-effort. A DB blip must NEVER break an authenticated
-    // request. Silent failure is intentional; the next hit from the same
-    // user will re-attempt.
+    return rowsOf(upserted).length > 0;
   }
 }

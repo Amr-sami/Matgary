@@ -13,7 +13,7 @@ import { asc } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { platformPlans } from "@/lib/db/schema";
 import { PLANS as FALLBACK_PLANS, type PlanDefinition, type PlanKey } from "@/lib/payments/plans";
-import { cacheBustPrefix, cacheRemember, globalKey } from "@/lib/cache";
+import { cacheDel, cacheRemember, globalKey } from "@/lib/cache";
 
 export type Locale = "ar" | "en";
 
@@ -113,5 +113,6 @@ function fallbackPlans(): PublicPlan[] {
  *  public read returns fresh content within ~1 second instead of waiting
  *  out the 60-second cache TTL. */
 export async function bustPlansCache(): Promise<void> {
-  await cacheBustPrefix(CACHE_KEY);
+  // Exact key — a direct DEL, not a SCAN over the whole keyspace (audit 2026-12, A7).
+  await cacheDel(CACHE_KEY);
 }

@@ -71,7 +71,9 @@ export class GeminiEmbeddingProvider implements EmbeddingProvider {
       const res = await this.client.models.embedContent({
         model: this.model,
         contents: slice,
-        config: { outputDimensionality: this.dimensions },
+        // 15 s ceiling (audit 2026-12, P1-6), the SDK's abort hook — the same
+        // mechanism the chat provider uses for its 30 s budget.
+        config: { outputDimensionality: this.dimensions, abortSignal: AbortSignal.timeout(15_000) },
       });
       const embs = extractEmbeddings(res);
       if (embs.length !== slice.length) {

@@ -9,7 +9,7 @@
 import { and, asc, gt, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { platformBroadcasts } from "@/lib/db/schema";
-import { cacheBustPrefix, cacheRemember, globalKey } from "@/lib/cache";
+import { cacheDel, cacheRemember, globalKey } from "@/lib/cache";
 
 export type BroadcastSeverity = "info" | "warning" | "critical";
 export type BroadcastAudience = "all" | "owners" | "staff";
@@ -80,7 +80,8 @@ async function getAllActive(now: Date): Promise<PublicBroadcast[]> {
 /** Drop the cache after an admin write so the next public read returns the
  *  fresh state within a second instead of waiting out the 60 s TTL. */
 export async function bustBroadcastsCache(): Promise<void> {
-  await cacheBustPrefix(CACHE_KEY);
+  // Exact key — a direct DEL, not a SCAN over the whole keyspace (audit 2026-12, A7).
+  await cacheDel(CACHE_KEY);
 }
 
 void sql;

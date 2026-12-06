@@ -8,7 +8,9 @@ import {
   products,
   categories,
 } from "@/lib/db/schema";
-import { cacheBustPrefix, cacheRemember, tenantKey } from "@/lib/cache";
+import { cacheRemember, tenantKey } from "@/lib/cache";
+import { logger } from "@/lib/logger";
+import { redis } from "@/lib/redis";
 import { withSpan } from "@/lib/observability/tracing";
 
 // Server-side replacement for the old client `useInsights` aggregation. Every
@@ -90,10 +92,35 @@ function endOfDay(d: Date): Date {
  * already call us.
  */
 export async function bustInsightsCache(tenantId: string): Promise<void> {
-  await Promise.all([
-    cacheBustPrefix(tenantKey(tenantId, OVERVIEW_PREFIX)),
-    cacheBustPrefix(tenantKey(tenantId, DASHBOARD_STATS_PREFIX)),
-  ]);
+  // One INCR instead of two SCANs over the whole Redis keyspace on every
+  // sale, return and expense (audit 2026-12, A7). Both caches key on this
+  // generation, so a bump makes every earlier slice unreachable; those
+  // entries expire on their own short TTLs. It also closes a race the
+  // delete-by-prefix had: a read that started before the write could put
+  // its stale result back right after the delete — now it lands under the
+  // old generation, which nobody reads again.
+  if (!redis) return;
+  try {
+    await redis.incr(insightsGenKey(tenantId));
+  } catch (err) {
+    logger.warn({
+      event: "insights.cache_bust_failed",
+      tenantId,
+      reason: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+const insightsGenKey = (tenantId: string) => tenantKey(tenantId, "insights:gen");
+
+/** The tenant's current insights cache generation ("0" until the first bust). */
+async function insightsGen(tenantId: string): Promise<string> {
+  if (!redis) return "0";
+  try {
+    return (await redis.get(insightsGenKey(tenantId))) ?? "0";
+  } catch {
+    return "0";
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -144,8 +171,9 @@ export async function loadDashboardStats(
       const now = new Date();
       const dayKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
       const branchKey = branchId ?? ALL_BRANCHES_SENTINEL;
+      const gen = await insightsGen(tenantId);
       return cacheRemember(
-        tenantKey(tenantId, DASHBOARD_STATS_PREFIX, dayKey, branchKey),
+        tenantKey(tenantId, DASHBOARD_STATS_PREFIX, gen, dayKey, branchKey),
         DASHBOARD_STATS_TTL_SEC,
         () => computeDashboardStats(tenantId, branchId),
       );
@@ -243,14 +271,15 @@ export async function loadInsightsOverview(
   window: InsightsWindow | null,
   branchId: string | null,
 ): Promise<InsightsOverview> {
-  // Cache key shape: tenantKey(t, "insights:overview", "<from-ms>", "<to-ms>", "<branch>")
+  // Cache key shape: tenantKey(t, "insights:overview", "<gen>", "<from-ms>", "<to-ms>", "<branch>")
   // — branch is part of the key so an owner viewing "all branches" doesn't
   // see a cached single-branch slice.
   const fromKey = window ? String(window.from.getTime()) : "all";
   const toKey = window ? String(window.to.getTime()) : "all";
   const branchKey = branchId ?? ALL_BRANCHES_SENTINEL;
+  const gen = await insightsGen(tenantId);
   return cacheRemember(
-    tenantKey(tenantId, OVERVIEW_PREFIX, fromKey, toKey, branchKey),
+    tenantKey(tenantId, OVERVIEW_PREFIX, gen, fromKey, toKey, branchKey),
     INSIGHTS_TTL_SEC,
     () => computeOverview(tenantId, window, branchId),
   );

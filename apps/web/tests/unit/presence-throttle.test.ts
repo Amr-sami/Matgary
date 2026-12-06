@@ -97,6 +97,11 @@ describe("touchHeartbeat — SQL-level throttle", () => {
       UPDATE auth_devices SET last_used_at = now() - INTERVAL '120 seconds'
       WHERE id = ${DEVICE_ID}
     `);
+    // The same 120 s for the Redis presence gate (audit 2026-12, A9): it
+    // expires 60 s after a write, exactly when the SQL throttle reopens, so
+    // simulating elapsed time means expiring both.
+    const { redis } = await import("@/lib/redis");
+    await redis?.del(`presence:gate:${USER_ID}:${DEVICE_ID}`);
     const before = await row<{ last_used_at: string | null }>(db.execute(sql`
       SELECT last_used_at FROM auth_devices WHERE id = ${DEVICE_ID}
     `));
@@ -108,6 +113,27 @@ describe("touchHeartbeat — SQL-level throttle", () => {
       SELECT last_used_at FROM auth_devices WHERE id = ${DEVICE_ID}
     `));
     expect(after?.last_used_at).not.toBe(before?.last_used_at);
+  }, 20_000);
+
+  it("Redis gate (audit 2026-12, A9): 60 s after a real write, 10 s after a refused one", async () => {
+    const { touchHeartbeat } = await import("@/lib/admin/presence");
+    const { redis } = await import("@/lib/redis");
+    if (!redis) return;
+    const db = getAdminDb();
+    const gate = `presence:gate:${USER_ID}:${DEVICE_ID}`;
+    await db.execute(sql`UPDATE auth_devices SET last_used_at = now() - INTERVAL '120 seconds' WHERE id = ${DEVICE_ID}`);
+    await redis.del(gate);
+    await touchHeartbeat(USER_ID, TENANT_ID, { kind: "bearer", deviceId: DEVICE_ID });
+    const afterWrite = await redis.ttl(gate);
+    expect(afterWrite).toBeGreaterThan(55);
+    expect(afterWrite).toBeLessThanOrEqual(60);
+    // The row was just written: the DB throttle refuses, so the gate is short.
+    await redis.del(gate);
+    await touchHeartbeat(USER_ID, TENANT_ID, { kind: "bearer", deviceId: DEVICE_ID });
+    const afterRefusal = await redis.ttl(gate);
+    expect(afterRefusal).toBeGreaterThan(5);
+    expect(afterRefusal).toBeLessThanOrEqual(10);
+    await redis.del(gate);
   }, 20_000);
 
   it("never trusts a client-supplied device_id — mismatched user_id is a no-op", async () => {

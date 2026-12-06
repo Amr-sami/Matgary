@@ -9,7 +9,7 @@ import { users, tenantMembers, shopSettings, tenants, branches } from "./db/sche
 import { authConfig } from "./auth.config";
 import type { Permission } from "./permissions";
 import { logActivity } from "./repo/activity";
-import { cacheBustPrefix, cacheRemember, globalKey } from "./cache";
+import { cacheDel, cacheRemember, globalKey } from "./cache";
 import { rateLimit, rateLimitConsume } from "./ratelimit";
 import { findRecoveryCodeIndex, verifyTotp } from "./totp";
 import { logger } from "./logger";
@@ -50,7 +50,8 @@ const userContextKey = (userId: string) =>
 /** Drop the cached membership/perm bundle for a user. Call from any mutation
  *  that changes role, permission grants, tenant membership, or onboarding. */
 export async function bustUserContextCache(userId: string): Promise<void> {
-  await cacheBustPrefix(userContextKey(userId));
+  // Exact key — a direct DEL, not a SCAN over the whole keyspace (audit 2026-12, A7).
+  await cacheDel(userContextKey(userId));
 }
 
 declare module "next-auth" {

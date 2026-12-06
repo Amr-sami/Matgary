@@ -140,7 +140,9 @@ async function graphRequest<T>(
   }
 
   const startedAt = Date.now();
-  const res = await fetch(url.toString(), { method, headers, body: bodyInit });
+  // 15 s ceiling (audit 2026-12, P1-6): a Graph call that never answers
+  // fails like any other error instead of hanging the request ~5 min.
+  const res = await fetch(url.toString(), { method, headers, body: bodyInit, signal: AbortSignal.timeout(15_000) });
   const text = await res.text();
   let json: unknown = null;
   try {
