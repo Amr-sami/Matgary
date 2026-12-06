@@ -78,7 +78,7 @@ describe("customer / invoice settle amount", () => {
   });
   it("server cap (POST /api/sales/settle amount max 10,000,000) is the client ceiling", () => {
     expect(SETTLE_AMOUNT_MAX).toBe(10_000_000);
-    expect(src("app/api/sales/settle/route.ts")).toMatch(/max\(10_000_000\)/);
+    expect(src("app/api/sales/settle/route.ts")).toMatch(/max(\(|: )10_000_000/);
     expect(parseNumberField("10000000.01", SETTLE_AMOUNT_SPEC)).toMatchObject({ ok: false, error: "TOO_LARGE" });
     expect(checkSettleAmount("10,000,000", 20_000_000)).toEqual({ ok: true, amount: 10_000_000 });
   });
@@ -96,7 +96,7 @@ describe("manual customer credit (app/customers/[phone])", () => {
     expect(parseNumberField("99999999999", spec)).toMatchObject({ ok: false, error: "TOO_LARGE" });
   });
   it("reason: min 2 / max 500 like the server, inline", () => {
-    expect(src("app/api/customers/by-phone/[phone]/credit/route.ts")).toMatch(/reason: z\.string\(\)\.min\(2\)\.max\(500\)/);
+    expect(src("app/api/customers/by-phone/[phone]/credit/route.ts")).toMatch(/reason: (z\.string\(\)\.min\(2\)\.max\(500\)|zText\(500, 2\))/);
     expect(page).toMatch(/CREDIT_REASON_MIN = 2;[\s\S]*CREDIT_REASON_MAX = 500;/);
     const lim = { required: true, min: 2, max: 500 };
     expect(textErrorText("x", lim, en, "en")).toBe("Enter at least 2 characters");
@@ -120,11 +120,11 @@ describe("manual customer credit (app/customers/[phone])", () => {
 describe("suppliers", () => {
   it("text maxima equal the server schema (client/server agreement)", () => {
     const route = src("app/api/suppliers/route.ts");
-    expect(route).toMatch(/name: z\.string\(\)\.min\(1\)\.max\(120\)/);
-    expect(route).toMatch(/phone: z\.string\(\)\.max\(40\)/);
-    expect(route).toMatch(/email: z\.string\(\)\.email\(\)\.max\(120\)/);
-    expect(route).toMatch(/address: z\.string\(\)\.max\(255\)/);
-    expect(route).toMatch(/notes: z\.string\(\)\.max\(2000\)/);
+    expect(route).toMatch(/name: (z\.string\(\)\.min\(1\)\.max\(120\)|zText\(120, 1\))/);
+    expect(route).toMatch(/phone: (z\.string\(\)\.max\(40\)|zText\(40\))/);
+    expect(route).toMatch(/email: z\.string\(\)(\.trim\(\))?\.email\(\)\.max\(120\)/);
+    expect(route).toMatch(/address: (z\.string\(\)\.max\(255\)|zText\(255\))/);
+    expect(route).toMatch(/notes: (z\.string\(\)\.max\(2000\)|zText\(2000\))/);
     expect(SUPPLIER_LIMITS).toEqual({ name: 120, phone: 40, email: 120, address: 255, notes: 2000 });
   });
   it("email is checked inline; phone is LTR tel free text", () => {
@@ -152,8 +152,8 @@ describe("purchase orders", () => {
   });
   it("name / notes maxima match the server", () => {
     const route = src("app/api/purchase-orders/route.ts");
-    expect(route).toMatch(/productName: z\.string\(\)\.min\(1\)\.max\(200\)/);
-    expect(route).toMatch(/notes: z\.string\(\)\.max\(2000\)/);
+    expect(route).toMatch(/productName: (z\.string\(\)\.min\(1\)\.max\(200\)|zText\(200, 1\))/);
+    expect(route).toMatch(/notes: (z\.string\(\)\.max\(2000\)|zText\(2000\))/);
     expect([PO_NAME_MAX, PO_NOTES_MAX]).toEqual([200, 2000]);
   });
   it("server field errors map back onto the submitted line", () => {
@@ -200,11 +200,11 @@ describe("expenses & financials", () => {
   });
   it("text maxima match the server schemas", () => {
     const fin = src("app/api/financials/expenses/route.ts");
-    expect(fin).toMatch(/title: z\.string\(\)\.min\(1\)\.max\(200\)/);
-    expect(fin).toMatch(/referenceNumber: z\.string\(\)\.max\(80\)/);
-    expect(fin).toMatch(/note: z\.string\(\)\.max\(500\)/);
+    expect(fin).toMatch(/title: (z\.string\(\)\.min\(1\)\.max\(200\)|zText\(200, 1\))/);
+    expect(fin).toMatch(/referenceNumber: (z\.string\(\)\.max\(80\)|zText\(80\))/);
+    expect(fin).toMatch(/note: (z\.string\(\)\.max\(500\)|zText\(500\))/);
     expect(src("app/insights/financials/expenses/page.tsx")).toContain("{ title: 200, reference: 80, note: 500 }");
-    expect(src("app/api/financials/money-movements/route.ts")).toMatch(/description: z\.string\(\)\.max\(500\)/);
+    expect(src("app/api/financials/money-movements/route.ts")).toMatch(/description: (z\.string\(\)\.max\(500\)|zText\(500\))/);
     expect(src("app/insights/financials/money-movements/page.tsx")).toContain("DESCRIPTION_MAX = 500");
   });
   it("'today' defaults are the local calendar day", () => {
