@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { executePendingDeletions } from "@/lib/repo/tenant-deletion";
 import { rateLimit } from "@/lib/ratelimit";
 import { clientIp } from "@/lib/request-ip";
+import { withCronLock } from "@/lib/cron/lock";
 
 // H12 — daily sweep that hard-deletes any tenant past its
 // deletion_scheduled_at. Same security envelope as the other cron routes:
@@ -48,6 +49,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "rate_limited" }, { status: 429 });
   }
 
-  const result = await executePendingDeletions();
-  return NextResponse.json({ ok: true, purged: result.purged });
+  // One run at a time (audit 2026-12, P2): the jobs below send messages or
+  // write data with check-then-act dedupe, so an overlapping run could repeat
+  // them. Lease renewed every 60 s while alive; expires 10 min after a crash.
+  const outcome = await withCronLock("tenant-deletion", 10 * 60_000, async () => {
+    const result = await executePendingDeletions();
+    return NextResponse.json({ ok: true, purged: result.purged });
+  });
+  if (!outcome.ran) return NextResponse.json({ skipped: "already_running" });
+  return outcome.value;
 }

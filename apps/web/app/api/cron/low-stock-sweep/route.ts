@@ -18,6 +18,7 @@ import { guardCronRequest } from "@/lib/cron/auth";
 import { fanoutEvent } from "@/lib/notifications/dispatch";
 import { listOwnerUserIds, wasAlreadyDispatched } from "@/lib/notifications/dedupe";
 import { logger } from "@/lib/logger";
+import { withCronLock } from "@/lib/cron/lock";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,81 +35,88 @@ async function localDate(tz: string): Promise<string | null> {
 export async function POST(req: NextRequest) {
   const blocked = await guardCronRequest(req, { bucket: "cron.low_stock_sweep" });
   if (blocked) return blocked;
+  // One run at a time (audit 2026-12, P2): the jobs below send messages or
+  // write data with check-then-act dedupe, so an overlapping run could repeat
+  // them. Lease renewed every 60 s while alive; expires 10 min after a crash.
+  const outcome = await withCronLock("low-stock-sweep", 10 * 60_000, async () => {
 
-  const tenantRows = await db
-    .select({ id: tenants.id, tz: tenants.timezone })
-    .from(tenants)
-    .where(sql`${tenants.suspendedAt} IS NULL`);
+    const tenantRows = await db
+      .select({ id: tenants.id, tz: tenants.timezone })
+      .from(tenants)
+      .where(sql`${tenants.suspendedAt} IS NULL`);
 
-  let fanned = 0;
-  let deduped = 0;
-  let failed = 0;
+    let fanned = 0;
+    let deduped = 0;
+    let failed = 0;
 
-  for (const t of tenantRows) {
-    try {
-      const date = await localDate(t.tz);
-      if (!date) continue;
-      // Period boundary for dedupe: midnight local, best-approximated as
-      // UTC start-of-day of the same `YYYY-MM-DD`. A tiny window of
-      // overlap at the TZ boundary is acceptable (we'd rather over-dedupe
-      // than double-buzz the owner).
-      const since = new Date(`${date}T00:00:00.000Z`);
+    for (const t of tenantRows) {
+      try {
+        const date = await localDate(t.tz);
+        if (!date) continue;
+        // Period boundary for dedupe: midnight local, best-approximated as
+        // UTC start-of-day of the same `YYYY-MM-DD`. A tiny window of
+        // overlap at the TZ boundary is acceptable (we'd rather over-dedupe
+        // than double-buzz the owner).
+        const since = new Date(`${date}T00:00:00.000Z`);
 
-      const owners = await listOwnerUserIds(t.id);
-      if (owners.length === 0) continue;
+        const owners = await listOwnerUserIds(t.id);
+        if (owners.length === 0) continue;
 
-      // `products` is RLS-scoped — this read must run inside withTenant.
-      const low = await withTenant(t.id, (tx) =>
-        tx
-          .select({
-            id: products.id,
-            name: products.name,
-            quantity: products.quantity,
-            threshold: products.lowStockThreshold,
-          })
-          .from(products)
-          .where(
-            and(
-              eq(products.tenantId, t.id),
-              lte(products.quantity, products.lowStockThreshold),
+        // `products` is RLS-scoped — this read must run inside withTenant.
+        const low = await withTenant(t.id, (tx) =>
+          tx
+            .select({
+              id: products.id,
+              name: products.name,
+              quantity: products.quantity,
+              threshold: products.lowStockThreshold,
+            })
+            .from(products)
+            .where(
+              and(
+                eq(products.tenantId, t.id),
+                lte(products.quantity, products.lowStockThreshold),
+              ),
             ),
-          ),
-      );
-      if (low.length === 0) continue;
+        );
+        if (low.length === 0) continue;
 
-      for (const p of low) {
-        const link = `/inventory/${p.id}?lowStock=${date}`;
-        // One recipient is enough to decide — all owners share the dedupe
-        // bucket (one notification row per owner, one dispatch per product
-        // per day).
-        const already = await wasAlreadyDispatched({
-          tenantId: t.id,
-          userId: owners[0]!,
-          kind: "low_stock",
-          link,
-          since,
-        });
-        if (already) {
-          deduped += 1;
-          continue;
+        for (const p of low) {
+          const link = `/inventory/${p.id}?lowStock=${date}`;
+          // One recipient is enough to decide — all owners share the dedupe
+          // bucket (one notification row per owner, one dispatch per product
+          // per day).
+          const already = await wasAlreadyDispatched({
+            tenantId: t.id,
+            userId: owners[0]!,
+            kind: "low_stock",
+            link,
+            since,
+          });
+          if (already) {
+            deduped += 1;
+            continue;
+          }
+          await fanoutEvent(t.id, null, "inventory.low_stock", {
+            productName: p.name,
+            remainingQty: p.quantity,
+            threshold: p.threshold,
+            link,
+          });
+          fanned += 1;
         }
-        await fanoutEvent(t.id, null, "inventory.low_stock", {
-          productName: p.name,
-          remainingQty: p.quantity,
-          threshold: p.threshold,
-          link,
+      } catch (err) {
+        failed += 1;
+        logger.error({
+          event: "cron.low_stock_sweep.tenant_failed",
+          tenantId: t.id,
+          reason: err instanceof Error ? err.message : String(err),
         });
-        fanned += 1;
       }
-    } catch (err) {
-      failed += 1;
-      logger.error({
-        event: "cron.low_stock_sweep.tenant_failed",
-        tenantId: t.id,
-        reason: err instanceof Error ? err.message : String(err),
-      });
     }
-  }
 
-  return NextResponse.json({ tenants: tenantRows.length, fanned, deduped, failed });
+    return NextResponse.json({ tenants: tenantRows.length, fanned, deduped, failed });
+  });
+  if (!outcome.ran) return NextResponse.json({ skipped: "already_running" });
+  return outcome.value;
 }

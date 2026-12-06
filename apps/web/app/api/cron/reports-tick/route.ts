@@ -28,6 +28,7 @@ import { listOwnerUserIds, wasAlreadyDispatched } from "@/lib/notifications/dedu
 import { logger } from "@/lib/logger";
 import { sendStoreReportEmail } from "@/lib/reports/send-report";
 import type { ReportPeriod } from "@/lib/reports/store-report";
+import { withCronLock } from "@/lib/cron/lock";
 
 /** Defaults when a tenant has no tenant_report_settings row yet. These
  *  match the row's column defaults verbatim so the behavior is identical
@@ -151,130 +152,137 @@ async function emailReport(tenantId: string, period: ReportPeriod): Promise<void
 export async function POST(req: NextRequest) {
   const blocked = await guardCronRequest(req, { bucket: "cron.reports_tick" });
   if (blocked) return blocked;
+  // One run at a time (audit 2026-12, P2): the jobs below send messages or
+  // write data with check-then-act dedupe, so an overlapping run could repeat
+  // them. Lease renewed every 60 s while alive; expires 10 min after a crash.
+  const outcome = await withCronLock("reports-tick", 10 * 60_000, async () => {
 
-  const tenantRows = await db
-    .select({ id: tenants.id, tz: tenants.timezone })
-    .from(tenants)
-    .where(sql`${tenants.suspendedAt} IS NULL`);
+    const tenantRows = await db
+      .select({ id: tenants.id, tz: tenants.timezone })
+      .from(tenants)
+      .where(sql`${tenants.suspendedAt} IS NULL`);
 
-  let daily = 0;
-  let weekly = 0;
-  let monthly = 0;
-  let deduped = 0;
-  let failed = 0;
+    let daily = 0;
+    let weekly = 0;
+    let monthly = 0;
+    let deduped = 0;
+    let failed = 0;
 
-  for (const t of tenantRows) {
-    try {
-      const local = await localTime(t.tz);
-      if (!local) continue;
+    for (const t of tenantRows) {
+      try {
+        const local = await localTime(t.tz);
+        if (!local) continue;
 
-      // Config lookup — defaults when no row exists so existing tenants
-      // keep working without a backfill.
-      const [cfg] = await db
-        .select()
-        .from(tenantReportSettings)
-        .where(eq(tenantReportSettings.tenantId, t.id))
-        .limit(1);
-      const c = cfg ?? DEFAULT_REPORT_CONFIG;
+        // Config lookup — defaults when no row exists so existing tenants
+        // keep working without a backfill.
+        const [cfg] = await db
+          .select()
+          .from(tenantReportSettings)
+          .where(eq(tenantReportSettings.tenantId, t.id))
+          .limit(1);
+        const c = cfg ?? DEFAULT_REPORT_CONFIG;
 
-      const owners = await listOwnerUserIds(t.id);
-      if (owners.length === 0) continue;
+        const owners = await listOwnerUserIds(t.id);
+        if (owners.length === 0) continue;
 
-      // Helper: preview the period revenue + sales for the notification
-      // body. Best-effort; a preview failure never blocks the fanout.
-      const loadPreview = async (
-        from: Date,
-        to: Date,
-      ): Promise<{ totalRevenueEgp: number | null; salesCount: number | null }> => {
-        try {
-          const ov = await loadInsightsOverview(t.id, { from, to }, null);
-          return {
-            totalRevenueEgp: Math.round(ov.metrics.totalRevenue),
-            salesCount: ov.metrics.totalSales,
-          };
-        } catch {
-          return { totalRevenueEgp: null, salesCount: null };
+        // Helper: preview the period revenue + sales for the notification
+        // body. Best-effort; a preview failure never blocks the fanout.
+        const loadPreview = async (
+          from: Date,
+          to: Date,
+        ): Promise<{ totalRevenueEgp: number | null; salesCount: number | null }> => {
+          try {
+            const ov = await loadInsightsOverview(t.id, { from, to }, null);
+            return {
+              totalRevenueEgp: Math.round(ov.metrics.totalRevenue),
+              salesCount: ov.metrics.totalSales,
+            };
+          } catch {
+            return { totalRevenueEgp: null, salesCount: null };
+          }
+        };
+
+        // Helper: check dedupe for every owner and decide whether to fanout.
+        const dedupeAll = async (kind: "report", link: string, since: Date): Promise<boolean> => {
+          let fired = false;
+          for (const userId of owners) {
+            const already = await wasAlreadyDispatched({
+              tenantId: t.id,
+              userId,
+              kind,
+              link,
+              since,
+            });
+            if (already) deduped += 1;
+            else fired = true;
+          }
+          return fired;
+        };
+
+        // ── Daily (configured hour:minute) ─────────────────────────────────
+        if (c.dailyEnabled && withinTickWindow(local.hour, local.minute, c.dailyHour, c.dailyMinute)) {
+          const day = dayBefore(local.year, local.month, local.day);
+          const link = `/reports/daily?period=${encodeURIComponent(day.period)}`;
+          const preview = await loadPreview(day.from, day.to);
+          if (await dedupeAll("report", link, day.from)) {
+            await fanoutEvent(t.id, null, "report.daily", {
+              period: day.period,
+              totalRevenueEgp: preview.totalRevenueEgp,
+              salesCount: preview.salesCount,
+              link,
+            });
+            daily += 1;
+            await emailReport(t.id, "daily");
+          }
         }
-      };
 
-      // Helper: check dedupe for every owner and decide whether to fanout.
-      const dedupeAll = async (kind: "report", link: string, since: Date): Promise<boolean> => {
-        let fired = false;
-        for (const userId of owners) {
-          const already = await wasAlreadyDispatched({
-            tenantId: t.id,
-            userId,
-            kind,
-            link,
-            since,
-          });
-          if (already) deduped += 1;
-          else fired = true;
+        // ── Weekly (configured dow + hour:minute) ──────────────────────────
+        if (c.weeklyEnabled && local.jsDow === c.weeklyDow &&
+            withinTickWindow(local.hour, local.minute, c.weeklyHour, c.weeklyMinute)) {
+          const week = isoWeekBefore(local.year, local.week);
+          const link = `/reports/weekly?period=${encodeURIComponent(week.period)}`;
+          const preview = await loadPreview(week.from, week.to);
+          if (await dedupeAll("report", link, week.from)) {
+            await fanoutEvent(t.id, null, "report.weekly", {
+              period: week.period,
+              totalRevenueEgp: preview.totalRevenueEgp,
+              salesCount: preview.salesCount,
+              link,
+            });
+            weekly += 1;
+            await emailReport(t.id, "weekly");
+          }
         }
-        return fired;
-      };
 
-      // ── Daily (configured hour:minute) ─────────────────────────────────
-      if (c.dailyEnabled && withinTickWindow(local.hour, local.minute, c.dailyHour, c.dailyMinute)) {
-        const day = dayBefore(local.year, local.month, local.day);
-        const link = `/reports/daily?period=${encodeURIComponent(day.period)}`;
-        const preview = await loadPreview(day.from, day.to);
-        if (await dedupeAll("report", link, day.from)) {
-          await fanoutEvent(t.id, null, "report.daily", {
-            period: day.period,
-            totalRevenueEgp: preview.totalRevenueEgp,
-            salesCount: preview.salesCount,
-            link,
-          });
-          daily += 1;
-          await emailReport(t.id, "daily");
+        // ── Monthly (configured day-of-month + hour:minute) ───────────────
+        if (c.monthlyEnabled && local.day === c.monthlyDay &&
+            withinTickWindow(local.hour, local.minute, c.monthlyHour, c.monthlyMinute)) {
+          const month = monthBefore(local.year, local.month);
+          const link = `/reports/monthly?period=${encodeURIComponent(month.period)}`;
+          const preview = await loadPreview(month.from, month.to);
+          if (await dedupeAll("report", link, month.from)) {
+            await fanoutEvent(t.id, null, "report.monthly", {
+              period: month.period,
+              totalRevenueEgp: preview.totalRevenueEgp,
+              salesCount: preview.salesCount,
+              link,
+            });
+            monthly += 1;
+            await emailReport(t.id, "monthly");
+          }
         }
+      } catch (err) {
+        failed += 1;
+        logger.error({
+          event: "cron.reports_tick.tenant_failed",
+          tenantId: t.id,
+          reason: err instanceof Error ? err.message : String(err),
+        });
       }
-
-      // ── Weekly (configured dow + hour:minute) ──────────────────────────
-      if (c.weeklyEnabled && local.jsDow === c.weeklyDow &&
-          withinTickWindow(local.hour, local.minute, c.weeklyHour, c.weeklyMinute)) {
-        const week = isoWeekBefore(local.year, local.week);
-        const link = `/reports/weekly?period=${encodeURIComponent(week.period)}`;
-        const preview = await loadPreview(week.from, week.to);
-        if (await dedupeAll("report", link, week.from)) {
-          await fanoutEvent(t.id, null, "report.weekly", {
-            period: week.period,
-            totalRevenueEgp: preview.totalRevenueEgp,
-            salesCount: preview.salesCount,
-            link,
-          });
-          weekly += 1;
-          await emailReport(t.id, "weekly");
-        }
-      }
-
-      // ── Monthly (configured day-of-month + hour:minute) ───────────────
-      if (c.monthlyEnabled && local.day === c.monthlyDay &&
-          withinTickWindow(local.hour, local.minute, c.monthlyHour, c.monthlyMinute)) {
-        const month = monthBefore(local.year, local.month);
-        const link = `/reports/monthly?period=${encodeURIComponent(month.period)}`;
-        const preview = await loadPreview(month.from, month.to);
-        if (await dedupeAll("report", link, month.from)) {
-          await fanoutEvent(t.id, null, "report.monthly", {
-            period: month.period,
-            totalRevenueEgp: preview.totalRevenueEgp,
-            salesCount: preview.salesCount,
-            link,
-          });
-          monthly += 1;
-          await emailReport(t.id, "monthly");
-        }
-      }
-    } catch (err) {
-      failed += 1;
-      logger.error({
-        event: "cron.reports_tick.tenant_failed",
-        tenantId: t.id,
-        reason: err instanceof Error ? err.message : String(err),
-      });
     }
-  }
 
-  return NextResponse.json({ tenants: tenantRows.length, daily, weekly, monthly, deduped, failed });
+    return NextResponse.json({ tenants: tenantRows.length, daily, weekly, monthly, deduped, failed });
+  });
+  if (!outcome.ran) return NextResponse.json({ skipped: "already_running" });
+  return outcome.value;
 }

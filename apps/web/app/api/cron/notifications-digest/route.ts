@@ -17,6 +17,7 @@ import {
 } from "@/lib/notifications/dispatch";
 import { EVENT_LABELS, isNotificationEventType } from "@/lib/notifications/event-types";
 import { clientIp } from "@/lib/request-ip";
+import { withCronLock } from "@/lib/cron/lock";
 
 // Daily digest cron. Drains `notification_digest_queue` — every row is a
 // buffered event a user opted to receive as an end-of-day summary instead of
@@ -64,37 +65,44 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   void recordCronRun(req.nextUrl.pathname);
+  // One run at a time (audit 2026-12, P2): the jobs below send messages or
+  // write data with check-then-act dedupe, so an overlapping run could repeat
+  // them. Lease renewed every 60 s while alive; expires 10 min after a crash.
+  const outcome = await withCronLock("notifications-digest", 10 * 60_000, async () => {
 
-  const tenantRows = await db
-    .select({ id: tenants.id, name: tenants.name })
-    .from(tenants);
+    const tenantRows = await db
+      .select({ id: tenants.id, name: tenants.name })
+      .from(tenants);
 
-  let emailsSent = 0;
-  let rowsMarked = 0;
-  let failures = 0;
+    let emailsSent = 0;
+    let rowsMarked = 0;
+    let failures = 0;
 
-  for (const t of tenantRows) {
-    try {
-      const perTenant = await drainTenant(t.id, t.name ?? "");
-      emailsSent += perTenant.emailsSent;
-      rowsMarked += perTenant.rowsMarked;
-    } catch (err) {
-      failures += 1;
-      logger.error({
-        event: "notif.digest_tenant_failed",
-        tenantId: t.id,
-        reason: err instanceof Error ? err.message : String(err),
-      });
+    for (const t of tenantRows) {
+      try {
+        const perTenant = await drainTenant(t.id, t.name ?? "");
+        emailsSent += perTenant.emailsSent;
+        rowsMarked += perTenant.rowsMarked;
+      } catch (err) {
+        failures += 1;
+        logger.error({
+          event: "notif.digest_tenant_failed",
+          tenantId: t.id,
+          reason: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
-  }
 
-  return NextResponse.json({
-    ok: true,
-    tenants: tenantRows.length,
-    emailsSent,
-    rowsMarked,
-    failures,
+    return NextResponse.json({
+      ok: true,
+      tenants: tenantRows.length,
+      emailsSent,
+      rowsMarked,
+      failures,
+    });
   });
+  if (!outcome.ran) return NextResponse.json({ skipped: "already_running" });
+  return outcome.value;
 }
 
 interface QueueRow {
