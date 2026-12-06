@@ -15,6 +15,7 @@ import { requirePermission } from "@/lib/api/auth-helpers";
 import { withTenant } from "@/lib/db";
 import { tenants } from "@/lib/db/schema";
 import { getCountReport } from "@/lib/repo/inventory-counts";
+import { moneyVisibility, redactCountReport } from "@/lib/finance/visibility";
 import {
   generateInventoryCountPdf,
   inventoryCountPdfFilename,
@@ -41,8 +42,10 @@ export async function GET(
   if (!r.ok) return r.response;
   const { id } = await params;
 
-  const report = await getCountReport(r.ctx.tenantId, id);
-  if (!report) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  const full = await getCountReport(r.ctx.tenantId, id);
+  if (!full) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  // SEC-09: value impact (cost-based) only for view_cost holders.
+  const report = redactCountReport(full, moneyVisibility(r.ctx));
 
   const [tenant] = await withTenant(r.ctx.tenantId, (tx) =>
     tx

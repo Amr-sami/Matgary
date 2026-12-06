@@ -42,6 +42,7 @@ import {
   SkeletonStatCard,
 } from "@/components/ui/skeleton";
 import { t } from "@/i18n";
+import { useMoneyVisibility } from "@/lib/money-visibility";
 
 /** History rows shown before the first "show more"; each tap adds another page. */
 const HISTORY_PAGE = 30;
@@ -118,8 +119,10 @@ export default function ProductDetailScreen() {
     enabled: id.length > 0,
   });
 
-  // The API omits costPrice when none is set; normalise to 0 so the cost
-  // field, margin and stock value never render "undefined" / NaN.
+  // The API omits costPrice when none is set — and always for callers
+  // without view_cost (SEC-09); normalise to 0 so the math never renders
+  // "undefined" / NaN, and hide the cost figures below when !showCost.
+  const showCost = useMoneyVisibility().cost;
   const product = useMemo(() => {
     const p = (productsQ.data ?? []).find((x) => x.id === id);
     return p ? { ...p, costPrice: Number(p.costPrice) || 0 } : null;
@@ -265,7 +268,7 @@ export default function ProductDetailScreen() {
     // and the web's edit form does the same.
     const body: catalog.UpdateProductInput = {};
     if (priceN !== null && priceN !== product.price) body.price = priceN;
-    if (costN !== null && costN !== product.costPrice) body.costPrice = costN;
+    if (showCost && costN !== null && costN !== product.costPrice) body.costPrice = costN;
     if (thresholdN !== null && thresholdN !== product.lowStockThreshold) {
       body.lowStockThreshold = thresholdN;
     }
@@ -390,7 +393,7 @@ export default function ProductDetailScreen() {
             <StatCard title={t("app.inventory.addProduct.step3.fields.price")} value={money(product.price)} icon={Tag} color="accent" />
             <StatCard
               title={t("app.activityLabels.fieldNames.costPrice")}
-              value={money(product.costPrice)}
+              value={showCost ? money(product.costPrice) : "—"}
               icon={Coins}
               color="accent"
             />
@@ -404,7 +407,7 @@ export default function ProductDetailScreen() {
             />
             <StatCard
               title={t("app.inventory.summary.stockValue")}
-              value={money(product.costPrice * product.quantity)}
+              value={showCost ? money(product.costPrice * product.quantity) : "—"}
               icon={Wallet}
               color="accent"
             />
@@ -487,8 +490,8 @@ export default function ProductDetailScreen() {
             <View style={styles.details}>
               <Detail
                 label={t("app.inventory.table.col.margin")}
-                value={t("mobile.product.margin", { amount: money(margin), pct: marginPct })}
-                tone={margin > 0 ? "success" : margin < 0 ? "danger" : "default"}
+                value={showCost ? t("mobile.product.margin", { amount: money(margin), pct: marginPct }) : "—"}
+                tone={!showCost ? "default" : margin > 0 ? "success" : margin < 0 ? "danger" : "default"}
               />
               <Detail
                 label={t("app.inventory.editForm.fields.lowStockThreshold")}
@@ -588,16 +591,18 @@ export default function ProductDetailScreen() {
           keyboardType="decimal-pad"
           ltr
         />
-        <Field
-          label={t("app.inventory.editForm.fields.costPrice")}
-          value={cost}
-          onChangeText={(v) => {
-            setEditError(null);
-            setCost(v);
-          }}
-          keyboardType="decimal-pad"
-          ltr
-        />
+        {showCost ? (
+          <Field
+            label={t("app.inventory.editForm.fields.costPrice")}
+            value={cost}
+            onChangeText={(v) => {
+              setEditError(null);
+              setCost(v);
+            }}
+            keyboardType="decimal-pad"
+            ltr
+          />
+        ) : null}
         <Field
           label={t("app.inventory.editForm.fields.lowStockThreshold")}
           value={threshold}

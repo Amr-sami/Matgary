@@ -13,6 +13,7 @@ import { logActivity } from "@/lib/repo/activity";
 import { normalizeEgyptPhone } from "@/lib/validators/egypt";
 import { isDomainError, domainErrorBody } from "@/lib/errors";
 import { checkTenantRateLimit } from "@/lib/api/tenant-rate-limit";
+import { seesCost, stripCost } from "@/lib/finance/visibility";
 
 export async function GET(req: NextRequest) {
   const r = await requireTenant();
@@ -46,7 +47,8 @@ export async function GET(req: NextRequest) {
       collectionStatus: (statusRaw as CollectionStatusFilter | null) ?? null,
     });
     return NextResponse.json({
-      data: page.data,
+      // SEC-09: costPriceAtSale only for view_cost holders.
+      data: seesCost(r.ctx) ? page.data : stripCost(page.data),
       nextCursor: page.nextCursor,
       branchId: filter.branchId,
     });
@@ -68,9 +70,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ data, branchId: filter.branchId });
   }
   const range = resolveRange(req);
-  const data = range
+  const rows = range
     ? await listSales(r.ctx.tenantId, filter.branchId, range.since, range.until)
     : await listSales(r.ctx.tenantId, filter.branchId, resolveSinceWindow(req, { defaultDays: 60 }));
+  // SEC-09: costPriceAtSale only for view_cost holders.
+  const data = seesCost(r.ctx) ? rows : stripCost(rows);
   return NextResponse.json({ data, branchId: filter.branchId });
 }
 

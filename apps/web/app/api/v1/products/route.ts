@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { requireTenantWithBranch } from "@/lib/api/auth-helpers";
+import { seesCost, stripCost } from "@/lib/finance/visibility";
 import {
   findProductBySku,
   listProductsPage,
@@ -94,8 +95,10 @@ export async function GET(req: NextRequest) {
     // normal first half of the add-product flow — the POS offers to create one.
     // A 404 would make every native HTTP layer treat it as a failure and
     // trigger retry/offline handling for a perfectly successful lookup.
+    // SEC-09: costPrice only for view_cost holders (owner implicit).
+    const chosen = match.chosen ? [match.chosen] : [];
     return NextResponse.json({
-      data: match.chosen ? [match.chosen] : [],
+      data: seesCost(r.ctx) ? chosen : stripCost(chosen),
       nextCursor: null,
       // The true match count IN THIS BRANCH, which can exceed data.length: two
       // branch-local rows can share a barcode. The POS shows the one we picked
@@ -129,7 +132,8 @@ export async function GET(req: NextRequest) {
   });
 
   return NextResponse.json({
-    data,
+    // SEC-09: costPrice only for view_cost holders (owner implicit).
+    data: seesCost(r.ctx) ? data : stripCost(data),
     nextCursor: hasMore ? encodeCursor(data[data.length - 1]!) : null,
     // Total across the whole filtered set, not the page — the POS renders
     // "12 نتيجة" without walking every page.

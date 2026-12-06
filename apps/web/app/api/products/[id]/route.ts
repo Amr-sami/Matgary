@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requirePermissionAudited } from "@/lib/api/auth-helpers";
 import { deleteProduct, updateProduct } from "@/lib/repo/catalog";
 import { logActivity } from "@/lib/repo/activity";
+import { seesCost } from "@/lib/finance/visibility";
 
 const patchSchema = z.object({
   name: z.string().min(1).max(200).optional(),
@@ -52,7 +53,12 @@ export async function PATCH(
     // Shape is checked by zod; the tenant segment must be the caller's own.
     return NextResponse.json({ error: "رابط الصورة غير صالح" }, { status: 400 });
   }
-  if (!(await updateProduct(r.ctx.tenantId, id, parsed.data))) return notFound();
+  // SEC-09: cost is view_cost-only. A caller without it never received
+  // costPrice, so whatever it sends (a stale value, or null from an absent
+  // form field) is dropped — the stored cost is kept, never wiped.
+  const patch = { ...parsed.data };
+  if (!seesCost(r.ctx)) delete patch.costPrice;
+  if (!(await updateProduct(r.ctx.tenantId, id, patch))) return notFound();
   logActivity({
     tenantId: r.ctx.tenantId,
     actorUserId: r.ctx.userId,
@@ -61,7 +67,7 @@ export async function PATCH(
     entityType: "product",
     entityId: id,
     entityLabel: parsed.data.name ?? null,
-    metadata: { changed: Object.keys(parsed.data) },
+    metadata: { changed: Object.keys(patch) },
   });
   return NextResponse.json({ ok: true });
 }

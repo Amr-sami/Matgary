@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission } from "@/lib/api/auth-helpers";
 import { getCountReport } from "@/lib/repo/inventory-counts";
+import { moneyVisibility, redactCountReport } from "@/lib/finance/visibility";
 
 export async function GET(
   _req: NextRequest,
@@ -16,5 +17,6 @@ export async function GET(
   const { id } = await params;
   const report = await getCountReport(r.ctx.tenantId, id);
   if (!report) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
-  return NextResponse.json(report);
+  // SEC-09: value impact is stock delta × cost price → view_cost only.
+  return NextResponse.json(redactCountReport(report, moneyVisibility(r.ctx)));
 }

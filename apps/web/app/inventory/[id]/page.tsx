@@ -231,6 +231,9 @@ export default function ProductDetailPage({
     );
   }
 
+  // SEC-09: callers without view_cost get no costPrice → "—" for cost,
+  // margin and stock value instead of a fake 0 cost.
+  const hasCost = product.costPrice !== undefined;
   const cost = product.costPrice ?? 0;
   const out = product.quantity === 0;
   const low = product.quantity > 0 && product.quantity <= product.lowStockThreshold;
@@ -248,10 +251,12 @@ export default function ProductDetailPage({
   const details: Array<{ label: string; value: string; tone?: string; ltr?: boolean }> = [
     {
       label: t.margin,
-      value: t.marginValue
-        .replace("{amount}", formatCurrency(margin, locale))
-        .replace("{pct}", String(marginPct)),
-      tone: margin > 0 ? "text-success" : margin < 0 ? "text-danger" : undefined,
+      value: hasCost
+        ? t.marginValue
+            .replace("{amount}", formatCurrency(margin, locale))
+            .replace("{pct}", String(marginPct))
+        : "—",
+      tone: !hasCost ? undefined : margin > 0 ? "text-success" : margin < 0 ? "text-danger" : undefined,
     },
     { label: t.lowStockThreshold, value: String(product.lowStockThreshold) },
     { label: t.category, value: catLabel && catLabel !== "—" ? catLabel : t.uncategorized },
@@ -325,13 +330,13 @@ export default function ProductDetailPage({
         {/* Figures */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <Stat label={t.price} value={formatCurrency(product.price, locale)} />
-          <Stat label={t.cost} value={formatCurrency(cost, locale)} />
+          <Stat label={t.cost} value={hasCost ? formatCurrency(cost, locale) : "—"} />
           <Stat
             label={t.quantity}
             value={String(product.quantity)}
             tone={out || low ? "text-danger" : undefined}
           />
-          <Stat label={t.stockValue} value={formatCurrency(cost * product.quantity, locale)} />
+          <Stat label={t.stockValue} value={hasCost ? formatCurrency(cost * product.quantity, locale) : "—"} />
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

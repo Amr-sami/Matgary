@@ -50,6 +50,7 @@ import {
 } from "@/lib/api/products";
 import { useCategories } from "@/hooks/useCategories";
 import { productsToCsv, downloadCsv } from "@/lib/csv";
+import { useMoneyVisibility } from "@/lib/finance/use-money-visibility";
 import type { Product, Category, Gender } from "@/lib/types";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
 
@@ -57,6 +58,8 @@ export function InventoryClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const dict = useDictionary();
+  // SEC-09: CSV drops cost columns for callers without view_cost.
+  const showCost = useMoneyVisibility().cost;
   const t = dict.app.inventory;
   const { products, loading, refresh: refreshProducts } = useProducts();
   const { sales } = useSales();
@@ -357,10 +360,10 @@ export function InventoryClient() {
   );
 
   const handleExportCsv = useCallback(() => {
-    const csv = productsToCsv(filteredProducts);
+    const csv = productsToCsv(filteredProducts, showCost);
     const date = new Date().toISOString().slice(0, 10);
     downloadCsv(`inventory-${date}.csv`, csv);
-  }, [filteredProducts]);
+  }, [filteredProducts, showCost]);
 
   const handleBulkAction = useCallback(
     async (action: BulkAction) => {
@@ -401,7 +404,7 @@ export function InventoryClient() {
             setToast({ type: "success", message: t.toast.locationUpdated.replace("{n}", n) });
             break;
           case "exportCsv": {
-            const csv = productsToCsv(items);
+            const csv = productsToCsv(items, showCost);
             const date = new Date().toISOString().slice(0, 10);
             downloadCsv(`inventory-selected-${date}.csv`, csv);
             break;
@@ -412,7 +415,7 @@ export function InventoryClient() {
         setToast({ type: "error", message: e.message || t.toast.actionFailed });
       }
     },
-    [selectedIds, filteredProducts, refreshProducts, t.toast],
+    [selectedIds, filteredProducts, refreshProducts, t.toast, showCost],
   );
 
   const handleBulkDeleteConfirm = useCallback(async () => {

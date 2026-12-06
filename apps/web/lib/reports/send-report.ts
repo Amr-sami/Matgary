@@ -28,6 +28,33 @@ export async function storeEmailRecipients(tenantId: string): Promise<string[]> 
     .filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
 }
 
+/**
+ * Same audience as `storeEmailRecipients`, with each address's `view_cost`
+ * (owner implicit). Used by emails whose content carries unit cost (the
+ * stock-count result: value impact = delta × cost price, SEC-09).
+ */
+export async function storeEmailAudience(
+  tenantId: string,
+): Promise<Array<{ email: string; seesCost: boolean }>> {
+  const rows = (await withTenant(tenantId, (tx) =>
+    tx.execute(sql`
+      select lower(u.email) as email,
+             bool_or(m.role = 'owner' or 'view_cost' = any(m.permissions)) as sees_cost
+      from tenant_members m
+      join users u on u.id = m.user_id
+      where m.tenant_id = ${tenantId}
+        and (m.role = 'owner' or 'view_profit' = any(m.permissions))
+      group by lower(u.email)`),
+  )) as unknown;
+  const list = (Array.isArray(rows) ? rows : ((rows as { rows?: unknown[] })?.rows ?? [])) as Array<{
+    email: string | null;
+    sees_cost: boolean | null;
+  }>;
+  return list
+    .map((r) => ({ email: (r.email ?? "").trim(), seesCost: r.sees_cost === true }))
+    .filter((r) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r.email));
+}
+
 const SUBJECT: Record<ReportPeriod, string> = {
   daily: "التقرير اليومي",
   weekly: "التقرير الأسبوعي",

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePermissionAudited, requireTenant } from "@/lib/api/auth-helpers";
 import { getSaleById, updateSale, voidSale } from "@/lib/repo/operations";
+import { seesCost, stripCost } from "@/lib/finance/visibility";
 
 // C20 — an id that cannot exist (not a uuid) and one that does not exist both
 // answer 404 NOT_FOUND. Without the uuid gate Postgres refuses the `id = $2`
@@ -21,7 +22,8 @@ export async function GET(
   if (!idSchema.safeParse(id).success) return notFound();
   const sale = await getSaleById(r.ctx.tenantId, id);
   if (!sale) return notFound();
-  return NextResponse.json({ data: sale });
+  // SEC-09: costPriceAtSale only for view_cost holders.
+  return NextResponse.json({ data: seesCost(r.ctx) ? sale : stripCost(sale) });
 }
 
 const patchSchema = z.object({

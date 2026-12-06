@@ -4,6 +4,7 @@ import type { Product } from "@/lib/types";
 import { ProductTableRow } from "./ProductTableRow";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency } from "@/lib/i18n/format";
+import { useMoneyVisibility } from "@/lib/finance/use-money-visibility";
 
 interface ProductTableProps {
   products: Product[];
@@ -33,6 +34,8 @@ export function ProductTable({
   const dict = useDictionary();
   const locale = useLocale();
   const t = dict.app.inventory.table;
+  // SEC-09: cost is absent for callers without view_cost — show "—", not 0.
+  const showCost = useMoneyVisibility().cost;
   const totalQty = products.reduce((s, p) => s + p.quantity, 0);
   const totalStockValue = products.reduce(
     (s, p) => s + p.quantity * (p.costPrice || 0),
@@ -101,7 +104,7 @@ export function ProductTable({
                 <span className="text-text-secondary">{t.footer.retailValueLabel}{" "}</span>
                 {formatCurrency(totalRetailValue, locale)}
               </td>
-              <td className="px-4 py-3">{formatCurrency(totalStockValue, locale)}</td>
+              <td className="px-4 py-3">{showCost ? formatCurrency(totalStockValue, locale) : "—"}</td>
               <td className="px-4 py-3" colSpan={2} />
             </tr>
           </tfoot>

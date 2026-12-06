@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireTenant } from "@/lib/api/auth-helpers";
 import { resolveBranchFilter } from "@/lib/api/branch-context";
 import { getInvoiceLines, getSalesHistory } from "@/lib/repo/sales-history";
+import { moneyVisibility, redactSalesHistory, seesCost, stripCost } from "@/lib/finance/visibility";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -92,7 +93,12 @@ export async function POST(req: NextRequest) {
     dayCompare: b.dayCompare,
     selectedIds: b.selectedIds ?? [],
   });
-  return NextResponse.json({ data, branchId: filter.branchId });
+  // SEC-09: per-line cost and the cost-derived profit/loss cards are unit
+  // money (the filters can narrow the set to a single line).
+  return NextResponse.json({
+    data: redactSalesHistory(data, moneyVisibility(s.ctx)),
+    branchId: filter.branchId,
+  });
 }
 
 export async function GET(req: NextRequest) {
@@ -102,6 +108,7 @@ export async function GET(req: NextRequest) {
   if (!filter.ok) return NextResponse.json({ error: filter.error }, { status: filter.status });
   const invoice = req.nextUrl.searchParams.get("invoice");
   if (!invoice || invoice.length > 40) return NextResponse.json({ error: "invalid invoice" }, { status: 400 });
-  const data = await getInvoiceLines(s.ctx.tenantId, filter.branchId, resolveAsOf(req.nextUrl.searchParams.get("asOf")), invoice);
+  const lines = await getInvoiceLines(s.ctx.tenantId, filter.branchId, resolveAsOf(req.nextUrl.searchParams.get("asOf")), invoice);
+  const data = seesCost(s.ctx) ? lines : stripCost(lines);
   return NextResponse.json({ data, branchId: filter.branchId });
 }

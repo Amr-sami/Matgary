@@ -6,6 +6,7 @@ import {
   type ActivityCategory,
 } from "@/lib/repo/activity";
 import { ACTIVITY_CATEGORIES } from "@/lib/activity-labels";
+import { seesCost, stripCost } from "@/lib/finance/visibility";
 
 // One list with the page's filter chips (ACTIVITY_CATEGORIES), so a new
 // category (e.g. `collection`, digital collections 05 §4.18) is filterable.
@@ -41,5 +42,7 @@ export async function GET(req: NextRequest) {
     listActivityActors(r.ctx.tenantId),
   ]);
 
-  return NextResponse.json({ rows, actors });
+  // SEC-09 sibling: AI product-edit audits keep before/after values (incl.
+  // costPrice) in metadata; view_activity_log (admin) does not imply view_cost.
+  return NextResponse.json({ rows: seesCost(r.ctx) ? rows : stripCost(rows), actors });
 }

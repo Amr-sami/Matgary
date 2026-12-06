@@ -198,7 +198,7 @@ async function oldWindow(t: T, asOf: Date): Promise<Sale[]> {
 }
 
 async function post(t: T, body: Record<string, unknown>) {
-  ctx.value = { tenantId: t.tenantId, branchId: t.branchId };
+  ctx.value = { tenantId: t.tenantId, branchId: t.branchId, role: "owner", permissions: [] }; // owner: full money visibility (SEC-09)
   const res = await POST(new NextRequest("http://localhost/api/sales/history", { method: "POST", body: JSON.stringify(body) }));
   expect(res.status).toBe(200);
   return JSON.parse(await res.text()).data;
@@ -356,7 +356,7 @@ describe.skipIf(!hasTestDb)("POS sales history: server = old browser computation
     const asOf = new Date();
     const win = await oldWindow(t, asOf);
     const inv = win.find((s) => s.invoiceId && win.filter((x) => x.invoiceId === s.invoiceId).length > 1)!.invoiceId!;
-    ctx.value = { tenantId: t.tenantId, branchId: t.branchId };
+    ctx.value = { tenantId: t.tenantId, branchId: t.branchId, role: "owner", permissions: [] }; // owner: full money visibility (SEC-09)
     const res = await GET(new NextRequest(`http://localhost/api/sales/history?invoice=${inv}&asOf=${asOf.toISOString()}`));
     const got = (JSON.parse(await res.text()).data as Record<string, unknown>[]).map(revive);
     expect(got).toEqual(win.filter((s) => s.invoiceId === inv && !s.isReturned));
@@ -374,7 +374,7 @@ describe.skipIf(!hasTestDb)("POS sales history: server = old browser computation
   });
 
   it("rejects malformed input", async () => {
-    ctx.value = { tenantId: made[0]!.tenantId, branchId: made[0]!.branchId };
+    ctx.value = { tenantId: made[0]!.tenantId, branchId: made[0]!.branchId, role: "owner", permissions: [] }; // owner: full money visibility (SEC-09)
     const bad = async (body: unknown) =>
       (await POST(new NextRequest("http://localhost/api/sales/history", { method: "POST", body: JSON.stringify(body) }))).status;
     expect(await bad({ ...bodyFor(base, 1, 10, new Date(), new Date()), tz: "Not/AZone" })).toBe(400);

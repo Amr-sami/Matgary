@@ -26,6 +26,7 @@ import { RTL, RTL_TEXT } from "@/theme/rtl";
 import { colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
 import { SkeletonListRow } from "@/components/ui/skeleton";
 import { t } from "@/i18n";
+import { useMoneyVisibility } from "@/lib/money-visibility";
 
 type StatusFilter = "all" | "in" | "low" | "out" | "alert";
 
@@ -85,6 +86,8 @@ export default function InventoryScreen() {
   const pull = usePullRefresh(() => products.refetch(), products.isRefetching);
 
   const all = products.data ?? [];
+  // SEC-09: no costPrice without view_cost — the at-cost value shows "—".
+  const showCost = useMoneyVisibility().cost;
 
   const stats = useMemo(() => {
     const out = all.filter((p) => p.quantity === 0).length;
@@ -182,7 +185,7 @@ export default function InventoryScreen() {
           />
           <StatCard
             title={t("app.inventory.summary.stockValue")}
-            value={money(stats.value)}
+            value={showCost ? money(stats.value) : "—"}
             icon={Wallet}
             color="accent"
           />
