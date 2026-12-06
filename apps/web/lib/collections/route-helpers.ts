@@ -3,11 +3,11 @@
 // identical everywhere; every gate string route-gates.test.ts pins stays
 // inside the handler itself.
 
+import { internalErrorResponse } from "@/lib/api/safe-error";
 import { NextResponse } from "next/server";
 import type { ZodError } from "zod";
 import { domainErrorBody, isDomainError } from "@/lib/errors";
 import { isUniqueViolation } from "@/lib/api/idempotency";
-import { logger } from "@/lib/logger";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -50,15 +50,8 @@ export function handleRouteError(err: unknown, route: string): NextResponse {
   ) {
     return NextResponse.json({ error: "COLLECTION_ACCOUNT_DUPLICATE" }, { status: 409 });
   }
-  logger.error({
-    event: "collections.route_failed",
-    route,
-    err: err instanceof Error ? err.message : String(err),
-  });
-  return NextResponse.json(
-    { error: "INTERNAL", detail: err instanceof Error ? err.message : String(err) },
-    { status: 500 },
-  );
+  // SEC-24: generic body + request id; redacted cause to the log only.
+  return internalErrorResponse(err, "collections.route_failed", { route });
 }
 
 /** The branches a caller may see collections / accounts of: null = every

@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "@/lib/api/safe-error";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
@@ -56,9 +57,7 @@ export async function POST(req: NextRequest) {
         error:
           err instanceof Error && err.message.includes("duplicate")
             ? "هذا المفتاح مستخدم بالفعل"
-            : err instanceof Error
-              ? err.message
-              : "خطأ",
+            : publicErrorMessage(err, "خطأ", "categories.create.failed"),
       },
       { status: 409 },
     );

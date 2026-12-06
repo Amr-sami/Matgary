@@ -1,3 +1,5 @@
+import { logger } from "@/lib/logger";
+import { redactErrorForLog } from "@/lib/api/safe-error";
 import { NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { requireTenant } from "@/lib/api/auth-helpers";
@@ -110,9 +112,11 @@ export async function POST() {
           ? (rows as unknown[])
           : ((rows as { rows?: unknown[] }).rows ?? []);
       } catch (err) {
+        logger.warn({ event: "account.export.table_failed", table: t, err: redactErrorForLog(err) });
         exported[t] = [
           {
-            __error: err instanceof Error ? err.message : String(err),
+            // SEC-24: no driver text in the downloadable file.
+            __error: "EXPORT_TABLE_FAILED",
           },
         ];
       }

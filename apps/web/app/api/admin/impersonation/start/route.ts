@@ -4,6 +4,7 @@
 // NextAuth cookie set by signIn() lands on the tenant origin before the
 // /dashboard render.
 
+import { publicErrorMessage } from "@/lib/api/safe-error";
 import { NextRequest, NextResponse } from "next/server";
 import { signIn } from "@/lib/auth";
 import { appOrigin } from "@/lib/url-safe";
@@ -35,10 +36,7 @@ export async function GET(req: NextRequest) {
     // / already consumed; NextAuth surfaces that as a CredentialsSignin
     // error. Map it to a 400 here so the client can react cleanly.
     return NextResponse.json(
-      {
-        error: "SIGNIN_FAILED",
-        detail: err instanceof Error ? err.message : String(err),
-      },
+      { error: "SIGNIN_FAILED", detail: publicErrorMessage(err, "SIGNIN_FAILED", "admin.impersonation.start_failed") },
       { status: 400 },
     );
   }

@@ -1,3 +1,4 @@
+import { logger } from "@/lib/logger";
 import { NextResponse } from "next/server";
 
 import { requirePermission } from "@/lib/api/auth-helpers";
@@ -70,7 +71,7 @@ export async function GET() {
           model: fallback.defaultModel,
           ok: false,
           elapsedMs: fElapsed,
-          reason: fResult.reason,
+          reason: "unreachable",
         };
   }
 
@@ -86,6 +87,12 @@ export async function GET() {
       fallback: fallbackStatus,
     });
   }
+  logger.warn({
+    event: "ai.health.primary_unreachable",
+    provider: primary.name,
+    reason: String(primaryResult.reason).slice(0, 300),
+    fallbackReason: fallbackStatus && !fallbackStatus.ok && fallback ? "unreachable" : null,
+  });
   return NextResponse.json(
     {
       ok: false,
@@ -93,7 +100,7 @@ export async function GET() {
       model: primary.defaultModel,
       elapsedMs: primaryElapsedMs,
       reason: "unreachable",
-      detail: primaryResult.reason,
+      // Provider error text stays in the server log (audit E-14 / SEC-24).
       lastCheckAt,
       // A healthy fallback mitigates a dead primary — surface that signal so
       // ops can tell "AI is degraded but serving" from "AI is fully down".

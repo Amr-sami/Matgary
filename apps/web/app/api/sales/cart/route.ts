@@ -1,3 +1,4 @@
+import { internalErrorResponse } from "@/lib/api/safe-error";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireTenantWithBranch, requirePermissionWithBranch } from "@/lib/api/auth-helpers";
@@ -237,7 +238,7 @@ export async function POST(req: NextRequest) {
     }
     // Truly unexpected — log and 500. Sentry breadcrumb already captured
     // by the global handler.
-    const errorBody = { error: "INTERNAL", detail: err instanceof Error ? err.message : String(err) };
-    return NextResponse.json(errorBody, { status: 500 });
+    // SEC-24: generic body + request id; the redacted cause goes to the log.
+    return internalErrorResponse(err, "sales.cart.failed");
   }
 }

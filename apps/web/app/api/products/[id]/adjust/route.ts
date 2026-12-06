@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "@/lib/api/safe-error";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePermissionWithBranch } from "@/lib/api/auth-helpers";
@@ -63,7 +64,7 @@ export async function POST(
     return NextResponse.json({ newQuantity });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "خطأ" },
+      { error: publicErrorMessage(err, "خطأ", "products.adjust.failed") },
       { status: 404 },
     );
   }
