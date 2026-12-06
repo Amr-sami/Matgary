@@ -20,6 +20,7 @@ import type {
   RowError,
   RowIssue,
 } from "./types";
+import { INT4_MAX, MONEY_STORAGE_MAX, parseIntegerInput, parseMoneyInput, type NumberParse } from "@matgary/domain/validation/number-input";
 
 /**
  * F10.1 — Product import adapter.
@@ -234,18 +235,41 @@ function mapRow(
   return out;
 }
 
-function parseIntOrNull(v: string): number | null {
-  const s = v.replace(/[,\s]/g, "");
-  if (!s) return null;
-  const n = Number(s);
-  return Number.isInteger(n) ? n : Number.isFinite(n) ? Math.floor(n) : null;
+// Input-validation pass: cells go through the shared parser (Arabic-Indic /
+// Persian digits, ٫, the one comma rule). A cell that is not a number at all
+// stays null (→ "missing", corrected in conversation, as before). A number
+// that breaks a storage rule (fractional quantity, > 2 decimals of money,
+// beyond the column ceiling) is kept as typed so validateAndResolve reports
+// it — it used to be floored / left for Postgres to round.
+const CELL_ERROR_MESSAGE: Record<string, string> = {
+  NOT_INTEGER: "Must be a whole number",
+  TOO_MANY_DECIMALS: "Use at most 2 digits after the decimal point",
+  TOO_LARGE: "The value is too large",
+  TOO_SMALL: "The value is too small",
+  NEGATIVE: "Cannot be negative",
+};
+const INT_FIELDS = ["quantity", "lowStockThreshold"] as const;
+const MONEY_FIELDS = ["price", "costPrice", "wholesalePrice"] as const;
+
+function parseCell(field: string, v: unknown): NumberParse {
+  const isInt = (INT_FIELDS as readonly string[]).includes(field);
+  return isInt
+    ? parseIntegerInput(v, { optional: true, allowNegative: true, min: -INT4_MAX })
+    : parseMoneyInput(v, { optional: true, allowNegative: true, min: -MONEY_STORAGE_MAX });
 }
 
-function parseNumberOrNull(v: string): number | null {
-  const s = v.replace(/[,\s]/g, "");
-  if (!s) return null;
-  const n = Number(s);
-  return Number.isFinite(n) ? n : null;
+function normaliseCell(field: string, v: string): number | string | null {
+  const r = parseCell(field, v);
+  if (r.ok) return r.value;
+  return r.error === "NOT_A_NUMBER" ? null : v.trim();
+}
+
+function parseIntOrNull(v: string): number | string | null {
+  return normaliseCell("quantity", v);
+}
+
+function parseNumberOrNull(v: string): number | string | null {
+  return normaliseCell("price", v);
 }
 
 /* ───────────────────────── validate + resolve ─────────────────────────── */
@@ -328,7 +352,22 @@ async function validateAndResolve(opts: {
 }): Promise<ProcessedRow> {
   const errors: RowError[] = [];
   const issues: RowIssue[] = [];
-  const n = opts.normalised;
+  const n = { ...opts.normalised };
+
+  // Numeric cells (from the file or an edited preview cell): fold to a number
+  // under the shared rules; a storage-rule failure is a hard error on that
+  // cell (never floored or rounded). Junk text stays as typed and counts as
+  // missing below, as before.
+  for (const field of [...INT_FIELDS, ...MONEY_FIELDS]) {
+    const v = n[field];
+    if (v === undefined || v === null || v === "") continue;
+    const r = parseCell(field, v);
+    if (r.ok) {
+      n[field] = r.value;
+    } else if (r.error !== "NOT_A_NUMBER" && r.error !== "REQUIRED") {
+      errors.push({ field, code: r.error, message: CELL_ERROR_MESSAGE[r.error] });
+    }
+  }
 
   const name = typeof n.name === "string" ? n.name.trim() : "";
   const sku = typeof n.sku === "string" ? n.sku.trim() : "";

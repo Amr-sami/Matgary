@@ -14,6 +14,7 @@ import { requireTenantWithBranch } from "@/lib/api/auth-helpers";
 import { checkTenantRateLimit } from "@/lib/api/tenant-rate-limit";
 import { withTenant } from "@/lib/db";
 import { can } from "@/lib/permissions";
+import { normalizeDigits } from "@matgary/domain/collections/normalize";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,10 +27,8 @@ function escapeLike(s: string): string {
 
 /** Arabic-Indic / Persian digits → ASCII (same ranges as /api/v1/customers). */
 function asciiDigits(s: string): string {
-  return s.replace(/[٠-٩۰-۹]/g, (ch) => {
-    const cp = ch.codePointAt(0)!;
-    return String(cp - (cp <= 0x0669 ? 0x0660 : 0x06f0));
-  });
+  // The shared digit folder (input-validation pass) — same two ranges.
+  return normalizeDigits(s);
 }
 
 export async function GET(req: NextRequest) {
