@@ -36,6 +36,8 @@ vi.mock("next-auth/providers/credentials", () => ({ default: (c: unknown) => c }
 vi.mock("@auth/drizzle-adapter", () => ({ DrizzleAdapter: () => ({}) }));
 
 const { db } = await import("@/lib/db");
+// Platform-admin tables are not granted to the app role (migration 0084).
+const { getAdminDb: adminDb } = await import("@/lib/admin/db");
 const { redis } = await import("@/lib/redis");
 const F = await import("./_auth-fixtures");
 const { totpCode, wrongCode } = await import("./_totp");
@@ -55,7 +57,7 @@ const ADMIN_EMAIL = `harden-admin-${Date.now()}@fixture.test`;
 beforeAll(async () => {
   if (!redis) throw new Error("needs Redis");
   fx = await F.makeTenant("harden");
-  await db.execute(sql`
+  await adminDb().execute(sql`
     INSERT INTO admins (email, password_hash, display_name, role, must_rotate)
     VALUES (${ADMIN_EMAIL}, ${await bcrypt.hash(F.PASSWORD, 4)}, 'Harden', 'super_admin', false)
   `);
@@ -63,7 +65,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await F.dropTenant(fx.tenantId);
-  await db.execute(sql`DELETE FROM admins WHERE email = ${ADMIN_EMAIL}`).catch(() => {});
+  await adminDb().execute(sql`DELETE FROM admins WHERE email = ${ADMIN_EMAIL}`).catch(() => {});
 }, 60_000);
 
 beforeEach(async () => {
@@ -141,7 +143,7 @@ describe("SEC-22 — platform admin: hashed sessions, mandatory MFA", () => {
 
     // Stored hashed, never the cookie value.
     const stored = await F.rows<{ session_token: string }>(
-      db.execute(sql`
+      adminDb().execute(sql`
         SELECT s.session_token FROM admin_sessions s JOIN admins a ON a.id = s.admin_id
          WHERE a.email = ${ADMIN_EMAIL}
       `),
@@ -199,8 +201,8 @@ describe("SEC-22 — platform admin: hashed sessions, mandatory MFA", () => {
 
   it("the 0080 migration hashes raw tokens in place and is idempotent", async () => {
     const raw = "raw-token-" + Date.now();
-    const [a] = await F.rows<{ id: string }>(db.execute(sql`SELECT id::text AS id FROM admins WHERE email = ${ADMIN_EMAIL}`));
-    await db.execute(sql`
+    const [a] = await F.rows<{ id: string }>(adminDb().execute(sql`SELECT id::text AS id FROM admins WHERE email = ${ADMIN_EMAIL}`));
+    await adminDb().execute(sql`
       INSERT INTO admin_sessions (admin_id, session_token, expires_at) VALUES (${a.id}, ${raw}, now() + interval '1 hour')
     `);
     const migration = sql.raw(`
@@ -208,10 +210,10 @@ describe("SEC-22 — platform admin: hashed sessions, mandatory MFA", () => {
          SET "session_token" = encode(sha256(convert_to("session_token", 'UTF8')), 'hex')
        WHERE "session_token" !~ '^[0-9a-f]{64}$'
     `);
-    await db.execute(migration);
-    await db.execute(migration);
+    await adminDb().execute(migration);
+    await adminDb().execute(migration);
     const rowsAfter = await F.rows<{ n: number }>(
-      db.execute(sql`SELECT count(*)::int AS n FROM admin_sessions WHERE session_token = ${hashSessionToken(raw)}`),
+      adminDb().execute(sql`SELECT count(*)::int AS n FROM admin_sessions WHERE session_token = ${hashSessionToken(raw)}`),
     );
     expect(rowsAfter[0].n).toBe(1);
   });

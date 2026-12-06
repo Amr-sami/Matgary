@@ -57,6 +57,8 @@ vi.mock("@/lib/totp", async (orig) => {
 });
 
 const { db } = await import("@/lib/db");
+// Platform-admin tables are not granted to the app role (migration 0084).
+const { getAdminDb: adminDb } = await import("@/lib/admin/db");
 const { redis } = await import("@/lib/redis");
 const { rateLimit, rateLimitReserve } = await import("@/lib/ratelimit");
 const { reserveLoginAttempt } = await import("@/lib/auth-throttle");
@@ -82,7 +84,7 @@ beforeAll(async () => {
   fx = await F.makeTenant("thr");
   ADMIN_EMAIL = `thr-admin-${Date.now()}@fixture.test`;
   const hash = await bcrypt.hash(F.PASSWORD, 4);
-  await db.execute(sql`
+  await adminDb().execute(sql`
     INSERT INTO admins (email, password_hash, display_name, role, must_rotate)
     VALUES (${ADMIN_EMAIL}, ${hash}, 'Thr', 'ops_admin', false)
   `);
@@ -90,7 +92,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await F.dropTenant(fx.tenantId);
-  await db.execute(sql`DELETE FROM admins WHERE email = ${ADMIN_EMAIL}`).catch(() => {});
+  await adminDb().execute(sql`DELETE FROM admins WHERE email = ${ADMIN_EMAIL}`).catch(() => {});
   await wipe();
 }, 60_000);
 

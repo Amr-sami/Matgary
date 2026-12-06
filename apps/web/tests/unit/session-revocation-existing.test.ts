@@ -56,6 +56,8 @@ vi.mock("next-auth/providers/credentials", () => ({ default: (c: unknown) => c }
 vi.mock("@auth/drizzle-adapter", () => ({ DrizzleAdapter: () => ({}) }));
 
 const { db } = await import("@/lib/db");
+// Platform-admin tables are not granted to the app role (migration 0084).
+const { getAdminDb: adminDb } = await import("@/lib/admin/db");
 const { redis } = await import("@/lib/redis");
 const { requireTenant } = await import("@/lib/api/auth-helpers");
 const { suspendTenant, unsuspendTenant, resetOwnerPassword } = await import(
@@ -112,7 +114,7 @@ const created: string[] = [];
 beforeAll(async () => {
   if (!redis) throw new Error("this suite needs Redis (REDIS_URL)");
   const [a] = await F.rows<{ id: string }>(
-    db.execute(sql`
+    adminDb().execute(sql`
       INSERT INTO admins (email, password_hash, display_name, role, must_rotate)
       VALUES (${`rev-admin-${Date.now()}@fixture.test`}, 'x', 'Rev Admin', 'super_admin', false)
       RETURNING id::text AS id
@@ -123,7 +125,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const t of created) await F.dropTenant(t);
-  await db.execute(sql`DELETE FROM admins WHERE id = ${ADMIN_ID}`).catch(() => {});
+  await adminDb().execute(sql`DELETE FROM admins WHERE id = ${ADMIN_ID}`).catch(() => {});
 }, 120_000);
 
 beforeEach(() => {
