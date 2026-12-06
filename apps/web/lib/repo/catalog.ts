@@ -14,6 +14,9 @@ import {
   suppliers,
 } from "@/lib/db/schema";
 import { normalizeSku } from "@/lib/sales/scan-cart";
+import { recordPriceChange, type PriceChangeAudit } from "@/lib/sales/price-change-audit";
+import { toPiasters } from "@/lib/sales/exceptions";
+import { logActivity } from "@/lib/repo/activity";
 import type {
   CategoryDescriptor,
   CategoryAttribute,
@@ -804,6 +807,13 @@ export async function updateProduct(
   tenantId: string,
   id: string,
   patch: UpdateProductInput,
+  /** M-2 (second review): who changed it and through which path. Every
+   *  list-price change is written to the append-only product_price_changes
+   *  trail (with or without this; without it the actor is unknown) and, when
+   *  given, a `product.price_change` activity row carries old → new price
+   *  (and cost, which the activity API strips for viewers without
+   *  view_cost). */
+  audit?: PriceChangeAudit,
 ): Promise<boolean> {
   const result = await withTenant(tenantId, async (tx) => {
     const set: Record<string, unknown> = { updatedAt: new Date() };
@@ -832,7 +842,13 @@ export async function updateProduct(
     }
 
     const [before] = await tx
-      .select({ name: products.name, quantity: products.quantity, imageUrl: products.imageUrl })
+      .select({
+        name: products.name,
+        quantity: products.quantity,
+        imageUrl: products.imageUrl,
+        price: products.price,
+        costPrice: products.costPrice,
+      })
       .from(products)
       .where(and(eq(products.tenantId, tenantId), eq(products.id, id)));
 
@@ -842,6 +858,23 @@ export async function updateProduct(
       .update(products)
       .set(set)
       .where(and(eq(products.tenantId, tenantId), eq(products.id, id)));
+
+    // M-2: the list-price trail (and the restore-side sale check).
+    const priceMoved =
+      patch.price !== undefined && toPiasters(patch.price) !== toPiasters(before.price);
+    if (priceMoved) {
+      await recordPriceChange(tx, {
+        tenantId,
+        productId: id,
+        oldPrice: before.price,
+        newPrice: patch.price!,
+        audit: audit ?? { actorUserId: null, source: "product_patch" },
+      });
+    }
+    const costMoved =
+      patch.costPrice !== undefined &&
+      (patch.costPrice == null ? null : toPiasters(patch.costPrice)) !==
+        (before.costPrice == null ? null : toPiasters(before.costPrice));
 
     if (patch.quantity !== undefined && patch.quantity !== before.quantity) {
       const delta = patch.quantity - before.quantity;
@@ -866,10 +899,42 @@ export async function updateProduct(
       patch.imageUrl !== undefined && before.imageUrl && before.imageUrl !== patch.imageUrl
         ? before.imageUrl
         : null;
-    return { replacedImage };
+    const priceChange =
+      priceMoved || costMoved
+        ? {
+            name: patch.name ?? before.name,
+            ...(priceMoved
+              ? { price: { from: Number(before.price), to: Number(patch.price) } }
+              : {}),
+            ...(costMoved
+              ? {
+                  costPrice: {
+                    from: before.costPrice == null ? null : Number(before.costPrice),
+                    to: patch.costPrice == null ? null : Number(patch.costPrice),
+                  },
+                }
+              : {}),
+          }
+        : null;
+    return { replacedImage, priceChange };
   });
   if (!result) return false;
   await discardProductImage(tenantId, result.replacedImage);
+  if (audit && result.priceChange) {
+    const { name, ...change } = result.priceChange;
+    logActivity({
+      tenantId,
+      actorUserId: audit.actorUserId,
+      action: "product.price_change",
+      category: "product",
+      entityType: "product",
+      entityId: id,
+      entityLabel: name,
+      // `costPrice` is a COST_KEY: GET /api/activity strips it for viewers
+      // without view_cost.
+      metadata: { ...change, source: audit.source },
+    });
+  }
   return true;
 }
 
@@ -877,9 +942,10 @@ export async function bulkUpdateProducts(
   tenantId: string,
   ids: string[],
   patch: UpdateProductInput,
+  audit?: PriceChangeAudit,
 ): Promise<void> {
   for (const id of ids) {
-    await updateProduct(tenantId, id, patch);
+    await updateProduct(tenantId, id, patch, audit);
   }
 }
 

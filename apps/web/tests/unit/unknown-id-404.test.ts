@@ -232,6 +232,14 @@ describe("a known id still reaches the mutator", () => {
           expect.objectContaining(body as object),
           expect.objectContaining({ authority: expect.any(Object) }),
         );
+      else if (label === "PATCH /api/products/[id]")
+        // Second review M-2: the edit carries who changed it, for the price trail.
+        expect(mutator).toHaveBeenCalledWith(
+          C.TENANT,
+          C.KNOWN,
+          expect.objectContaining(body as object),
+          expect.objectContaining({ source: "product_patch" }),
+        );
       else expect(mutator).toHaveBeenCalledWith(C.TENANT, C.KNOWN, expect.objectContaining(body as object));
     });
   }

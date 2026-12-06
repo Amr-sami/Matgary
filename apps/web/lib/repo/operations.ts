@@ -27,11 +27,13 @@ import {
   NO_SALE_AUTHORITY,
   checkSaleDate,
   checkUnitPrice,
+  discountException,
   recordSaleExceptions,
   toPiasters,
   type SaleAuthority,
   type SaleExceptionRecord,
 } from "@/lib/sales/exceptions";
+import { priceChangesBeforeSale } from "@/lib/sales/price-change-audit";
 import { withSpan } from "@/lib/observability/tracing";
 import {
   applyCredit as walletApplyCredit,
@@ -504,6 +506,16 @@ export async function recordSale(
       input.discountValue,
     );
     const totalPrice = subtotal - discountAmount;
+    // M-1: a non-owner's discount is allowed but audited.
+    const discountRow = discountException(authority, {
+      scope: "line",
+      productId: input.productId,
+      base: subtotal,
+      amount: discountAmount,
+      discountType: input.discountType ?? null,
+      discountValue: input.discountValue ?? null,
+    });
+    if (discountRow) exceptions.push(discountRow);
 
     // Multi-store inventory: products carry their own per-branch qty. The
     // route already verified the product belongs to the active branch
@@ -566,6 +578,20 @@ export async function recordSale(
       quantityAfter: nextBranchQty,
     });
 
+    exceptions.push(
+      ...(await priceChangesBeforeSale(tx, {
+        tenantId,
+        actorUserId: input.recordedByUserId ?? null,
+        overridePrice: authority.overridePrice,
+        lines: [
+          {
+            productId: input.productId,
+            pricePerUnit: input.pricePerUnit,
+            updatedAt: product.updatedAt ?? null,
+          },
+        ],
+      })),
+    );
     await recordSaleExceptions(
       tx,
       {
@@ -1001,6 +1027,14 @@ async function recordCartSaleImpl(
       options.orderDiscountType,
       options.orderDiscountValue,
     );
+    // M-1: the cashier-chosen order discount (before loyalty is layered on).
+    const orderDiscountRow = discountException(authority, {
+      scope: "order",
+      base: cartGross,
+      amount: orderDiscountTotal,
+      discountType: options.orderDiscountType ?? null,
+      discountValue: options.orderDiscountValue ?? null,
+    });
 
     // ── Loyalty redemption pre-check ───────────────────────────────────
     // We resolve points + credit redemption BEFORE the per-line allocation
@@ -1186,6 +1220,17 @@ async function recordCartSaleImpl(
         .returning({ id: sales.id });
 
       saleIds.push(created.id);
+      // M-1: the line's own discount (the order-discount share is recorded
+      // once for the cart below).
+      const lineDiscountRow = discountException(authority, {
+        scope: "line",
+        productId: p.line.productId,
+        base: p.lineSubtotal,
+        amount: p.lineDiscount,
+        discountType: p.line.lineDiscountType ?? null,
+        discountValue: p.line.lineDiscountValue ?? null,
+      });
+      if (lineDiscountRow) exceptions.push({ ...lineDiscountRow, saleId: created.id });
       lineSummaries.push({
         productName: p.product.name,
         quantity: p.line.quantity,
@@ -1260,6 +1305,22 @@ async function recordCartSaleImpl(
         overriddenValue: String(o.requested),
       });
     }
+
+    if (orderDiscountRow) exceptions.push(orderDiscountRow);
+    // M-2: a product whose list price this seller lowered just before.
+    exceptions.push(
+      ...(await priceChangesBeforeSale(tx, {
+        tenantId,
+        actorUserId: options.recordedByUserId ?? null,
+        overridePrice: authority.overridePrice,
+        lines: pre.map((x, i) => ({
+          productId: x.line.productId,
+          pricePerUnit: x.line.pricePerUnit,
+          updatedAt: x.product.updatedAt ?? null,
+          saleId: saleIds[i] ?? null,
+        })),
+      })),
+    );
 
     // SEC-06 audit: every exception this cart used, in the same transaction.
     await recordSaleExceptions(
@@ -1656,6 +1717,28 @@ export async function updateSale(
     }
     discountAmount = Math.min(discountAmount, subtotal);
     const totalPrice = subtotal - discountAmount;
+    // M-1: setting or changing the discount spec on an edit is audited (a
+    // quantity-only edit that keeps the same spec is not a new discount).
+    const discSpecChanged =
+      (newDiscType ?? null) !== ((sale.discountType as DiscountType | null) ?? null) ||
+      toPiasters(newDiscVal ?? 0) !== toPiasters(sale.discountValue ?? 0);
+    if (discSpecChanged) {
+      const row = discountException(authority, {
+        scope: "line",
+        productId: sale.productId,
+        base: subtotal,
+        amount: discountAmount,
+        discountType: newDiscType ?? null,
+        discountValue: newDiscVal ?? null,
+        extra: {
+          previousDiscountType: sale.discountType ?? null,
+          previousDiscountValue: sale.discountValue != null ? Number(sale.discountValue) : null,
+          previousDiscountAmount: sale.discountAmount != null ? Number(sale.discountAmount) : 0,
+          previousTotal: Number(sale.totalPrice),
+        },
+      });
+      if (row) exceptions.push(row);
+    }
 
     if (newQty !== oldQty) {
       // Locked: nextStock is computed from this read (audit 2026-12, B1).

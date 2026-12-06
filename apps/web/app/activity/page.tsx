@@ -251,6 +251,15 @@ export default function ActivityPage() {
               </div>
             )}
 
+            {/* Second review M-1 / M-2: the append-only sale-exception trail. */}
+            <SaleExceptionsPanel
+              from={from}
+              to={to}
+              actor={actor}
+              locale={locale}
+              copy={t.exceptions}
+            />
+
             {/* List */}
             <div className="bg-bg-card border border-border rounded-xl divide-y divide-border">
               {loading && rows.length === 0 ? (
@@ -355,5 +364,188 @@ function ActivityRow({
         </dl>
       )}
     </div>
+  );
+}
+
+interface SaleExceptionRow {
+  id: string;
+  kind: string;
+  invoiceId: string | null;
+  productName: string | null;
+  actorName: string | null;
+  originalValue: string;
+  overriddenValue: string;
+  percent: number | null;
+  reason: string | null;
+  createdAt: string;
+}
+
+type ExceptionsCopy = {
+  heading: string;
+  subhead: string;
+  show: string;
+  hide: string;
+  empty: string;
+  loadFailed: string;
+  allKinds: string;
+  kindLabel: string;
+  invoice: string;
+  product: string;
+  before: string;
+  after: string;
+  percent: string;
+  reason: string;
+  kinds: Record<string, string>;
+};
+
+const EXCEPTION_KINDS = [
+  "discount",
+  "price_override",
+  "backdate",
+  "oversell",
+  "price_change_near_sale",
+] as const;
+
+function SaleExceptionsPanel({
+  from,
+  to,
+  actor,
+  locale,
+  copy,
+}: {
+  from: string;
+  to: string;
+  actor: string;
+  locale: Locale;
+  copy: ExceptionsCopy;
+}) {
+  const [open, setOpen] = useState(false);
+  const [kind, setKind] = useState("");
+  const [rows, setRows] = useState<SaleExceptionRow[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const p = new URLSearchParams();
+    if (from) p.set("from", new Date(from).toISOString());
+    if (to) {
+      const end = new Date(to);
+      end.setHours(23, 59, 59, 999);
+      p.set("to", end.toISOString());
+    }
+    if (actor) p.set("actor", actor);
+    if (kind) p.set("kind", kind);
+    p.set("limit", "100");
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    fetch(`/api/sales/exceptions?${p.toString()}`, { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(copy.loadFailed);
+        const data = (await res.json()) as { rows: SaleExceptionRow[] };
+        if (!cancelled) setRows(data.rows);
+      })
+      .catch(() => {
+        if (!cancelled) setError(copy.loadFailed);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, from, to, actor, kind, copy.loadFailed]);
+
+  const kindOptions = [
+    { value: "", label: copy.allKinds },
+    ...EXCEPTION_KINDS.map((k) => ({ value: k, label: copy.kinds[k] ?? k })),
+  ];
+
+  return (
+    <section className="bg-bg-card border border-border rounded-xl p-4 space-y-3">
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <h2 className="text-base font-semibold text-text-primary">{copy.heading}</h2>
+          <p className="text-xs text-text-secondary mt-0.5">{copy.subhead}</p>
+        </div>
+        <Button variant="secondary" type="button" onClick={() => setOpen((v) => !v)}>
+          {open ? copy.hide : copy.show}
+        </Button>
+      </div>
+      {open && (
+        <>
+          <div className="max-w-xs">
+            <Select
+              label={copy.kindLabel}
+              value={kind}
+              onChange={(e) => setKind(e.target.value)}
+              options={kindOptions}
+            />
+          </div>
+          {error && (
+            <div className="bg-danger-light text-danger rounded-lg p-3 text-sm">{error}</div>
+          )}
+          {loading && rows.length === 0 ? null : rows.length === 0 ? (
+            <p className="text-sm text-text-secondary">{copy.empty}</p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {rows.map((r) => (
+                <li key={r.id} className="py-2 text-sm">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-bg-main text-text-secondary">
+                      {copy.kinds[r.kind] ?? r.kind}
+                    </span>
+                    <span className="text-text-primary font-medium" dir="auto">
+                      {r.actorName ?? "—"}
+                    </span>
+                    <time
+                      className="text-xs text-text-secondary"
+                      dateTime={r.createdAt}
+                    >
+                      {formatDateTime(new Date(r.createdAt), locale)}
+                    </time>
+                  </div>
+                  <dl className="mt-1 grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-1 text-xs">
+                    {r.invoiceId && (
+                      <div className="flex gap-2">
+                        <dt className="text-text-secondary">{copy.invoice}:</dt>
+                        <dd className="truncate" dir="ltr">{r.invoiceId}</dd>
+                      </div>
+                    )}
+                    {r.productName && (
+                      <div className="flex gap-2">
+                        <dt className="text-text-secondary">{copy.product}:</dt>
+                        <dd className="truncate" dir="auto">{r.productName}</dd>
+                      </div>
+                    )}
+                    <div className="flex gap-2">
+                      <dt className="text-text-secondary">
+                        {copy.before} → {copy.after}:
+                      </dt>
+                      <dd dir="ltr">
+                        {r.originalValue} → {r.overriddenValue}
+                      </dd>
+                    </div>
+                    {r.percent != null && (
+                      <div className="flex gap-2">
+                        <dt className="text-text-secondary">{copy.percent}:</dt>
+                        <dd dir="ltr">{r.percent}%</dd>
+                      </div>
+                    )}
+                    {r.reason && (
+                      <div className="flex gap-2">
+                        <dt className="text-text-secondary">{copy.reason}:</dt>
+                        <dd className="truncate" dir="auto">{r.reason}</dd>
+                      </div>
+                    )}
+                  </dl>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
   );
 }

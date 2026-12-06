@@ -8,6 +8,7 @@ import {
   type ImportContext,
 } from "@/lib/repo/product-import";
 import { logActivity } from "@/lib/repo/activity";
+import { seesCost } from "@/lib/finance/visibility";
 import { validationErrorResponse } from "@/lib/api/validation";
 
 export const runtime = "nodejs";
@@ -49,6 +50,8 @@ export async function POST(req: NextRequest) {
     tenantId: r.ctx.tenantId,
     branchId: r.ctx.branchId,
     actorUserId: r.ctx.userId,
+    // L-C5: cost columns are ignored for callers without view_cost.
+    canWriteCost: seesCost(r.ctx),
   };
 
   if (parsed.data.mode === "preview") {

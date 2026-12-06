@@ -14,28 +14,49 @@
  * unlike a silently lowered unit price. The product has no "maximum cashier
  * discount" rule today; none is invented here (see notes-pos.md).
  *
+ * Second review M-1: a discount by anyone but the owner is still allowed, but
+ * it is no longer silent — every one is appended here as kind `discount`
+ * (before / after amount and the effective percentage), on every sale path,
+ * so the owner sees who gave what away. Loyalty redemption is not a cashier
+ * choice (it spends the customer's own wallet) and is not recorded.
+ *
+ * Second review M-2: `price_change_near_sale` — a non-`override_price` user
+ * changed a product's list price shortly after selling that product
+ * themselves (the "drop the price, ring it, put it back" pattern). Written by
+ * the price-change paths, see lib/sales/price-change-audit.ts.
+ *
  * Pure policy + one insert helper. No route or session imports, so the repo
  * layer and tests can use it directly.
  */
 import { sql } from "drizzle-orm";
 import { DomainError } from "@/lib/errors";
-import { can, type PermissionPrincipal } from "@/lib/permissions";
+import { can, isOwner, type PermissionPrincipal } from "@/lib/permissions";
 import type { withTenant } from "@/lib/db";
 
-export type SaleExceptionKind = "price_override" | "backdate" | "oversell";
+export type SaleExceptionKind =
+  | "price_override"
+  | "backdate"
+  | "oversell"
+  | "discount"
+  | "price_change_near_sale";
 
 /** Which exceptions the actor may use. Built from the session by the route. */
 export interface SaleAuthority {
   overridePrice: boolean;
   backdateSales: boolean;
   oversell: boolean;
+  /** M-1: record every discount this actor gives. True for everyone but the
+   *  owner (the owner's own discounts are the owner's business). */
+  auditDiscounts: boolean;
 }
 
-/** The fail-closed default: a caller that passes no authority gets none. */
+/** The fail-closed default: a caller that passes no authority gets none,
+ *  and its discounts are audited. */
 export const NO_SALE_AUTHORITY: SaleAuthority = Object.freeze({
   overridePrice: false,
   backdateSales: false,
   oversell: false,
+  auditDiscounts: true,
 });
 
 export function saleAuthorityFor(principal: PermissionPrincipal | null | undefined): SaleAuthority {
@@ -43,6 +64,7 @@ export function saleAuthorityFor(principal: PermissionPrincipal | null | undefin
     overridePrice: can(principal, "override_price"),
     backdateSales: can(principal, "backdate_sales"),
     oversell: can(principal, "oversell"),
+    auditDiscounts: !isOwner(principal),
   };
 }
 
@@ -72,6 +94,54 @@ export interface SaleExceptionRecord {
   originalValue: string;
   /** What the actor booked instead. */
   overriddenValue: string;
+  /** `discount`: the effective discount as a percentage of the amount it
+   *  applies to (0–100, 2 dp). */
+  percent?: number | null;
+  /** Structured extras (discount type / value, scope, previous values). */
+  detail?: Record<string, unknown> | null;
+  /** Per-row link when it differs from the context's (a cart line). */
+  saleId?: string | null;
+  invoiceId?: string | null;
+}
+
+const money2 = (v: number | string): string => (toPiasters(v) / 100).toFixed(2);
+
+/**
+ * M-1: the audit row for a discount, or null when there is none to record
+ * (no discount, or the actor is the owner). Never throws and never changes
+ * the amount — the discount math stays where it is.
+ *  - `base`: what the discount applies to (line subtotal / cart gross).
+ *  - `amount`: the discount actually booked (already clamped to `base`).
+ */
+export function discountException(
+  authority: SaleAuthority,
+  input: {
+    scope: "line" | "order";
+    productId?: string | null;
+    base: number;
+    amount: number;
+    discountType?: string | null;
+    discountValue?: number | null;
+    extra?: Record<string, unknown>;
+  },
+): SaleExceptionRecord | null {
+  if (!authority.auditDiscounts) return null;
+  if (!(input.amount > 0) || !(input.base > 0)) return null;
+  const percent = Math.round((input.amount / input.base) * 10000) / 100;
+  return {
+    kind: "discount",
+    productId: input.productId ?? null,
+    originalValue: money2(input.base),
+    overriddenValue: money2(input.base - input.amount),
+    percent: Math.min(100, Math.max(0, percent)),
+    detail: {
+      scope: input.scope,
+      discountType: input.discountType ?? null,
+      discountValue: input.discountValue ?? null,
+      discountAmount: Number(money2(input.amount)),
+      ...(input.extra ?? {}),
+    },
+  };
 }
 
 /**
@@ -139,14 +209,16 @@ export function checkUnitPrice(
   };
 }
 
+export type SaleExceptionSource = "cart" | "legacy_sale" | "sale_edit" | "price_change";
+
 type Tx = Parameters<Parameters<typeof withTenant>[1]>[0];
 
 export interface SaleExceptionContext {
   tenantId: string;
   branchId: string | null;
   actorUserId: string | null;
-  /** cart | legacy_sale | sale_edit */
-  source: "cart" | "legacy_sale" | "sale_edit";
+  /** cart | legacy_sale | sale_edit | price_change (M-2) */
+  source: SaleExceptionSource;
   invoiceId: string | null;
   saleId: string | null;
   reason?: string | null;
@@ -164,11 +236,12 @@ export async function recordSaleExceptions(
     await tx.execute(sql`
       INSERT INTO sale_exceptions
         (tenant_id, branch_id, actor_user_id, kind, source, invoice_id, sale_id,
-         product_id, original_value, overridden_value, reason)
+         product_id, original_value, overridden_value, reason, percent, detail)
       VALUES
         (${ctx.tenantId}, ${ctx.branchId}, ${ctx.actorUserId}, ${e.kind}, ${ctx.source},
-         ${ctx.invoiceId}, ${ctx.saleId}, ${e.productId ?? null},
-         ${e.originalValue}, ${e.overriddenValue}, ${reason})
+         ${e.invoiceId ?? ctx.invoiceId}, ${e.saleId ?? ctx.saleId}, ${e.productId ?? null},
+         ${e.originalValue}, ${e.overriddenValue}, ${reason},
+         ${e.percent ?? null}, ${e.detail ? JSON.stringify(e.detail) : null}::jsonb)
     `);
   }
 }

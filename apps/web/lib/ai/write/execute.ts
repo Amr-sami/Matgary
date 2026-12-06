@@ -230,7 +230,7 @@ async function execUpdatePrice(ctx: ExecuteContext): Promise<ExecuteResult> {
   //
   // Execute via the SAME repo helper the web PATCH uses. Dollar-amount sanity
   // guard — a 0 price is legal (promo), negative is not.
-  const ok = await updateProduct(row.tenantId, productId, { price: newPrice });
+  const ok = await updateProduct(row.tenantId, productId, { price: newPrice }, { actorUserId: row.userId, source: "ai_price" });
   if (!ok) {
     return {
       ok: false,
@@ -821,7 +821,7 @@ async function execUpdateProduct(ctx: ExecuteContext): Promise<ExecuteResult> {
     }
   }
 
-  const ok = await updateProduct(row.tenantId, productId, patch);
+  const ok = await updateProduct(row.tenantId, productId, patch, { actorUserId: row.userId, source: "ai_product_update" });
   if (!ok) {
     return {
       ok: false,

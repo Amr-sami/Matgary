@@ -945,7 +945,11 @@
         "amount": "Amount",
         "type": "Type",
         "startDate": "From",
-        "endDate": "To"
+        "endDate": "To",
+        "listPrice": "List price",
+        "costChange": "Cost price",
+        "changeSource": "Changed via",
+        "refusalCode": "Reason"
       },
       "fieldNames": {
         "shopName": "Shop name",
@@ -1118,7 +1122,9 @@
         "collection.device_create": "Connected a phone for automatic confirmation",
         "collection.device_revoke": "Disconnected a phone",
         "collection.raw_view": "Viewed an unrecognised message",
-        "collection.raw_share": "Sent an unrecognised message to TheStoro"
+        "collection.raw_share": "Sent an unrecognised message to TheStoro",
+        "product.price_change": "Changed a list price",
+        "sale.replay_held": "Offline sale held for review"
       },
       "listSeparator": ", "
     },
@@ -2436,6 +2442,29 @@
       "heading": "Activity log",
       "subhead": "Every action that happens in the system — who added, edited, or deleted.",
       "notAllowed": "You don't have permission to view the activity log.",
+      "exceptions": {
+        "heading": "Sale exceptions",
+        "subhead": "Discounts by staff, price overrides, backdated and oversold sales, and list-price changes around a sale. Append-only.",
+        "show": "Show sale exceptions",
+        "hide": "Hide sale exceptions",
+        "empty": "No sale exceptions in this period.",
+        "loadFailed": "Couldn't load sale exceptions",
+        "allKinds": "All kinds",
+        "kindLabel": "Kind",
+        "invoice": "Invoice",
+        "product": "Product",
+        "before": "Before",
+        "after": "After",
+        "percent": "Discount",
+        "reason": "Reason",
+        "kinds": {
+          "discount": "Discount",
+          "price_override": "Price override",
+          "backdate": "Backdated sale",
+          "oversell": "Oversell",
+          "price_change_near_sale": "List price changed around own sale"
+        }
+      },
       "filters": {
         "fromLabel": "From date",
         "toLabel": "To date",
@@ -7964,7 +7993,10 @@
         "conflict": "The server refused the invoice because of a conflict",
         "unknown": "An unexpected server error",
         "branchMismatch": "This invoice was rung at another branch. Switch to that branch, then retry.",
-        "tenantSuspended": "Service paused by support — contact us to reactivate"
+        "tenantSuspended": "Service paused by support — contact us to reactivate",
+        "PRICE_OVERRIDE_FORBIDDEN": "Held for review: sold at a price other than the list price, which needs the \"sell at a different price\" permission. The owner (or someone with it) can sign in here and press Retry, or grant the permission and retry — or discard it.",
+        "BACKDATE_FORBIDDEN": "Held for review: this sale is older than 3 days, which needs the \"backdate sales\" permission. The owner (or someone with it) can sign in here and press Retry, or grant the permission and retry — or discard it.",
+        "OVERSELL_FORBIDDEN": "Held for review: this sale is more than the stock on hand, which needs the \"oversell\" permission. The owner (or someone with it) can sign in here and press Retry, or grant the permission and retry — or discard it."
       },
       "actionable": "You can fix this yourself",
       "discardTitle": "Discard this invoice permanently?",

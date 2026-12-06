@@ -233,7 +233,7 @@ beforeEach(() => idempStore.clear());
 describe.skipIf(!hasTestDb)("SEC-06 POST /api/sales/cart — price, date, oversell by role", () => {
   for (const role of ROLES) {
     describe(role, () => {
-      it("ordinary sale: list price + line discount + order discount books, nothing audited", async () => {
+      it("ordinary sale: list price + line discount + order discount books; staff discounts are audited (M-1)", async () => {
         as(role);
         const p = await freshProduct(10, 100);
         const inv = `INV-OK-${tag()}`;
@@ -245,7 +245,21 @@ describe.skipIf(!hasTestDb)("SEC-06 POST /api/sales/cart — price, date, overse
         // 200 − 20 (10 %) − 5 = 175 — the discount math is unchanged.
         expect(r.body.total).toBe(175);
         expect(await stockOf(p)).toBe(8);
-        expect(await exceptionsFor(inv)).toHaveLength(0);
+        // Second review M-1: never capped, but a non-owner's discounts are
+        // recorded (before / after / percentage). The owner's are not.
+        const ex = await exceptionsFor(inv);
+        if (role === "owner") {
+          expect(ex).toHaveLength(0);
+        } else {
+          expect(ex.map((e) => [e.kind, e.product_id, e.original_value, e.overridden_value])).toEqual(
+            expect.arrayContaining([
+              ["discount", p, "200.00", "180.00"],
+              ["discount", null, "180.00", "175.00"],
+            ]),
+          );
+          expect(ex).toHaveLength(2);
+          expect(ex.every((e) => e.actor_user_id === userIds[role] && e.source === "cart")).toBe(true);
+        }
       });
 
       it("live sale carrying customDate = now (mobile) and 48 h back books without backdate_sales", async () => {

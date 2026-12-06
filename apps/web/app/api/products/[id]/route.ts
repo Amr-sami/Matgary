@@ -63,7 +63,10 @@ export async function PATCH(
   const patch = { ...parsed.data };
   if (!seesCost(r.ctx)) delete patch.costPrice;
   try {
-    if (!(await updateProduct(r.ctx.tenantId, id, patch))) return notFound();
+    // M-2: old → new price lands in product_price_changes + the activity log.
+    if (!(await updateProduct(r.ctx.tenantId, id, patch, { actorUserId: r.ctx.userId, source: "product_patch" }))) {
+      return notFound();
+    }
   } catch (err) {
     // SEC-28: a foreign categoryId / supplierId → 400.
     if (isDomainError(err)) return NextResponse.json(domainErrorBody(err), { status: err.httpStatus });

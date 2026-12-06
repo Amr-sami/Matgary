@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { withTenant } from "@/lib/db";
 import { customerWallets, products } from "@/lib/db/schema";
@@ -152,7 +152,7 @@ export async function executeRollback(opts: {
   }
 
   try {
-    const restored = await applyRestore(op);
+    const restored = await applyRestore(op, opts.actorUserId);
     if (!restored.ok) {
       return { ok: false, kind: "write_failed", reason: restored.reason };
     }
@@ -221,13 +221,19 @@ export async function executeRollback(opts: {
 
 async function applyRestore(
   op: OperationRecord,
+  actorUserId: string | null = null,
 ): Promise<{ ok: true; state: Record<string, unknown> } | { ok: false; reason: string }> {
   switch (op.operationType) {
     case "product.price.update": {
       if (!op.entityId) return { ok: false, reason: "missing_entity_id" };
       const beforePrice = toFiniteNumber(op.beforeState.price);
       if (beforePrice == null) return { ok: false, reason: "missing_before_price" };
-      const ok = await updateProduct(op.tenantId, op.entityId, { price: beforePrice });
+      const ok = await updateProduct(
+        op.tenantId,
+        op.entityId,
+        { price: beforePrice },
+        { actorUserId, source: "ai_rollback" },
+      );
       if (!ok) return { ok: false, reason: "update_failed" };
       const after = await getProductById(op.tenantId, op.entityId);
       if (!after || Number(after.price) !== beforePrice) {
@@ -279,7 +285,10 @@ async function applyRestore(
       if (Object.keys(patch).length === 0) {
         return { ok: false, reason: "no_restore_fields" };
       }
-      const ok = await updateProduct(op.tenantId, op.entityId, patch);
+      const ok = await updateProduct(op.tenantId, op.entityId, patch, {
+        actorUserId,
+        source: "ai_rollback",
+      });
       if (!ok) return { ok: false, reason: "update_failed" };
       return { ok: true, state: patch };
     }
@@ -295,17 +304,45 @@ async function applyRestore(
       if (dep && dep.code !== "ALREADY_REMOVED") {
         return { ok: false, reason: `dependency_blocked:${dep.code}` };
       }
-      await withTenant(op.tenantId, async (tx) => {
-        await tx
-          .delete(customerWallets)
-          .where(
-            and(
-              eq(customerWallets.tenantId, op.tenantId),
-              eq(customerWallets.branchId, key.branchId!),
-              eq(customerWallets.customerPhone, key.phone!),
-            ),
-          );
+      // L-C3 (second review): the check above and the delete used to run in
+      // separate transactions, so a points / credit grant (or a sale) landing
+      // in between was deleted with the wallet. Now the wallet row is locked
+      // and the DELETE itself carries the conditions — it removes the row
+      // only while it is still empty, has no wallet history and no sales.
+      const deleted = await withTenant(op.tenantId, async (tx) => {
+        await tx.execute(sql`
+          SELECT 1 FROM customer_wallets
+          WHERE tenant_id = ${op.tenantId} AND branch_id = ${key.branchId!}
+            AND customer_phone = ${key.phone!}
+          FOR UPDATE
+        `);
+        const res = await tx.execute(sql`
+          DELETE FROM customer_wallets w
+          WHERE w.tenant_id = ${op.tenantId} AND w.branch_id = ${key.branchId!}
+            AND w.customer_phone = ${key.phone!}
+            AND coalesce(w.points, 0) = 0
+            AND coalesce(w.credit, 0) = 0
+            AND NOT EXISTS (
+              SELECT 1 FROM customer_wallet_events e
+              WHERE e.tenant_id = w.tenant_id AND e.branch_id = w.branch_id
+                AND e.customer_phone = w.customer_phone
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM sales s
+              WHERE s.tenant_id = w.tenant_id AND s.customer_phone = w.customer_phone
+            )
+          RETURNING w.customer_phone
+        `);
+        return Array.from(res as unknown as ArrayLike<unknown>).length;
       });
+      if (deleted === 0) {
+        // Re-check to say why (or that it was already gone).
+        const again = await checkDependencies(op);
+        if (again && again.code !== "ALREADY_REMOVED") {
+          return { ok: false, reason: `dependency_blocked:${again.code}` };
+        }
+        if (!again) return { ok: false, reason: "dependency_blocked:CUSTOMER_HAS_HISTORY" };
+      }
       // Post-verify: row is gone.
       const [persisted] = await withTenant(op.tenantId, async (tx) => {
         return tx
