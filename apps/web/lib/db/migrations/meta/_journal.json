@@ -568,6 +568,13 @@
       "when": 1796570000000,
       "tag": "0083_payment_attempt_binding",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1796580000000,
+      "tag": "0084_app_role_least_privilege",
+      "breakpoints": true
     }
   ]
 }

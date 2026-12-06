@@ -3,12 +3,30 @@ import postgres from "postgres";
 import { sql } from "drizzle-orm";
 import * as schema from "./schema";
 
-// Application traffic uses the NOSUPERUSER role so RLS is enforced.
-// Migrations (lib/db/migrate.ts) use the admin DATABASE_URL.
-const RUNTIME_URL = process.env.APP_DATABASE_URL || process.env.DATABASE_URL;
-if (!RUNTIME_URL) {
-  throw new Error("APP_DATABASE_URL (or DATABASE_URL) is not set");
+// Application traffic uses the NOSUPERUSER, NOBYPASSRLS role (matgary_app)
+// so RLS is enforced. Migrations (lib/db/migrate.ts) use DATABASE_URL.
+//
+// SEC-19: this used to fall back silently to DATABASE_URL — the superuser —
+// which voids every RLS policy with no error. It now fails closed. A local
+// script that really wants the owner role must opt in explicitly with
+// ALLOW_SUPERUSER_DB_FALLBACK=1, which is ignored in production.
+export function resolveRuntimeDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.APP_DATABASE_URL) return env.APP_DATABASE_URL;
+  if (env.NODE_ENV !== "production" && env.ALLOW_SUPERUSER_DB_FALLBACK === "1" && env.DATABASE_URL) {
+    console.warn(
+      "[db] APP_DATABASE_URL is not set — using DATABASE_URL (ALLOW_SUPERUSER_DB_FALLBACK=1). " +
+        "Row-level security is NOT enforced on this connection.",
+    );
+    return env.DATABASE_URL;
+  }
+  throw new Error(
+    "APP_DATABASE_URL is not set. The app must connect as the NOBYPASSRLS role (matgary_app); " +
+      "refusing to fall back to the superuser DATABASE_URL" +
+      (env.NODE_ENV === "production" ? "." : " (set ALLOW_SUPERUSER_DB_FALLBACK=1 for a local one-off script)."),
+  );
 }
+
+const RUNTIME_URL = resolveRuntimeDatabaseUrl();
 
 // Single global pool. In Next dev, this module hot-reloads — keep one instance
 // on globalThis to avoid leaking connections.
