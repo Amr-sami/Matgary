@@ -46,13 +46,15 @@ function stripLocalePrefix(pathname: string): string {
 
 // H08 — Content Security Policy: the directives live in lib/csp.ts (pure, unit-tested).
 function buildCspHeader(nonce: string): string {
-  return buildCspHeaderFor(nonce, process.env.NODE_ENV === "development");
+  return buildCspHeaderFor(nonce, process.env.NODE_ENV === "development", process.env.CSP_REPORT_URI);
 }
 
+// SEC-27: enforced by default. CSP_REPORT_ONLY=1 is the emergency rollback
+// (the legacy CSP_ENFORCE flag is no longer needed).
 const CSP_HEADER_NAME =
-  process.env.CSP_ENFORCE === "1"
-    ? "Content-Security-Policy"
-    : "Content-Security-Policy-Report-Only";
+  process.env.CSP_REPORT_ONLY === "1"
+    ? "Content-Security-Policy-Report-Only"
+    : "Content-Security-Policy";
 
 const SECURITY_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
@@ -195,6 +197,17 @@ export default auth((req) => {
   const { nextUrl } = req;
   const pathname = nextUrl.pathname;
 
+  // Generate a fresh nonce for every request and propagate it forward via
+  // the modified request headers so server components can read it. The
+  // policy itself is copied onto the REQUEST too: Next.js reads the nonce
+  // for its own framework scripts from the request's CSP header
+  // (app-render getScriptNonceFromHeader), so without it every Next chunk
+  // would be blocked once the policy is enforced (SEC-27).
+  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  const requestHeaders = new Headers(req.headers);
+  requestHeaders.set("content-security-policy", buildCspHeader(nonce));
+  requestHeaders.delete("content-security-policy-report-only");
+
   // Platform-admin gate. Runs FIRST so /admin/* never touches tenant auth.
   // Hard-404 to invisible non-admins (spec §2.5); /admin/login is the only
   // public surface; everything else needs the admin cookie.
@@ -204,14 +217,12 @@ export default auth((req) => {
     if (!isAdminPublicPath(pathname) && !hasAdminCookie(req)) {
       return hardNotFound();
     }
-    // Authenticated admin (or public admin path) — let the route run.
-    return NextResponse.next();
+    // Authenticated admin (or public admin path) — let the route run, under
+    // the same CSP as the tenant app (it previously had none).
+    requestHeaders.set("x-nonce", nonce);
+    return applyCsp(req, nonce, NextResponse.next({ request: { headers: requestHeaders } }));
   }
 
-  // Generate a fresh nonce for every request and propagate it forward via
-  // the modified request headers so server components can read it.
-  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
-  const requestHeaders = new Headers(req.headers);
   // The real HTTP method, for route handlers that only see headers()
   // (requireTenant: an expired store may still READ from the app). Always
   // overwritten here, so a client cannot spoof it.

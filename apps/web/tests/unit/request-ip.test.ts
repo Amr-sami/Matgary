@@ -75,10 +75,19 @@ describe("clientIp — TRUST_CLOUDFLARE=1", () => {
   it("prefers cf-connecting-ip over both proxy headers", () => {
     const src = h({
       "cf-connecting-ip": "203.0.113.9",
+      "x-storo-via-cloudflare": "1",
       "x-forwarded-for": "6.6.6.6, 172.16.0.2",
       "x-real-ip": "172.16.0.2",
     });
     expect(clientIp(src, CF)).toBe("203.0.113.9");
+  });
+
+  it("SEC-27: ignores a forged cf-connecting-ip unless nginx marked the peer as Cloudflare", () => {
+    const direct = { "cf-connecting-ip": "1.2.3.4", "x-forwarded-for": "198.51.100.7", "x-real-ip": "198.51.100.7" };
+    expect(clientIp(h(direct), CF)).toBe("198.51.100.7");
+    expect(clientIp(h({ ...direct, "x-storo-via-cloudflare": "0" }), CF)).toBe("198.51.100.7");
+    expect(clientIp(h({ ...direct, "x-storo-via-cloudflare": "true" }), CF)).toBe("198.51.100.7");
+    expect(clientIp(h({ ...direct, "x-storo-via-cloudflare": "1" }), CF)).toBe("1.2.3.4");
   });
 
   it("still falls through to the forwarded hop when Cloudflare's header is missing or blank", () => {
@@ -111,7 +120,7 @@ describe("clientIpOrNull and the source shapes", () => {
 
   it("reads process.env when no env is passed", () => {
     const prev = process.env.TRUST_CLOUDFLARE;
-    const src = h({ "cf-connecting-ip": "203.0.113.9", "x-forwarded-for": "6.6.6.6" });
+    const src = h({ "cf-connecting-ip": "203.0.113.9", "x-storo-via-cloudflare": "1", "x-forwarded-for": "6.6.6.6" });
     try {
       delete process.env.TRUST_CLOUDFLARE;
       expect(clientIp(src)).toBe("6.6.6.6");
@@ -129,7 +138,7 @@ describe("the one-time TRUST_CLOUDFLARE warning", () => {
     resetCloudflareWarningForTests();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const behindCloudflare = h({ "cf-connecting-ip": "203.0.113.9", "x-forwarded-for": "6.6.6.6" });
+      const behindCloudflare = h({ "cf-connecting-ip": "203.0.113.9", "x-storo-via-cloudflare": "1", "x-forwarded-for": "6.6.6.6" });
       // Untrusted: the header is ignored (last XFF hop wins) and ops hear about it once.
       expect(clientIp(behindCloudflare, OFF)).toBe("6.6.6.6");
       expect(clientIp(behindCloudflare, OFF)).toBe("6.6.6.6");

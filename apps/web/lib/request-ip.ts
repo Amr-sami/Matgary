@@ -7,11 +7,13 @@
  * request and every limit keyed on it resets. Doc 14 §3.1 C6 / security H1.
  *
  * Resolution order (first non-empty wins):
- *   1. `cf-connecting-ip`   — only when TRUST_CLOUDFLARE=1. Cloudflare sets
- *      it from the TCP peer and overwrites any client-supplied copy, but a
- *      request that reaches the origin WITHOUT passing Cloudflare can forge
- *      it, so only flip the flag on a box whose origin accepts traffic from
- *      Cloudflare's ranges alone.
+ *   1. `cf-connecting-ip`   — only when TRUST_CLOUDFLARE=1 AND the request
+ *      carries `x-storo-via-cloudflare: 1`. Cloudflare sets the header from
+ *      the TCP peer, but a request that reaches the origin WITHOUT passing
+ *      Cloudflare can forge it. The marker is set (and always overwritten) by
+ *      our nginx only when the TCP peer is a Cloudflare range
+ *      (infra/nginx/storo.conf, SEC-27), so a direct hit on the origin
+ *      cannot choose its own rate-limit key or pass the admin allowlist.
  *   2. last `x-forwarded-for` hop — the one the reverse proxy in front of the
  *      app appended (`$proxy_add_x_forwarded_for`). Client-supplied hops sit
  *      to the LEFT of it and are ignored.
@@ -79,6 +81,11 @@ export function resetCloudflareWarningForTests(): void {
   warnedUntrustedCloudflareHeader = false;
 }
 
+/** nginx's verdict that the TCP peer was a Cloudflare edge (SEC-27). */
+export function viaCloudflare(h: Headers): boolean {
+  return h.get("x-storo-via-cloudflare")?.trim() === "1";
+}
+
 /** The last hop of an `x-forwarded-for` list, or null when every hop is blank. */
 export function lastForwardedHop(xff: string | null | undefined): string | null {
   if (!xff) return null;
@@ -101,7 +108,7 @@ export function clientIpOrNull(
   const h = headersOf(source);
   const cf = nonEmpty(h.get("cf-connecting-ip"));
   if (trustCloudflare(env)) {
-    if (cf) return cf;
+    if (cf && viaCloudflare(h)) return cf;
   } else if (cf) {
     warnUntrustedCloudflareHeader();
   }

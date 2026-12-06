@@ -25,17 +25,23 @@ server {
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header Permissions-Policy "geolocation=(self), camera=()" always;
 
-    # H08: Content-Security-Policy is owned by the app (middleware.ts) because
-    # each request gets its own per-page nonce that Next attaches to every
-    # script tag. Ships as Content-Security-Policy-Report-Only by default; set
-    # CSP_ENFORCE=1 in the app env to flip to enforcement after staging proves
-    # the policy clean. Do NOT also `add_header Content-Security-Policy ...`
+    # H08 / SEC-27: Content-Security-Policy is owned by the app (middleware.ts)
+    # because each request gets its own per-page nonce that Next attaches to
+    # every script tag. It is ENFORCED; CSP_REPORT_ONLY=1 in the app env is the
+    # emergency rollback to Report-Only. Do NOT also `add_header Content-Security-Policy ...`
     # here — duplicate headers conflict and the browser typically uses the
     # most restrictive policy.
 
     # Egyptian receipts can be Arabic + emoji; bump body limit so PDF uploads
     # and image uploads (team photos, logos) don't 413.
     client_max_body_size 25m;
+
+    # Defaults for locations without their own proxy_set_header.
+    proxy_set_header CF-Connecting-IP "";
+    proxy_set_header X-Storo-Via-Cloudflare "";
+    proxy_set_header X-Admin-Bypass "";
+    # Cron routes are reached by the cron container on app:3000 directly.
+    location ^~ /api/cron/ { return 404; }
 
     # Liveness + readiness probes. /healthz is a static 200 (no deps), suitable
     # for an L4 health check. /readyz pings Postgres + Redis with a 1 s timeout
@@ -62,6 +68,11 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        # SEC-27: this box is not behind Cloudflare — never forward the
+        # client's CF-Connecting-IP / bypass headers to the app.
+        proxy_set_header CF-Connecting-IP "";
+        proxy_set_header X-Storo-Via-Cloudflare "";
+        proxy_set_header X-Admin-Bypass "";
         proxy_buffering off;
         proxy_cache off;
         proxy_read_timeout 6m;
@@ -79,6 +90,11 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-Host $host;
+        # SEC-27: this box is not behind Cloudflare — never forward the
+        # client's CF-Connecting-IP / bypass headers to the app.
+        proxy_set_header CF-Connecting-IP "";
+        proxy_set_header X-Storo-Via-Cloudflare "";
+        proxy_set_header X-Admin-Bypass "";
         proxy_read_timeout 60s;
         proxy_send_timeout 60s;
     }

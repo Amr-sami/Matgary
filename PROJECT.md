@@ -163,7 +163,7 @@ Single edge middleware does **everything that has to happen on every request**:
    URL path locale > session user.locale > `NEXT_LOCALE` cookie > default `ar`.
 2. **Localised redirects** for the pre-login routes (`/welcome` → `/ar/welcome`, etc).
 3. **Auth gate** via `NextAuth(authConfig).auth` — non-public paths redirect to login.
-4. **CSP** per-request nonce. Defaults to **Report-Only**; flip with `CSP_ENFORCE=1`. `style-src` still allows `'unsafe-inline'` for Tailwind 4 (backlog item).
+4. **CSP** per-request nonce, **enforced** (SEC-27); `CSP_REPORT_ONLY=1` rolls back to Report-Only. `style-src` still allows `'unsafe-inline'` for Tailwind 4 (backlog item).
 5. **Security headers**: `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy: camera=(), microphone=(), geolocation=(self)`.
 6. **Platform admin gate** — separate path tree (`/admin/*`, `/api/admin/*`), separate cookie, IP allowlist with `x-admin-bypass` escape hatch, public paths handled by `lib/admin/middleware.ts`. Tenant routes never see admin cookies and vice-versa.
 

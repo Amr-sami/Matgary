@@ -14,7 +14,7 @@ const directives = (h: string) =>
 
 // CSP3 host-source: [scheme "://"] host [":" port] [path]; host = "*" / ["*."] 1*host-char *("." 1*host-char)
 const HOST_SOURCE = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:\*|(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::(?:\d+|\*))?(?:\/[^\s;,]*)?$/i;
-const KEYWORD = /^'(?:self|none|unsafe-inline|unsafe-eval|strict-dynamic|nonce-[A-Za-z0-9+/=_-]+)'$/;
+const KEYWORD = /^'(?:self|none|unsafe-inline|unsafe-eval|wasm-unsafe-eval|strict-dynamic|nonce-[A-Za-z0-9+/=_-]+)'$/;
 const SCHEME = /^[a-z][a-z0-9+.-]*:$/i;
 
 describe("CSP header (lib/csp.ts)", () => {
@@ -39,7 +39,7 @@ describe("CSP header (lib/csp.ts)", () => {
   });
 
   it("nonce and dev-only unsafe-eval in script-src", () => {
-    expect(directives(buildCspHeader("N0NCE", false))["script-src"]).toEqual(["'self'", "'nonce-N0NCE'", "'strict-dynamic'"]);
+    expect(directives(buildCspHeader("N0NCE", false))["script-src"]).toEqual(["'self'", "'nonce-N0NCE'", "'strict-dynamic'", "'wasm-unsafe-eval'"]);
     expect(directives(buildCspHeader("N0NCE", true))["script-src"]).toContain("'unsafe-eval'");
   });
 });
