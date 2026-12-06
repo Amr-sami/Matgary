@@ -226,7 +226,10 @@ test("L2: thresholds — Arabic digits with the Arabic thousands separator, inva
   assert.equal(ok(f.validateAccountDraft(wallet({ reviewThreshold: "٥٬٠٠٠" }), rules, l2)).body.reviewThreshold, 5000);
   assert.equal(ok(f.validateAccountDraft(wallet({ reviewThreshold: "5,000.50" }), rules, l2)).body.reviewThreshold, 5000.5);
   assert.equal(ok(f.validateAccountDraft(wallet({ reviewThreshold: "0" }), rules, l2)).body.reviewThreshold, 0);
-  for (const bad of ["-1", "12.345", "1,00", "abc"]) {
+  // Shared parser (validation pass): a single comma + 1–2 digits is a decimal
+  // comma, so "1,00" is 1 — the same reading as every other money field.
+  assert.equal(ok(f.validateAccountDraft(wallet({ reviewThreshold: "1,00" }), rules, l2)).body.reviewThreshold, 1);
+  for (const bad of ["-1", "12.345", "1,0000", "abc", "10000000.01"]) {
     assert.equal(errs(f.validateAccountDraft(wallet({ reviewThreshold: bad }), rules, l2)).review_threshold, "fields.reviewThreshold.invalid", bad);
   }
   const r = ok(f.validateAccountDraft(wallet({ autoConfirmEnabled: true }), rules, l2));
@@ -293,6 +296,7 @@ test("staleMinutesFrom: integers 15..1440 only (Arabic-Indic digits allowed)", (
   assert.equal(f.staleMinutesFrom(" 15 "), 15);
   assert.equal(f.staleMinutesFrom("1440"), 1440);
   assert.equal(f.staleMinutesFrom("١٢٠"), 120);
+  assert.equal(f.staleMinutesFrom("۶۰"), 60, "Persian digits");
   for (const bad of ["10", "14", "1441", "12.5", "-20", "", "abc", "99999"]) {
     assert.equal(f.staleMinutesFrom(bad), null, bad);
   }
