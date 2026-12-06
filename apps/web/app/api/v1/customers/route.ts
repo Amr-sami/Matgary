@@ -123,10 +123,13 @@ function buildSearchFilter(raw: string): SQL | null {
 
   // Name side. ILIKE is the same case-insensitive contains the web page does
   // with `.toLowerCase().includes()`; Arabic is caseless so this is a plain
-  // substring match there. bool_or lifts the per-row test to the group.
-  clauses.push(
-    sql`bool_or(COALESCE(customer_name, '') ILIKE ${`%${escapeLike(q)}%`})`,
-  );
+  // substring match there. This is a ROW-level test (audit 2026-12, A6): the
+  // caller keeps the customers (phones) with at least one matching row, which
+  // is exactly what the old group-level bool_or(...) selected — the phone
+  // clauses are constant within a customer, who is grouped by phone. No
+  // COALESCE: for a non-empty q an empty name never matched anyway, and the
+  // bare column lets the trigram index (migration 0077) be used.
+  clauses.push(sql`customer_name ILIKE ${`%${escapeLike(q)}%`}`);
 
   return sql`(${sql.join(clauses, sql` OR `)})`;
 }
@@ -146,6 +149,7 @@ interface CustomerRow {
   last_purchase_at_iso: string;
   outstanding: string;
   oldest_unpaid_at: Date | string | null;
+  total_count: number;
 }
 
 /** See CustomerRow.last_purchase_at. Tolerates both shapes so the route keeps
@@ -202,8 +206,13 @@ export async function GET(req: NextRequest) {
       AND btrim(customer_phone) <> ''
   `;
 
+  // Search narrows the CUSTOMERS first (phones with a matching row), then
+  // every row of those customers is aggregated as before — instead of
+  // aggregating every customer in the branch and filtering in HAVING.
+  const searchWhere = searchFilter
+    ? sql`AND customer_phone IN (SELECT customer_phone FROM sales ${baseWhere} AND ${searchFilter})`
+    : sql``;
   const havingParts: SQL[] = [];
-  if (searchFilter) havingParts.push(searchFilter);
   if (cursor) {
     // Keyset, not OFFSET. The sort is (lastPurchaseAt DESC, phone DESC) and
     // the cursor carries that exact tuple, so the row-comparison below resumes
@@ -250,9 +259,13 @@ export async function GET(req: NextRequest) {
         )::text AS outstanding,
         MIN(sale_date) FILTER (
           WHERE CAST(total_price AS numeric(14,2)) - amount_paid > 0
-        ) AS oldest_unpaid_at
+        ) AS oldest_unpaid_at,
+        -- Distinct customers after filtering, before LIMIT: the first page's
+        -- total, without the second aggregation pass it used to cost.
+        COUNT(*) OVER ()::int AS total_count
       FROM sales
       ${baseWhere}
+      ${searchWhere}
       GROUP BY customer_phone
       ${having}
       ORDER BY MAX(sale_date) DESC, customer_phone DESC
@@ -264,20 +277,9 @@ export async function GET(req: NextRequest) {
     // client needs it once to render "N عميل" and paging cannot change it
     // materially, so continuation pages return null rather than paying for
     // the same scan on every scroll over 3G.
-    let total: number | null = null;
-    if (!cursor) {
-      const [row] = (await tx.execute(sql`
-        SELECT COUNT(*)::int AS total
-          FROM (
-            SELECT customer_phone
-              FROM sales
-              ${baseWhere}
-             GROUP BY customer_phone
-             ${searchFilter ? sql`HAVING ${searchFilter}` : sql``}
-          ) grouped
-      `)) as unknown as Array<{ total: number }>;
-      total = row?.total ?? 0;
-    }
+    // On the first page (no cursor in HAVING) the window count is exactly the
+    // number of distinct matching customers the old second query returned.
+    const total: number | null = cursor ? null : Number(rows[0]?.total_count ?? 0);
 
     return { rows, total };
   });

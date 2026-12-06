@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePermissionAudited } from "@/lib/api/auth-helpers";
 import { resolveBranchFilter } from "@/lib/api/branch-context";
-import { resolveSinceWindow } from "@/lib/api/list-window";
+import { resolveRange, resolveSinceWindow } from "@/lib/api/list-window";
 import { listReturns, recordReturn } from "@/lib/repo/operations";
 import { fanoutEvent } from "@/lib/notifications/dispatch";
 
@@ -20,8 +20,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: filter.error }, { status: filter.status });
   }
   // Default: last 60 days. ?all=1 for full history.
-  const since = resolveSinceWindow(req, { defaultDays: 60 });
-  const data = await listReturns(r.ctx.tenantId, filter.branchId, since);
+  const range = resolveRange(req);
+  const data = range
+    ? await listReturns(r.ctx.tenantId, filter.branchId, range.since, range.until)
+    : await listReturns(r.ctx.tenantId, filter.branchId, resolveSinceWindow(req, { defaultDays: 60 }));
   return NextResponse.json({ data, branchId: filter.branchId });
 }
 

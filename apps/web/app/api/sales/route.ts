@@ -6,8 +6,8 @@ import {
 } from "@/lib/api/auth-helpers";
 import { requirePermissionWithBranch } from "@/lib/api/auth-helpers";
 import { resolveBranchFilter } from "@/lib/api/branch-context";
-import { resolveSinceWindow } from "@/lib/api/list-window";
-import { listSales, listSalesPage, recordSale } from "@/lib/repo/operations";
+import { resolveRange, resolveSinceWindow } from "@/lib/api/list-window";
+import { listRecentlySoldProductIds, listSales, listSalesPage, recordSale } from "@/lib/repo/operations";
 import { parseAlertOrigin } from "@/lib/notifications/sale-alerts";
 import { logActivity } from "@/lib/repo/activity";
 import { normalizeEgyptPhone } from "@/lib/validators/egypt";
@@ -54,8 +54,23 @@ export async function GET(req: NextRequest) {
   // Default: last 60 days. Covers every dashboard widget + the
   // inventory dead-stock window (60 days). Callers that need true full
   // history (reports, audits) opt in via `?all=1`.
-  const since = resolveSinceWindow(req, { defaultDays: 60 });
-  const data = await listSales(r.ctx.tenantId, filter.branchId, since);
+  // Mobile POS "recent products" strip (audit 2026-12, M1): the newest
+  // distinct products sold, same scope and window as the list below.
+  const recentRaw = req.nextUrl.searchParams.get("recentProducts");
+  if (recentRaw) {
+    const limit = Math.min(100, Math.max(1, Number(recentRaw) || 50));
+    const data = await listRecentlySoldProductIds(
+      r.ctx.tenantId,
+      filter.branchId,
+      resolveSinceWindow(req, { defaultDays: 60 }),
+      limit,
+    );
+    return NextResponse.json({ data, branchId: filter.branchId });
+  }
+  const range = resolveRange(req);
+  const data = range
+    ? await listSales(r.ctx.tenantId, filter.branchId, range.since, range.until)
+    : await listSales(r.ctx.tenantId, filter.branchId, resolveSinceWindow(req, { defaultDays: 60 }));
   return NextResponse.json({ data, branchId: filter.branchId });
 }
 

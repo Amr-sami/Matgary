@@ -1,4 +1,4 @@
-import { and, eq, desc, gte, sql, inArray } from "drizzle-orm";
+import { and, eq, desc, gte, lt, sql, inArray } from "drizzle-orm";
 import { withTenant } from "@/lib/db";
 import {
   branches as branchesTable,
@@ -59,7 +59,7 @@ function num(v: string | null): number | undefined {
   return v == null ? undefined : Number(v);
 }
 
-function rowToSale(r: typeof sales.$inferSelect): Sale {
+export function rowToSale(r: typeof sales.$inferSelect): Sale {
   const subtotalN = Number(r.subtotal);
   const totalN = Number(r.totalPrice);
   const attrs = (r.attributesSnapshot ?? {}) as Record<string, string>;
@@ -297,11 +297,16 @@ export async function listSales(
    *  returned. The composite index `sales_tenant_branch_date_idx` keeps
    *  the filter cheap. Callers that need full history pass `undefined`. */
   since?: Date,
+  /** Optional inclusive upper bound at ms precision, for a date range. */
+  until?: Date,
 ): Promise<Sale[]> {
   return withTenant(tenantId, async (tx) => {
     const filters = [eq(sales.tenantId, tenantId)];
     if (branchId) filters.push(eq(sales.branchId, branchId));
     if (since) filters.push(gte(sales.saleDate, since));
+    // Inclusive at millisecond precision — the client filter compares JS
+    // Dates (ms), Postgres keeps µs: `< until + 1 ms` keeps 23:59:59.999xxx.
+    if (until) filters.push(lt(sales.saleDate, new Date(until.getTime() + 1)));
     const rows = await tx
       .select()
       .from(sales)
@@ -1974,6 +1979,33 @@ export async function settleCustomerPayment(
 // Returns
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * The most recently sold distinct products (newest first), with the same
+ * scope and cutoff as listSales — what the mobile POS "recent products" strip
+ * derived from a full 60-day sales download (audit 2026-12, M1). Returned
+ * lines count, exactly as they did in that loop.
+ */
+export async function listRecentlySoldProductIds(
+  tenantId: string,
+  branchId: string | null | undefined,
+  since: Date | undefined,
+  limit: number,
+): Promise<{ productId: string; lastSoldAt: Date }[]> {
+  return withTenant(tenantId, async (tx) => {
+    const filters = [eq(sales.tenantId, tenantId)];
+    if (branchId) filters.push(eq(sales.branchId, branchId));
+    if (since) filters.push(gte(sales.saleDate, since));
+    const rows = await tx
+      .select({ productId: sales.productId, lastSoldAt: sql<Date>`max(${sales.saleDate})` })
+      .from(sales)
+      .where(and(...filters))
+      .groupBy(sales.productId)
+      .orderBy(desc(sql`max(${sales.saleDate})`))
+      .limit(limit);
+    return rows.map((r) => ({ productId: r.productId, lastSoldAt: new Date(r.lastSoldAt) }));
+  });
+}
+
 export async function listReturns(
   tenantId: string,
   /** When set, restrict to returns whose parent sale was rung up at that
@@ -1982,6 +2014,8 @@ export async function listReturns(
   /** Optional cutoff. When set, only returns with `returnDate >= since`
    *  are returned. */
   since?: Date,
+  /** Optional inclusive upper bound at ms precision, for a date range. */
+  until?: Date,
 ): Promise<Return[]> {
   return withTenant(tenantId, async (tx) => {
     if (branchId) {
@@ -1991,6 +2025,7 @@ export async function listReturns(
         eq(sales.branchId, branchId),
       ];
       if (since) f.push(gte(returnsTable.returnDate, since));
+      if (until) f.push(lt(returnsTable.returnDate, new Date(until.getTime() + 1)));
       const rows = await tx
         .select({ r: returnsTable })
         .from(returnsTable)
@@ -2001,6 +2036,7 @@ export async function listReturns(
     }
     const f = [eq(returnsTable.tenantId, tenantId)];
     if (since) f.push(gte(returnsTable.returnDate, since));
+    if (until) f.push(lt(returnsTable.returnDate, new Date(until.getTime() + 1)));
     const rows = await tx
       .select()
       .from(returnsTable)

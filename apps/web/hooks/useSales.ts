@@ -13,13 +13,26 @@ export interface UseSalesOptions {
   all?: boolean;
   /** Custom cutoff in days. Server clamps to [1, 730]. */
   days?: number;
+  /** Inclusive range (both required); the server returns only that period. */
+  from?: Date;
+  to?: Date;
+  /** False → do not fetch yet (e.g. the range is not known). Default true. */
+  enabled?: boolean;
 }
 
 /** Build a stable query key from the options. Same options on different
  *  consumers must produce the same key so TanStack Query deduplicates
  *  the in-flight request and shares the result. */
 function salesQueryKey(opts: UseSalesOptions): readonly unknown[] {
-  return ["sales", { all: !!opts.all, days: opts.days ?? null }] as const;
+  return [
+    "sales",
+    {
+      all: !!opts.all,
+      days: opts.days ?? null,
+      from: opts.from?.toISOString() ?? null,
+      to: opts.to?.toISOString() ?? null,
+    },
+  ] as const;
 }
 
 export function useSales(opts: UseSalesOptions = {}) {
@@ -28,7 +41,8 @@ export function useSales(opts: UseSalesOptions = {}) {
 
   const query = useQuery<Sale[]>({
     queryKey: key,
-    queryFn: () => listSales({ all: opts.all, days: opts.days }),
+    queryFn: () => listSales({ all: opts.all, days: opts.days, from: opts.from, to: opts.to }),
+    enabled: opts.enabled ?? true,
     // 30 s staleTime is wider than the mount-cascade window (~hundreds of
     // ms when Suspense boundaries on /sales resume), so the 3+ co-mounted
     // useSales consumers on a page share one fetch instead of each

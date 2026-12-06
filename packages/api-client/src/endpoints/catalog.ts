@@ -32,6 +32,10 @@ async function list<T>(client: ApiClient, path: string): Promise<T[]> {
 
 export const listProducts = (c: ApiClient) => list<Product>(c, "/api/products");
 export const listSales = (c: ApiClient) => list<SaleLine>(c, "/api/sales");
+/** Newest distinct products sold (last 60 days), for the POS "recent" strip —
+ *  instead of downloading 60 days of sale lines (audit 2026-12, M1). */
+export const listRecentlySoldProducts = (c: ApiClient, limit = 50) =>
+  list<{ productId: string; lastSoldAt: string }>(c, `/api/sales?recentProducts=${limit}`);
 export const listPurchaseOrders = (c: ApiClient) =>
   list<PurchaseOrder>(c, "/api/purchase-orders");
 export const listSuppliers = (c: ApiClient) => list<Supplier>(c, "/api/suppliers");

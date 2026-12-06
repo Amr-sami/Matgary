@@ -41,7 +41,7 @@ export default function CustomersPage() {
   const t = dict.app.customers;
   const { settings } = useShopSettings();
   const shopName = settings.shopName?.trim() || t.fallbackShopName;
-  const { records, loading, refresh: refreshRecords } = useCustomersData();
+  const { records, totalActiveSales, latestSale, loading, refresh: refreshRecords } = useCustomersData();
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("ltv");
   const [filter, setFilter] = useState<Filter>("all");
@@ -58,17 +58,6 @@ export default function CustomersPage() {
           !s.isReturned &&
           ((s.customerName || "").trim() || (s.customerPhone || "").trim())
       ).length,
-    [records]
-  );
-  const totalActiveSales = useMemo(
-    () => records.filter((s) => !s.isReturned).length,
-    [records]
-  );
-  const latestSale = useMemo(
-    () =>
-      [...records]
-        .filter((s) => !s.isReturned)
-        .sort((a, b) => b.saleDate.getTime() - a.saleDate.getTime())[0],
     [records]
   );
 

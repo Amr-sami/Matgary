@@ -287,9 +287,12 @@ export default function SalesScreen() {
     queryKey: ["products"],
     queryFn: () => catalog.listProducts(api),
   });
+  // Only the newest distinct products sold, not 60 days of sale lines
+  // (audit 2026-12, M1). The "sales" root keeps it in the offline snapshot
+  // and in every invalidateQueries({ queryKey: ["sales"] }) after a sale.
   const recentSales = useQuery({
-    queryKey: ["sales"],
-    queryFn: () => catalog.listSales(api),
+    queryKey: ["sales", "recent-products"],
+    queryFn: () => catalog.listRecentlySoldProducts(api),
   });
 
   const matches = useMemo(() => {

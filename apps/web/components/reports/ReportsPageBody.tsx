@@ -41,12 +41,25 @@ export interface ReportsPageBodyProps {
 
 export function ReportsPageBody({ locale, strings }: ReportsPageBodyProps) {
   const searchParams = useSearchParams();
-  // Reports aggregate over arbitrary user-selected date ranges, so we
-  // opt out of the server's default 60-day window via `all: true`.
-  const { sales, loading: salesLoading } = useSales({ all: true });
-  const { returns, loading: returnsLoading } = useReturns({ all: true });
-
   const [dateRange, setDateRange] = useState({ start: "", end: "" });
+  // The exact bounds the filter below uses (local start/end of day), sent to
+  // the server so it returns only the picked period instead of the whole
+  // sales history (audit 2026-12, W2). The client filter is unchanged, so
+  // the figures are identical; a new period shows the skeleton while it loads.
+  const period = useMemo(
+    () =>
+      dateRange.start && dateRange.end
+        ? { from: startOfDay(new Date(dateRange.start)), to: endOfDay(new Date(dateRange.end)) }
+        : null,
+    [dateRange.start, dateRange.end],
+  );
+  const { sales, loading: salesLoading } = useSales({
+    from: period?.from,
+    to: period?.to,
+    enabled: period !== null,
+  });
+  // Returns stay full-history: small, and a stale list would skew the count.
+  const { returns, loading: returnsLoading } = useReturns({ all: true });
   const [printSale, setPrintSale] = useState<Sale | null>(null);
 
   useEffect(() => {
@@ -89,7 +102,7 @@ export function ReportsPageBody({ locale, strings }: ReportsPageBodyProps) {
     }, 100);
   };
 
-  if (salesLoading || returnsLoading) {
+  if (period === null || salesLoading || returnsLoading) {
     return <PageSkeleton chart rows={6} />;
   }
 

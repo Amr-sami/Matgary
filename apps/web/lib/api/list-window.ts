@@ -26,3 +26,21 @@ export function resolveSinceWindow(
   const days = daysRaw ? Math.min(730, Math.max(1, Number(daysRaw) || opts.defaultDays)) : opts.defaultDays;
   return new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 }
+
+/**
+ * An explicit inclusive range `?from=<ISO>&to=<ISO>` (both required), for
+ * pages that aggregate a user-picked period — the reports page sends its
+ * local start-of-day / end-of-day instants so the server returns only that
+ * period instead of the whole history (audit 2026-12, W2). Returns null when
+ * absent or malformed; callers then fall back to resolveSinceWindow.
+ */
+export function resolveRange(req: NextRequest): { since: Date; until: Date } | null {
+  const sp = req.nextUrl.searchParams;
+  const from = sp.get("from");
+  const to = sp.get("to");
+  if (!from || !to) return null;
+  const since = new Date(from);
+  const until = new Date(to);
+  if (Number.isNaN(since.getTime()) || Number.isNaN(until.getTime()) || since > until) return null;
+  return { since, until };
+}

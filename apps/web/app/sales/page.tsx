@@ -4,7 +4,6 @@ import { useState, useMemo, useCallback, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { useSales } from "@/hooks/useSales";
-import { useReturns } from "@/hooks/useReturns";
 import { useProducts } from "@/hooks/useProducts";
 import { SaleForm, type ReceiptSaleData, type ReceiptInvoiceData } from "@/components/sales/SaleForm";
 import { PrintOptionsModal } from "@/components/sales/PrintOptionsModal";
@@ -113,7 +112,6 @@ function SalesPageInner() {
   const t = dict.app.sales;
 
   const { sales, loading: salesLoading, refresh: refreshSales } = useSales();
-  const { returns: _returns, refresh: refreshReturns } = useReturns();
   const { products: _products } = useProducts();
 
   const [query, setQuery] = useState("");
@@ -365,9 +363,11 @@ function SalesPageInner() {
     });
   };
   const handleReturnSuccess = async () => {
-    // Await refreshes BEFORE toast so the table + KPIs reflect the
-    // return at the moment the success message appears.
-    await Promise.all([refreshSales(), refreshReturns()]);
+    // Await the refresh BEFORE the toast so the table + KPIs reflect the
+    // return at the moment the success message appears. (The page used to
+    // also download every return into a variable nothing read — removed,
+    // audit 2026-12, W3.)
+    await refreshSales();
     setToast({ type: "success", message: t.toast.returnSuccess });
   };
 
@@ -464,7 +464,7 @@ function SalesPageInner() {
             // Await the refresh BEFORE the toast so the table + KPIs
             // already show the new sale at the moment the success
             // message appears. Mirrors EditSaleModal's flow.
-            await Promise.all([refreshSales(), refreshReturns()]);
+            await refreshSales();
             setToast({ type: "success", message: t.toast.saleSuccess });
           }}
           onPrintLastSale={setReceiptData}

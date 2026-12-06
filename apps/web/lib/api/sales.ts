@@ -60,13 +60,36 @@ export async function listSales(opts?: {
   all?: boolean;
   /** Custom cutoff in days. Server clamps to [1, 730]. */
   days?: number;
+  /** Inclusive range (both required); wins over all/days. */
+  from?: Date;
+  to?: Date;
 }): Promise<Sale[]> {
   const qs = new URLSearchParams();
-  if (opts?.all) qs.set("all", "1");
+  if (opts?.from && opts?.to) {
+    qs.set("from", opts.from.toISOString());
+    qs.set("to", opts.to.toISOString());
+  } else if (opts?.all) qs.set("all", "1");
   else if (opts?.days) qs.set("days", String(opts.days));
   const url = qs.toString() ? `/api/sales?${qs}` : "/api/sales";
   const json = await jsonFetch<{ data: SaleApiRow[] }>(url);
   return json.data.map(reviveSale);
+}
+
+/** The web customers page's data (audit 2026-12, A5/W2): customer-bearing
+ *  sales lines plus two diagnostics, instead of the whole sales history. */
+export async function getCustomerPageData(): Promise<{
+  records: Sale[];
+  totalActiveSales: number;
+  latestSale: Sale | null;
+}> {
+  const json = await jsonFetch<{
+    data: { records: SaleApiRow[]; totalActiveSales: number; latestSale: SaleApiRow | null };
+  }>("/api/customers/records");
+  return {
+    records: json.data.records.map(reviveSale),
+    totalActiveSales: json.data.totalActiveSales,
+    latestSale: json.data.latestSale ? reviveSale(json.data.latestSale) : null,
+  };
 }
 
 export async function getSaleById(saleId: string): Promise<Sale | null> {

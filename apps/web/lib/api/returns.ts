@@ -24,9 +24,15 @@ async function jsonFetch<T = unknown>(url: string, init?: RequestInit): Promise<
 export async function listReturns(opts?: {
   all?: boolean;
   days?: number;
+  /** Inclusive range (both required); wins over all/days. */
+  from?: Date;
+  to?: Date;
 }): Promise<Return[]> {
   const qs = new URLSearchParams();
-  if (opts?.all) qs.set("all", "1");
+  if (opts?.from && opts?.to) {
+    qs.set("from", opts.from.toISOString());
+    qs.set("to", opts.to.toISOString());
+  } else if (opts?.all) qs.set("all", "1");
   else if (opts?.days) qs.set("days", String(opts.days));
   const url = qs.toString() ? `/api/returns?${qs}` : "/api/returns";
   const json = await jsonFetch<{ data: ReturnApiRow[] }>(url);
