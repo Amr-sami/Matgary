@@ -6,7 +6,7 @@ import { resolveBranchFilter } from "@/lib/api/branch-context";
 import { loadAwaitingCollections, loadDashboardStats, type AwaitingCollections } from "@/lib/repo/insights";
 import { collectionsTenantAdmitted, resolveCollectionsFeatures } from "@/lib/collections/flags";
 import { can } from "@/lib/permissions";
-import { listProducts } from "@/lib/repo/catalog";
+import { listLowStockProducts } from "@/lib/repo/catalog";
 import { listSalesPage } from "@/lib/repo/operations";
 import type { Sale } from "@/lib/types";
 
@@ -25,7 +25,7 @@ import type { Sale } from "@/lib/types";
 // No new aggregation is written here. `loadDashboardStats` is the same
 // function <StatsGridServer> calls (cached per tenant/branch/calendar day),
 // and the low-stock split reproduces <LowStockAlertServer> exactly — same
-// `listProducts` read, same out-of-stock-before-low-stock ordering.
+// `listLowStockProducts` read, same out-of-stock-before-low-stock ordering.
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -226,7 +226,9 @@ export async function GET(req: NextRequest) {
 
   const [stats, products, salesPage, collections] = await Promise.all([
     loadDashboardStats(r.ctx.tenantId, branchId),
-    listProducts(r.ctx.tenantId, branchId),
+    // Only the low/out-of-stock rows, filtered in the database (audit
+    // 2026-12, A3) — the partition below is unchanged.
+    listLowStockProducts(r.ctx.tenantId, branchId),
     // Same repo read <RecentSalesListServer> makes, folded into invoices.
     listSalesPage(r.ctx.tenantId, { branchId, limit: RECENT_SALES_ROW_FETCH }),
     seesCollections

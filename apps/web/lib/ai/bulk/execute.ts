@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 
 import { withTenant } from "@/lib/db";
 import { aiOperationGroups, type AiPendingActionRow } from "@/lib/db/schema";
-import { updateProduct, listProducts } from "@/lib/repo/catalog";
+import { getProductsByIds, updateProduct, listProducts } from "@/lib/repo/catalog";
 
 import { tr } from "../i18n";
 import type { Locale } from "../language";
@@ -117,9 +117,9 @@ export async function executeBulkPriceUpdate(
     }
 
     // Post-verify + record.
-    const verify = (await listProducts(pendingRow.tenantId, pendingRow.branchId)).find(
-      (p) => p.id === change.productId,
-    );
+    const verify = (
+      await getProductsByIds(pendingRow.tenantId, pendingRow.branchId, [change.productId])
+    )[0];
     if (!verify || Math.abs(Number(verify.price) - after) > 0.001) {
       failedN++;
       reasons.push({
@@ -336,9 +336,9 @@ export async function executeBulkIntUpdate(
       });
       continue;
     }
-    const verify = (await listProducts(pendingRow.tenantId, pendingRow.branchId)).find(
-      (p) => p.id === change.productId,
-    );
+    const verify = (
+      await getProductsByIds(pendingRow.tenantId, pendingRow.branchId, [change.productId])
+    )[0];
     if (!verify) {
       failedN++;
       reasons.push({ productId: change.productId, code: "POST_VERIFY_FAILED", message: "row vanished" });

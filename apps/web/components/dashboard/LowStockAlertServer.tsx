@@ -4,7 +4,7 @@
 // a single repo read inside the SC's await chain.
 
 import "server-only";
-import { listProducts } from "@/lib/repo/catalog";
+import { listLowStockProducts } from "@/lib/repo/catalog";
 import { Badge } from "../ui/Badge";
 import { UserText } from "../ui/UserText";
 import { CATEGORY_LABELS, GENDER_LABELS } from "@/lib/types";
@@ -22,7 +22,9 @@ export async function LowStockAlertServer({
   branchId,
   dict,
 }: LowStockAlertServerProps) {
-  const products = await listProducts(tenantId, branchId);
+  // Only the low/out-of-stock rows, filtered in the database (audit
+  // 2026-12, A3) — the partition below is unchanged.
+  const products = await listLowStockProducts(tenantId, branchId);
   const t = dict.app.dashboard.lowStock;
 
   const outOfStock = products.filter((p) => p.quantity === 0);

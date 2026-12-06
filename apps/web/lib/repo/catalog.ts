@@ -169,10 +169,10 @@ export async function listBrands(
 
 function rowToProduct(
   p: typeof products.$inferSelect,
-  pavs: (typeof productAttributeValues.$inferSelect)[],
+  /** This product's attribute values, in the order they were read. */
+  myValues: readonly (typeof productAttributeValues.$inferSelect)[],
   attrKeysById: Map<string, string>,
 ): Product {
-  const myValues = pavs.filter((v) => v.productId === p.id);
   const attributes: Record<string, string> = {};
   for (const v of myValues) {
     const key = attrKeysById.get(v.attributeId);
@@ -230,6 +230,216 @@ export async function listProducts(
 
 type Tx = Parameters<Parameters<typeof withTenant>[1]>[0];
 
+// ─────────────────────────────────────────────────────────────────────────────
+// One page of products (mobile list, search, SKU) without the whole catalogue
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Case-insensitive contains — the exact predicate the mobile search has
+ *  always used (Arabic is unaffected by toLowerCase; it folds Latin text). */
+function containsFolded(haystack: string | null | undefined, needle: string): boolean {
+  return (haystack ?? "").toLowerCase().includes(needle);
+}
+
+const likeEscape = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/** (createdAt in ms DESC, id DESC) — the total order the cursor assumes. */
+function compareNewestFirst(
+  a: { createdAt: Date; id: string },
+  b: { createdAt: Date; id: string },
+): number {
+  const d = b.createdAt.getTime() - a.createdAt.getTime();
+  if (d !== 0) return d;
+  return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+}
+
+export interface ProductPageOptions {
+  /** Exact SKU match, trimmed and case-folded. */
+  sku?: string;
+  /** Contains-match on name, SKU or brand, case-folded. */
+  q?: string;
+  /** Keyset cursor: rows strictly after (createdAt ms, id) in newest-first order. */
+  cursor?: { at: number; id: string } | null;
+  limit: number;
+}
+
+/**
+ * One page of the branch catalogue with the same results, order, cursor and
+ * total that filtering the full `listProducts()` list in memory produced —
+ * without loading the whole catalogue (audit 2026-12, A2).
+ *
+ * - No filter: total by COUNT(*), page by keyset SQL on (createdAt truncated
+ *   to ms, id) — milliseconds because the cursor and the old in-memory sort
+ *   compared JS Dates.
+ * - `sku` / `q`: SQL narrows to a superset of candidates with LIKE on the
+ *   lower-cased columns, then the original JS predicate decides, so the
+ *   matched set (and `total`) is exactly what it was. Candidates carry only
+ *   the columns the predicate and the sort need.
+ * - Only the page's products are hydrated (attributes, supplier name).
+ */
+export async function listProductsPage(
+  tenantId: string,
+  branchId: string | null | undefined,
+  opts: ProductPageOptions,
+): Promise<{ data: Product[]; hasMore: boolean; total: number }> {
+  return withTenant(tenantId, async (tx) => {
+    const scope = [eq(products.tenantId, tenantId)];
+    if (branchId) scope.push(eq(products.branchId, branchId));
+    const createdMs = sql`date_trunc('milliseconds', ${products.createdAt})`;
+
+    let pageIds: string[];
+    let hasMore: boolean;
+    let total: number;
+
+    if (opts.sku || opts.q) {
+      let narrow: SQLWrapper;
+      let exact: (c: { name: string; sku: string | null; brand: string | null }) => boolean;
+      if (opts.sku) {
+        const target = opts.sku.toLowerCase();
+        narrow = sql`lower(${products.sku}) like ${`%${likeEscape(target)}%`}`;
+        exact = (c) => (c.sku ?? "").trim().toLowerCase() === target;
+      } else {
+        const needle = opts.q!.toLowerCase();
+        const pattern = `%${likeEscape(needle)}%`;
+        narrow = sql`(lower(${products.name}) like ${pattern} or lower(${products.sku}) like ${pattern} or lower(${products.brand}) like ${pattern})`;
+        exact = (c) => containsFolded(c.name, needle) || containsFolded(c.sku, needle) || containsFolded(c.brand, needle);
+      }
+      const candidates = await tx
+        .select({
+          id: products.id,
+          createdAt: products.createdAt,
+          name: products.name,
+          sku: products.sku,
+          brand: products.brand,
+        })
+        .from(products)
+        .where(and(...scope, narrow));
+      const matched = candidates.filter(exact).sort(compareNewestFirst);
+      total = matched.length;
+      const cur = opts.cursor;
+      const after = cur
+        ? matched.filter((p) => {
+            const at = p.createdAt.getTime();
+            return at !== cur.at ? at < cur.at : p.id < cur.id;
+          })
+        : matched;
+      const slice = after.slice(0, opts.limit + 1);
+      hasMore = slice.length > opts.limit;
+      pageIds = slice.slice(0, opts.limit).map((p) => p.id);
+    } else {
+      const [{ n }] = await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(products)
+        .where(and(...scope));
+      total = Number(n);
+      const cur = opts.cursor;
+      const keyset = cur
+        ? sql`(${createdMs}, ${products.id}) < (to_timestamp(${cur.at / 1000}), ${cur.id}::uuid)`
+        : undefined;
+      const rows = await tx
+        .select({ id: products.id })
+        .from(products)
+        .where(keyset ? and(...scope, keyset) : and(...scope))
+        .orderBy(desc(createdMs), desc(products.id))
+        .limit(opts.limit + 1);
+      hasMore = rows.length > opts.limit;
+      pageIds = rows.slice(0, opts.limit).map((r) => r.id);
+    }
+
+    if (pageIds.length === 0) return { data: [], hasMore: false, total };
+    const ps = await tx
+      .select()
+      .from(products)
+      .where(and(eq(products.tenantId, tenantId), inArray(products.id, pageIds)));
+    const pavs = await tx
+      .select()
+      .from(productAttributeValues)
+      .where(
+        and(
+          eq(productAttributeValues.tenantId, tenantId),
+          inArray(productAttributeValues.productId, pageIds),
+        ),
+      );
+    const hydrated = await hydrateProducts(tx, tenantId, ps, pavs);
+    const byId = new Map(hydrated.map((p) => [p.id, p] as const));
+    return { data: pageIds.map((id) => byId.get(id)!), hasMore, total };
+  });
+}
+
+/**
+ * The given products in the same shape and with the same tenant (and, when
+ * set, branch) scope as `listProducts()` — so `getProductsByIds(t, b, [id])`
+ * returns exactly what `(await listProducts(t, b)).find(p => p.id === id)`
+ * did, without reading the whole catalogue (audit 2026-12, A14). Order
+ * follows `ids`; unknown or out-of-scope ids are simply absent.
+ */
+export async function getProductsByIds(
+  tenantId: string,
+  branchId: string | null | undefined,
+  ids: readonly string[],
+): Promise<Product[]> {
+  const unique = Array.from(new Set(ids));
+  if (unique.length === 0) return [];
+  return withTenant(tenantId, async (tx) => {
+    const filters = [eq(products.tenantId, tenantId), inArray(products.id, unique)];
+    if (branchId) filters.push(eq(products.branchId, branchId));
+    const ps = await tx.select().from(products).where(and(...filters));
+    if (ps.length === 0) return [];
+    const pavs = await tx
+      .select()
+      .from(productAttributeValues)
+      .where(
+        and(
+          eq(productAttributeValues.tenantId, tenantId),
+          inArray(
+            productAttributeValues.productId,
+            ps.map((p) => p.id),
+          ),
+        ),
+      );
+    const hydrated = await hydrateProducts(tx, tenantId, ps, pavs);
+    const byId = new Map(hydrated.map((p) => [p.id, p] as const));
+    return unique.map((id) => byId.get(id)).filter((p): p is Product => !!p);
+  });
+}
+
+/**
+ * Low-stock and out-of-stock products only, in the database (audit 2026-12,
+ * A3) — the exact partition the dashboard computed over the full list:
+ * quantity = 0 is out of stock; 0 < quantity <= low_stock_threshold is low.
+ * (Negative quantities match neither, as before.)
+ */
+export async function listLowStockProducts(
+  tenantId: string,
+  branchId?: string | null,
+): Promise<Product[]> {
+  return withTenant(tenantId, async (tx) => {
+    const filters = [
+      eq(products.tenantId, tenantId),
+      sql`(${products.quantity} = 0 or (${products.quantity} > 0 and ${products.quantity} <= ${products.lowStockThreshold}))`,
+    ];
+    if (branchId) filters.push(eq(products.branchId, branchId));
+    const ps = await tx
+      .select()
+      .from(products)
+      .where(and(...filters))
+      .orderBy(desc(products.createdAt));
+    if (ps.length === 0) return [];
+    const pavs = await tx
+      .select()
+      .from(productAttributeValues)
+      .where(
+        and(
+          eq(productAttributeValues.tenantId, tenantId),
+          inArray(
+            productAttributeValues.productId,
+            ps.map((p) => p.id),
+          ),
+        ),
+      );
+    return hydrateProducts(tx, tenantId, ps, pavs);
+  });
+}
+
 /**
  * Turn raw product rows into the API's Product shape: attribute snapshots
  * keyed by attribute key, and the linked supplier's name folded into the
@@ -274,8 +484,20 @@ async function hydrateProducts(
     for (const r of rows) supplierNamesById.set(r.id, r.name);
   }
 
+  // Group the attribute values by product once (audit 2026-12, A1). The old
+  // per-product `pavs.filter(...)` was O(products × values): ~800 ms of
+  // pure CPU for a 10k-product store with one attribute each. Grouping keeps
+  // each product's values in read order, so the output is identical.
+  const pavsByProduct = new Map<string, (typeof productAttributeValues.$inferSelect)[]>();
+  for (const v of pavs) {
+    const list = pavsByProduct.get(v.productId);
+    if (list) list.push(v);
+    else pavsByProduct.set(v.productId, [v]);
+  }
+  const noValues: (typeof productAttributeValues.$inferSelect)[] = [];
+
   return ps.map((p) => {
-    const product = rowToProduct(p, pavs, attrKeysById);
+    const product = rowToProduct(p, pavsByProduct.get(p.id) ?? noValues, attrKeysById);
     // Linked supplier name takes precedence over the legacy free-text field.
     if (p.supplierId) {
       const linked = supplierNamesById.get(p.supplierId);

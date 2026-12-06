@@ -6,7 +6,7 @@ import {
   addProduct,
   findProductBySku,
   listCategories,
-  listProducts,
+  getProductsByIds,
   updateProduct,
 } from "@/lib/repo/catalog";
 
@@ -560,9 +560,8 @@ async function executeRow(opts: {
     }
     const ok = await updateProduct(ctx.tenantId, id, patch);
     if (!ok) return { ok: false, reason: "update_failed" };
-    // Post-verify through listProducts for consistency with F5 executors.
-    const all = await listProducts(ctx.tenantId, null);
-    const after = all.find((p) => p.id === id);
+    // Post-verify with the same scope and shape as listProducts (one row).
+    const [after] = await getProductsByIds(ctx.tenantId, null, [id]);
     if (!after) return { ok: false, reason: "post_verify_missing" };
     const afterState: Record<string, unknown> = {};
     if (patch.price !== undefined) afterState.price = Number(after.price);
@@ -616,7 +615,7 @@ async function executeRow(opts: {
         lowStockThreshold: typeof n.lowStockThreshold === "number" ? n.lowStockThreshold : 2,
         sku: typeof n.sku === "string" ? n.sku : undefined,
       });
-      const after = (await listProducts(ctx.tenantId, null)).find((p) => p.id === id);
+      const [after] = await getProductsByIds(ctx.tenantId, null, [id]);
       if (!after) return { ok: false, reason: "post_verify_missing" };
       return {
         ok: true,

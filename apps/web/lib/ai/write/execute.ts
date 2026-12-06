@@ -6,7 +6,7 @@ import {
   addProduct,
   adjustProductQuantity,
   listCategories,
-  listProducts,
+  getProductsByIds,
   updateProduct,
   type UpdateProductInput,
 } from "@/lib/repo/catalog";
@@ -618,9 +618,9 @@ async function resolveTenantBranchId(
 }
 
 async function getProductById(tenantId: string, branchId: string | null, id: string) {
-  // The existing listProducts() is cached + tenant-scoped; filter by id.
-  const all = await listProducts(tenantId, branchId);
-  return all.find((p) => p.id === id) ?? null;
+  // Same scope and shape as listProducts(t, b).find(id), one row only.
+  const [p] = await getProductsByIds(tenantId, branchId, [id]);
+  return p ?? null;
 }
 
 /* ─────────────────────── Wave 1 — catalog authoring ─────────────────── */

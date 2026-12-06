@@ -4,7 +4,7 @@ import { z } from "zod";
 import { requireTenantWithBranch } from "@/lib/api/auth-helpers";
 import {
   findProductBySku,
-  listProducts,
+  listProductsPage,
   type ProductAtBranch,
 } from "@/lib/repo/catalog";
 import type { Product } from "@/lib/types";
@@ -65,22 +65,6 @@ function decodeCursor(raw: string | undefined): { at: number; id: string } | nul
   return { at, id };
 }
 
-/** True for rows that come strictly AFTER the cursor row in (createdAt DESC, id DESC). */
-function isAfterCursor(p: Product, cur: { at: number; id: string }): boolean {
-  const at = p.createdAt.getTime();
-  if (at !== cur.at) return at < cur.at;
-  return p.id < cur.id;
-}
-
-/**
- * Case-insensitive contains. Arabic is unaffected by toLowerCase, and product
- * names here are Arabic-first, so this only ever changes Latin brand/SKU text —
- * which is exactly where cashiers type inconsistent case.
- */
-function contains(haystack: string | undefined | null, needle: string): boolean {
-  return (haystack ?? "").toLowerCase().includes(needle);
-}
-
 export async function GET(req: NextRequest) {
   // Branch-scoped: a scan at the Nasr City till must never resolve to the
   // Maadi branch's copy of the product — the two rows carry separate stock.
@@ -125,33 +109,6 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  // Deliberately the same repo function the web list route uses, so there is
-  // one definition of a Product's shape (attribute snapshots, linked-supplier
-  // name resolution). The ?sku= and ?q= paths still read the branch
-  // catalogue and filter in memory; they are typed searches, not scans.
-  const all = await listProducts(r.ctx.tenantId, r.ctx.branchId);
-
-  let matched: Product[];
-  if (sku) {
-    // Exact on SKU — but trimmed and case-folded. The write path only trims, so
-    // "AB-100" and "ab-100 " are the same catalogue entry to a human and must
-    // be the same entry here. No UPC-A collapsing: that is a barcode-encoding
-    // rule, and applying it to a plain SKU would make a 13-digit SKU and a
-    // 12-digit one collide.
-    const target = sku.toLowerCase();
-    matched = all.filter((p) => (p.sku ?? "").trim().toLowerCase() === target);
-  } else if (q) {
-    const needle = q.toLowerCase();
-    matched = all.filter(
-      (p) =>
-        contains(p.name, needle) ||
-        contains(p.sku, needle) ||
-        contains(p.brand, needle),
-    );
-  } else {
-    matched = all;
-  }
-
   const cur = decodeCursor(cursor);
   // A cursor we cannot parse is rejected rather than ignored. Silently
   // restarting at page 1 is what let the decode bug above go unnoticed: the
@@ -160,31 +117,23 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "INVALID_CURSOR" }, { status: 400 });
   }
 
-  // Impose the TOTAL order the cursor predicate assumes. listProducts orders
-  // by createdAt DESC only, with no tiebreak, so rows sharing a createdAt come
-  // back in whatever order Postgres felt like — and a bulk import or a seed
-  // gives an entire catalogue one identical createdAt. Without this sort the
-  // (createdAt, id) keyset filters against an order that does not exist and
-  // silently drops rows: page 2 of a 24-product catalogue came back empty.
-  const ordered = matched.slice().sort((a, b) => {
-    const d = b.createdAt.getTime() - a.createdAt.getTime();
-    if (d !== 0) return d;
-    return a.id < b.id ? 1 : a.id > b.id ? -1 : 0; // id DESC
+  // One page in the database instead of the whole catalogue (audit 2026-12,
+  // A2). Same matching rules (exact trimmed/case-folded SKU; case-folded
+  // contains on name, SKU or brand), same (createdAt, id DESC) order and
+  // cursor, and `total` across the whole filtered set — see listProductsPage.
+  const { data, hasMore, total } = await listProductsPage(r.ctx.tenantId, r.ctx.branchId, {
+    sku,
+    q: sku ? undefined : q,
+    cursor: cur,
+    limit,
   });
-
-  const page = (cur ? ordered.filter((p) => isAfterCursor(p, cur)) : ordered).slice(
-    0,
-    limit + 1,
-  );
-  const hasMore = page.length > limit;
-  const data = hasMore ? page.slice(0, limit) : page;
 
   return NextResponse.json({
     data,
     nextCursor: hasMore ? encodeCursor(data[data.length - 1]!) : null,
     // Total across the whole filtered set, not the page — the POS renders
     // "12 نتيجة" without walking every page.
-    total: matched.length,
+    total,
   });
 }
 
