@@ -10,6 +10,7 @@ import { logActivity } from "@/lib/repo/activity";
 import { getManagedMember } from "@/lib/repo/team";
 import { validationErrorResponse } from "@/lib/api/validation";
 import { zDecimal, zMoney } from "@/lib/validation/schemas";
+import { isUuidParam } from "@/lib/api/id-param";
 
 // SEC-11 / A2-07 — salary data is payroll data: read and write need
 // `manage_payroll` (manage_team alone no longer exposes it), the employee
@@ -24,6 +25,8 @@ export async function GET(
   const r = await requirePermission("manage_payroll");
   if (!r.ok) return r.response;
   const { userId } = await params;
+  // Malformed id → 404 like an unknown one (a uuid cast error was a 500).
+  if (!isUuidParam(userId)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (!(await getManagedMember(r.ctx.tenantId, userId))) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
@@ -71,6 +74,8 @@ export async function POST(
   const r = await requirePermission("manage_payroll");
   if (!r.ok) return r.response;
   const { userId } = await params;
+  // Malformed id → 404 like an unknown one (a uuid cast error was a 500).
+  if (!isUuidParam(userId)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (!(await getManagedMember(r.ctx.tenantId, userId))) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }

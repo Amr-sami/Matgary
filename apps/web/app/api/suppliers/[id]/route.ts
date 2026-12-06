@@ -9,6 +9,7 @@ import {
 } from "@/lib/repo/suppliers";
 import { validationErrorResponse } from "@/lib/api/validation";
 import { zText } from "@/lib/validation/schemas";
+import { isUuidParam } from "@/lib/api/id-param";
 
 export async function GET(
   _req: NextRequest,
@@ -17,6 +18,8 @@ export async function GET(
   const r = await requirePermission("view_suppliers");
   if (!r.ok) return r.response;
   const { id } = await params;
+  // Malformed id → 404 like an unknown one (a uuid cast error was a 500).
+  if (!isUuidParam(id)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const data = await getSupplier(r.ctx.tenantId, id);
   if (!data) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json({ data });
@@ -37,6 +40,8 @@ export async function PATCH(
   const r = await requirePermission("manage_suppliers");
   if (!r.ok) return r.response;
   const { id } = await params;
+  // Malformed id → 404 like an unknown one (a uuid cast error was a 500).
+  if (!isUuidParam(id)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const body = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
@@ -55,6 +60,8 @@ export async function DELETE(
   const r = await requirePermission("manage_suppliers");
   if (!r.ok) return r.response;
   const { id } = await params;
+  // Malformed id → 404 like an unknown one (a uuid cast error was a 500).
+  if (!isUuidParam(id)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   try {
     await deleteSupplier(r.ctx.tenantId, id);
   } catch (err) {

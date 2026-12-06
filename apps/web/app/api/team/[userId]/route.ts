@@ -18,6 +18,7 @@ import { withTenant } from "@/lib/db";
 import { branches } from "@/lib/db/schema";
 import { validationErrorResponse } from "@/lib/api/validation";
 import { zText } from "@/lib/validation/schemas";
+import { isUuidParam } from "@/lib/api/id-param";
 
 const patchSchema = z.object({
   displayName: zText(80, 1).optional(),
@@ -39,6 +40,8 @@ export async function PATCH(
   const r = await requirePermission("manage_team");
   if (!r.ok) return r.response;
   const { userId } = await params;
+  // Malformed id → 404 like an unknown one (a uuid cast error was a 500).
+  if (!isUuidParam(userId)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const body = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
@@ -113,6 +116,8 @@ export async function DELETE(
   const r = await requirePermission("manage_team");
   if (!r.ok) return r.response;
   const { userId } = await params;
+  // Malformed id → 404 like an unknown one (a uuid cast error was a 500).
+  if (!isUuidParam(userId)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const target = await getManagedMember(r.ctx.tenantId, userId);
   if (target && !canManageMember({ ...r.ctx }, target)) {
     return NextResponse.json({ error: "CANNOT_MANAGE_MEMBER" }, { status: 403 });

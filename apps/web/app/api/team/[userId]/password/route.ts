@@ -5,6 +5,7 @@ import { resetMemberPassword, TeamConflictError } from "@/lib/repo/team";
 import { logActivity } from "@/lib/repo/activity";
 import { rateLimit } from "@/lib/ratelimit";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { isUuidParam } from "@/lib/api/id-param";
 
 // Manager flow — looser than self-change but still bounded so a compromised
 // owner session can't fan a password rewrite out across the whole team.
@@ -25,6 +26,8 @@ export async function POST(
     return NextResponse.json({ error: "OWNER_ONLY" }, { status: 403 });
   }
   const { userId } = await params;
+  // Malformed id → 404 like an unknown one (a uuid cast error was a 500).
+  if (!isUuidParam(userId)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
