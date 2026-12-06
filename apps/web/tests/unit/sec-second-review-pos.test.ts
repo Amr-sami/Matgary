@@ -578,3 +578,58 @@ describe.skipIf(!hasTestDb)("GET /api/sales/exceptions (owner view)", () => {
 });
 
 void can;
+
+// ─── L-C6: edit / void after a partial return ────────────────────────────────
+
+describe.skipIf(!hasTestDb)("L-C6 stock after edit / void of a returned line", () => {
+  async function soldAndReturned(sold: number, returned: number) {
+    const p = await freshProduct(10, 100);
+    const r = await recordCartSale(tenantId, [{ productId: p, quantity: sold, pricePerUnit: 100 }], {
+      branchId,
+      authority: NO_SALE_AUTHORITY,
+    });
+    const saleId = r.saleIds[0]!;
+    if (returned > 0) {
+      const { recordReturn } = await import("@/lib/repo/operations");
+      await recordReturn(tenantId, { saleId, productId: p, returnedQuantity: returned, reason: "test" });
+    }
+    return { p, saleId };
+  }
+
+  it("void after a partial return restocks only the unreturned units", async () => {
+    const { p, saleId } = await soldAndReturned(5, 2); // 10 − 5 + 2 = 7
+    expect(await stockOf(p)).toBe(7);
+    const { voidSale } = await import("@/lib/repo/operations");
+    await voidSale(tenantId, saleId);
+    expect(await stockOf(p)).toBe(10);
+  });
+
+  it("void with no return / after a full return is unchanged (restock all / nothing)", async () => {
+    const { voidSale } = await import("@/lib/repo/operations");
+    const a = await soldAndReturned(4, 0);
+    await voidSale(tenantId, a.saleId);
+    expect(await stockOf(a.p)).toBe(10);
+    const b = await soldAndReturned(4, 4);
+    expect(await stockOf(b.p)).toBe(10);
+    await voidSale(tenantId, b.saleId);
+    expect(await stockOf(b.p)).toBe(10);
+  });
+
+  it("bulk delete follows the same rule", async () => {
+    const { bulkDeleteSales } = await import("@/lib/repo/operations");
+    const { p, saleId } = await soldAndReturned(6, 1); // 10 − 6 + 1 = 5
+    await bulkDeleteSales(tenantId, [saleId]);
+    expect(await stockOf(p)).toBe(10);
+  });
+
+  it("an edit below the returned quantity is refused; at or above it the give-back is unchanged", async () => {
+    const { p, saleId } = await soldAndReturned(5, 3); // stock 8
+    as("owner");
+    const bad = await patchSale(saleId, { quantitySold: 2 });
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { error: string }).error).toBe("QUANTITY_BELOW_RETURNED");
+    expect(await stockOf(p)).toBe(8);
+    expect((await patchSale(saleId, { quantitySold: 4 })).status).toBe(200);
+    expect(await stockOf(p)).toBe(9);
+  });
+});

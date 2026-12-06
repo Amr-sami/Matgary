@@ -1658,6 +1658,16 @@ export async function updateSale(
 
     const oldQty = sale.quantitySold;
     const newQty = patch.quantitySold ?? oldQty;
+    // L-C6 (second review): units already returned went back to the shelf;
+    // a line cannot be edited below them, or the stock give-back below
+    // (oldQty − newQty) would restock units a second time.
+    const returnedQty = sale.returnedQuantity ?? 0;
+    if (newQty < returnedQty) {
+      throw new DomainError("QUANTITY_BELOW_RETURNED", 400, {
+        quantitySold: newQty,
+        returnedQuantity: returnedQty,
+      });
+    }
     const newPrice = patch.pricePerUnit ?? Number(sale.pricePerUnit);
 
     // SEC-06 exceptions on an edit.
@@ -1850,21 +1860,35 @@ export async function updateSale(
 
 export async function voidSale(tenantId: string, saleId: string): Promise<void> {
   await withTenant(tenantId, async (tx) => {
+    const [found] = await tx
+      .select({ id: sales.id })
+      .from(sales)
+      .where(and(eq(sales.tenantId, tenantId), eq(sales.id, saleId)))
+      .limit(1);
+    if (!found) throw new Error("البيع غير موجود");
+    const invoiceIds = await lockCollectionsForSales(tx, tenantId, [saleId]);
+    // L-C6 (second review): lock the line (parts → line, the order returns
+    // and edits use) so a concurrent return cannot change what is restocked.
     const [sale] = await tx
       .select()
       .from(sales)
       .where(and(eq(sales.tenantId, tenantId), eq(sales.id, saleId)))
-      .limit(1);
+      .limit(1)
+      .for("update");
     if (!sale) throw new Error("البيع غير موجود");
-    const invoiceIds = await lockCollectionsForSales(tx, tenantId, [saleId]);
 
-    if (!sale.isReturned) {
-      // Refund stock — only if the sale wasn't already returned (stock was
-      // refunded then). Mirrors firestore.voidSale semantics.
+    // Give back what is still out: sold − already returned. A sale with no
+    // return restocks everything and a fully returned one restocks nothing,
+    // exactly as before; a PARTIALLY returned sale (is_returned is set on
+    // any return) used to restock nothing and lose the unreturned units.
+    const outstanding = sale.isReturned
+      ? Math.max(0, sale.quantitySold - (sale.returnedQuantity ?? sale.quantitySold))
+      : sale.quantitySold;
+    if (outstanding > 0) {
       await tx
         .update(products)
         .set({
-          quantity: sql`${products.quantity} + ${sale.quantitySold}`,
+          quantity: sql`${products.quantity} + ${outstanding}`,
           updatedAt: new Date(),
         })
         .where(
@@ -2504,16 +2528,23 @@ export async function bulkDeleteSales(
         productId: sales.productId,
         quantitySold: sales.quantitySold,
         isReturned: sales.isReturned,
+        returnedQuantity: sales.returnedQuantity,
       })
       .from(sales)
-      .where(and(eq(sales.tenantId, tenantId), inArray(sales.id, saleIds)));
+      .where(and(eq(sales.tenantId, tenantId), inArray(sales.id, saleIds)))
+      .orderBy(sales.id)
+      .for("update");
 
     for (const r of rows) {
-      if (!r.isReturned) {
+      // L-C6: same rule as voidSale — restock sold − already returned.
+      const outstanding = r.isReturned
+        ? Math.max(0, r.quantitySold - (r.returnedQuantity ?? r.quantitySold))
+        : r.quantitySold;
+      if (outstanding > 0) {
         await tx
           .update(products)
           .set({
-            quantity: sql`${products.quantity} + ${r.quantitySold}`,
+            quantity: sql`${products.quantity} + ${outstanding}`,
             updatedAt: new Date(),
           })
           .where(
