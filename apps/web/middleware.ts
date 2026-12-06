@@ -478,7 +478,16 @@ export default auth((req) => {
     );
   }
 
-  return passThrough();
+  // L-D3: the offline service worker files the POS shell HTML under the
+  // account that rendered it. It reads that account from THIS response (same
+  // request, same cookie as the page render) instead of a second, separate
+  // /api/auth/session lookup that could race an account switch. The value is
+  // the caller's own ids, already visible to them in /api/auth/session.
+  const res = passThrough();
+  if (pathname === "/sales" && req.method === "GET" && session.user.id && session.user.tenantId) {
+    res.headers.set("X-Storo-Account", `${session.user.tenantId}:${session.user.id}`);
+  }
+  return res;
 });
 
 export const config = {

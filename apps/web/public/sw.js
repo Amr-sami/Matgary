@@ -8,7 +8,8 @@
  *     to a shared cache: it is identical for everyone and holds no data.
  *   - HTML: only the POS shell (SHELL_PATHS) is ever cached, and only into a
  *     PER-ACCOUNT cache named from a hash of tenant + user. The worker learns
- *     the account from /api/auth/session itself (never from the page), keeps
+ *     the account from the X-Storo-Account header of that same page response
+ *     (set by middleware.ts on the request that rendered it — L-D3), keeps
  *     at most one account's pages, and forgets them when a page signs out
  *     (message "storo:sign-out") — the page also deletes the caches directly
  *     (lib/offline/device-session.ts). Offline, a navigation is answered only
@@ -118,20 +119,24 @@ async function cacheFirst(req) {
   }
 }
 
-/** Store a POS shell response under the account the server says is signed
- *  in right now. No account → nothing is stored. */
-async function storeForSignedInAccount(path, res) {
-  let session = null;
-  try {
-    const s = await fetch("/api/auth/session", { credentials: "same-origin", cache: "no-store" });
-    if (s.ok) session = await s.json();
-  } catch {
-    return;
-  }
-  const userId = session && session.user && session.user.id;
-  const tenantId = session && session.user && session.user.tenantId;
-  if (typeof userId !== "string" || !userId || typeof tenantId !== "string" || !tenantId) return;
-  const name = await pageCacheName(tenantId, userId);
+/** The account that rendered this POS shell response, from the response
+ *  itself (X-Storo-Account: "<tenantId>:<userId>", set by middleware.ts on
+ *  the same request). L-D3: never from a second, separate session lookup,
+ *  which could observe a different account than the one that rendered the
+ *  page. No / malformed header → null → nothing is stored. */
+const ID_RE = /^[A-Za-z0-9-]{1,64}$/;
+function accountOf(res) {
+  const raw = (res.headers.get("x-storo-account") || "").trim();
+  const parts = raw.split(":");
+  if (parts.length !== 2 || !ID_RE.test(parts[0]) || !ID_RE.test(parts[1])) return null;
+  return { tenantId: parts[0], userId: parts[1] };
+}
+
+/** Store a POS shell response under the account that rendered it. */
+async function storeForRenderingAccount(path, res) {
+  const account = accountOf(res);
+  if (!account) return;
+  const name = await pageCacheName(account.tenantId, account.userId);
   // At most one account's pages on this browser.
   const keys = await caches.keys();
   await Promise.all(keys.filter((k) => k.startsWith(PAGES_PREFIX) && k !== name).map((k) => caches.delete(k)));
@@ -164,7 +169,7 @@ async function navigate(event, url) {
       !res.redirected &&
       (res.headers.get("content-type") || "").includes("text/html")
     ) {
-      event.waitUntil(storeForSignedInAccount(url.pathname, res.clone()).catch(() => undefined));
+      event.waitUntil(storeForRenderingAccount(url.pathname, res.clone()).catch(() => undefined));
     }
     return res;
   } catch {
