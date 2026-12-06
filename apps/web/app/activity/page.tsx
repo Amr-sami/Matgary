@@ -421,12 +421,14 @@ function SaleExceptionsPanel({
 }) {
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState("");
-  const [rows, setRows] = useState<SaleExceptionRow[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // The last answered query; "loading" is derived (no setState in the effect body).
+  const [result, setResult] = useState<{ key: string; rows: SaleExceptionRow[]; error: string | null }>({
+    key: "",
+    rows: [],
+    error: null,
+  });
 
-  useEffect(() => {
-    if (!open) return;
+  const query = useMemo(() => {
     const p = new URLSearchParams();
     if (from) p.set("from", new Date(from).toISOString());
     if (to) {
@@ -437,25 +439,29 @@ function SaleExceptionsPanel({
     if (actor) p.set("actor", actor);
     if (kind) p.set("kind", kind);
     p.set("limit", "100");
+    return p.toString();
+  }, [from, to, actor, kind]);
+
+  useEffect(() => {
+    if (!open) return;
     let cancelled = false;
-    setLoading(true);
-    setError(null);
-    fetch(`/api/sales/exceptions?${p.toString()}`, { cache: "no-store" })
+    fetch(`/api/sales/exceptions?${query}`, { cache: "no-store" })
       .then(async (res) => {
         if (!res.ok) throw new Error(copy.loadFailed);
         const data = (await res.json()) as { rows: SaleExceptionRow[] };
-        if (!cancelled) setRows(data.rows);
+        if (!cancelled) setResult({ key: query, rows: data.rows, error: null });
       })
       .catch(() => {
-        if (!cancelled) setError(copy.loadFailed);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setResult({ key: query, rows: [], error: copy.loadFailed });
       });
     return () => {
       cancelled = true;
     };
-  }, [open, from, to, actor, kind, copy.loadFailed]);
+  }, [open, query, copy.loadFailed]);
+
+  const loading = open && result.key !== query;
+  const rows = result.rows;
+  const error = result.error;
 
   const kindOptions = [
     { value: "", label: copy.allKinds },
