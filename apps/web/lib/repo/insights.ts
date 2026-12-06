@@ -586,8 +586,11 @@ export async function loadAwaitingCollections(
   tenantId: string,
   branchId: string | null,
 ): Promise<AwaitingCollections> {
+  // Same generation as the other insights caches, so bustInsightsCache
+  // invalidates it too (audit 2026-12, A7).
+  const gen = await insightsGen(tenantId);
   return cacheRemember(
-    tenantKey(tenantId, DASHBOARD_STATS_PREFIX, "awaiting", branchId ?? "all"),
+    tenantKey(tenantId, DASHBOARD_STATS_PREFIX, gen, "awaiting", branchId ?? "all"),
     60,
     () =>
       withTenant(tenantId, async (tx) => {

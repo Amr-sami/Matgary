@@ -76,3 +76,16 @@ describe.skipIf(!hasTestDb)("insights cache generation", () => {
     expect(await gen(b.tenantId)).toBe(gb);
   });
 });
+
+describe("every insights cache key carries the generation", () => {
+  it("no tenantKey(…, OVERVIEW_PREFIX | DASHBOARD_STATS_PREFIX, …) without gen", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const src = fs.readFileSync(path.resolve(__dirname, "../../lib/repo/insights.ts"), "utf8");
+    const keys = [...src.matchAll(/tenantKey\(\s*tenantId,\s*(OVERVIEW_PREFIX|DASHBOARD_STATS_PREFIX)\s*,([^)]*)\)/g)];
+    expect(keys.length).toBeGreaterThanOrEqual(3);
+    // bustInsightsCache only bumps the generation: a key without it would
+    // never be invalidated (the bug this guard pins: the "awaiting" card).
+    expect(keys.filter((k) => !/^\s*gen\b/.test(k[2]!)).map((k) => k[0])).toEqual([]);
+  });
+});
