@@ -599,8 +599,9 @@ describe("preview_create_expense — supplierId safety", () => {
       token!,
       { role: "owner", permissions: [] },
     );
-    expect(res.ok).toBe(true);
-    // The row is in tenant A — tenant B's supplier is dangling, not usable.
-    // This matches the existing expense model (supplier is metadata, not FK-enforced cross-tenant).
+    // SEC-28 / A1-06: the write itself now refuses a supplier that is not
+    // the caller's (FK checks bypass RLS, so the row used to be stored with a
+    // dangling cross-tenant reference).
+    expect(res).toEqual({ ok: false, reason: "SUPPLIER_NOT_FOUND" });
   });
 });

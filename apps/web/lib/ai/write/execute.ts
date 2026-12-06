@@ -20,6 +20,7 @@ import { executeImport } from "../import/execute";
 import {
   CategoryNotFoundError,
   PayrollDoubleCountError,
+  SupplierNotFoundError,
   createFinanceExpense,
   voidFinanceExpense,
 } from "@/lib/finance/expense-mutations";
@@ -1568,6 +1569,14 @@ async function execCreateExpense(ctx: ExecuteContext): Promise<ExecuteResult> {
         ok: false,
         blocks: [{ kind: "text", text: "Category not found." }],
         debug: { action: row.action, reason: "CATEGORY_NOT_FOUND" },
+      };
+    }
+    // SEC-28: a supplierId that is not this tenant's (repo ownership check).
+    if (e instanceof SupplierNotFoundError) {
+      return {
+        ok: false,
+        blocks: [{ kind: "text", text: "Supplier not found." }],
+        debug: { action: row.action, reason: "SUPPLIER_NOT_FOUND" },
       };
     }
     if (e instanceof PayrollDoubleCountError) {
