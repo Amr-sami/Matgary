@@ -2,6 +2,7 @@ import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { db, withTenant } from "@/lib/db";
 import { paymentAttempts, subscriptions } from "@/lib/db/schema";
 import type { SubscriptionRow, PaymentAttemptRow } from "@/lib/db/schema";
+import { logger } from "@/lib/logger";
 import {
   PAYMENT_GRACE_DAYS,
   PLANS,
@@ -205,14 +206,36 @@ const toPiasters = (egp: number | string): number => Math.round(Number(egp) * 10
  *  - Replay: a transaction id is globally unique; seeing it again — on any
  *    attempt, any tenant — is a no-op.
  */
+/** The global UNIQUE index on payment_attempts.paymob_transaction_id (0083). */
+export const TXN_UNIQUE_INDEX = "payment_attempts_paymob_txn_idx";
+
 export async function settleAttempt(input: SettleInput): Promise<SettleOutcome> {
   try {
     return await settleAttemptTx(input);
   } catch (err) {
     // The global unique index on the transaction id caught a replay that the
     // tenant-scoped pre-check could not see (same txn id on another tenant).
-    if ((err as { code?: string })?.code === "23505" || (err as { cause?: { code?: string } })?.cause?.code === "23505") {
-      return { kind: "duplicate" };
+    // M-5: only a violation of THAT index means "seen before"; any other
+    // unique violation is a real error and must not be swallowed as a
+    // harmless duplicate (a paid order would silently stay unactivated).
+    const pgErr = [err, (err as { cause?: unknown })?.cause].find(
+      (e): e is { code?: string; constraint?: string; constraint_name?: string } =>
+        (e as { code?: string })?.code === "23505",
+    );
+    if (pgErr) {
+      const constraint = pgErr.constraint ?? pgErr.constraint_name ?? null;
+      if (constraint === TXN_UNIQUE_INDEX) {
+        // Normally a cross-tenant replay of one provider transaction. Logged
+        // at error level so a provider reusing ids (or a bad fallback id)
+        // is visible instead of looking like a quiet no-op.
+        logger.error({
+          event: "payments.settle.txn_id_conflict",
+          tenantId: input.tenantId,
+          orderRef: input.paymobOrderId,
+          success: input.success,
+        });
+        return { kind: "duplicate" };
+      }
     }
     throw err;
   }

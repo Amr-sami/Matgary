@@ -2,14 +2,14 @@ import { eq } from "drizzle-orm";
 import { notifyOwner } from "@/lib/ops/owner-alerts";
 
 import {
+  cleanProviderRef,
   hasEasyKashHmacSecret,
   inquireEasyKash,
   parseCustomerReference,
   verifyEasyKashSignature,
   type EasyKashCallback,
 } from "@/lib/payments/easykash";
-import { isPeriodPlanKey, PLANS } from "@/lib/payments/plans";
-import { getPlan } from "@/lib/plans";
+import { isPeriodPlanKey } from "@/lib/payments/plans";
 import { settleAttempt } from "@/lib/repo/subscriptions";
 import { bustUserContextCache } from "@/lib/auth";
 import { logActivity } from "@/lib/repo/activity";
@@ -76,15 +76,31 @@ export async function processEasyKashPayment(
     return { kind: "ignored", status: 200, reason: `status ${status || "unknown"}` };
   }
 
-  // Never activate a plan for less than its price. EasyKash may add its
-  // fees on top when they are charged to the buyer, so more is fine.
+  // L-B2: no pre-check against the plan's CURRENT price. settleAttempt
+  // compares the paid amount with the amount recorded on the attempt at
+  // checkout ("at_least": EasyKash may add its fee on top), so a price
+  // change between checkout and payment neither blocks a legitimate
+  // payment nor lets an underpayment through.
   const planKey = parsed.planKey;
-  const plan = await getPlan(planKey);
-  const price = plan?.priceEgp ?? PLANS[planKey].priceEgp ?? 0;
   const paid = Number(payload.Amount ?? 0);
-  if (!(paid + 0.01 >= price)) {
-    logger.warn({ event: "easykash.callback.amount_too_low", ref, paid, price });
+  if (!Number.isFinite(paid) || paid <= 0) {
+    logger.warn({ event: "easykash.callback.bad_amount", ref });
     return { kind: "rejected", status: 400, reason: "amount mismatch" };
+  }
+
+  // M-5: the transaction id must be stable and unique per payment. Use
+  // EasyKash's own reference when it is really there; otherwise fall back
+  // to OUR customerReference, which is unique per checkout attempt (it
+  // carries tenant, plan and a timestamp and was registered server-side).
+  // Never form "easykash:" from a blank value: the global UNIQUE index
+  // (0083) would turn every later payment into a "duplicate".
+  const providerRef = cleanProviderRef(payload.easykashRef);
+  const transactionId = providerRef ? `easykash:${providerRef}` : `easykash:ref:${ref}`;
+  if (!providerRef && !cleanProviderRef(ref)) {
+    // Unreachable today (parseCustomerReference above needs a non-empty
+    // ref) but kept explicit: without a stable id we refuse to settle.
+    logger.error({ event: "easykash.callback.no_stable_id", ref });
+    return { kind: "rejected", status: 400, reason: "no stable transaction id" };
   }
 
   // SEC-16: bind to the attempt registered at checkout under this exact
@@ -95,7 +111,7 @@ export async function processEasyKashPayment(
     tenantId: parsed.tenantId,
     claimedPlanKey: planKey,
     paymobOrderId: ref,
-    paymobTransactionId: `easykash:${payload.easykashRef ?? ref}`,
+    paymobTransactionId: transactionId,
     paidAmountEgp: paid,
     amountRule: "at_least",
     success: true,
@@ -134,10 +150,10 @@ export async function processEasyKashPayment(
     category: "settings",
     metadata: {
       plan: planKey,
-      amountEgp: price,
+      amountEgp: outcome.kind === "settled" ? outcome.amountEgp : null,
       paidEgp: paid,
       paymentMethod: payload.PaymentMethod ?? null,
-      easykashRef: payload.easykashRef ?? null,
+      easykashRef: providerRef ?? null,
       customerReference: ref,
     },
   });

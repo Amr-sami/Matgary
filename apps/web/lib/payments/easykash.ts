@@ -140,10 +140,24 @@ export function verifyEasyKashSignature(payload: EasyKashCallback, secret = proc
   return timingSafeEqual(Buffer.from(expected), Buffer.from(given));
 }
 
+/**
+ * M-5: a provider reference is usable as an id only when it is a non-blank
+ * string (or a finite number). Missing, null, "" or whitespace → undefined,
+ * so callers fall back to their own unique reference instead of minting the
+ * same empty id ("easykash:") for every payment.
+ */
+export function cleanProviderRef(v: unknown): string | undefined {
+  if (typeof v === "number" && Number.isFinite(v)) return String(v);
+  if (typeof v !== "string") return undefined;
+  const t = v.trim();
+  if (!t || t.length > 200) return undefined;
+  return t;
+}
+
 /** Server-side status check by our reference (POST /api/cash-api/inquire). */
 export async function inquireEasyKash(
   customerReference: string,
-): Promise<{ status: string; amount: number; easykashRef: string; paymentMethod: string } | null> {
+): Promise<{ status: string; amount: number; easykashRef: string | undefined; paymentMethod: string } | null> {
   const apiKey = process.env.EASYKASH_API_KEY;
   if (!apiKey) return null;
   try {
@@ -158,7 +172,7 @@ export async function inquireEasyKash(
     return {
       status: String(j.status ?? ""),
       amount: Number(j.Amount ?? 0),
-      easykashRef: String(j.easykashRef ?? ""),
+      easykashRef: cleanProviderRef(j.easykashRef),
       paymentMethod: String(j.PaymentMethod ?? ""),
     };
   } catch {
