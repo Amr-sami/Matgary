@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { withTenant } from "@/lib/db";
 import { tasks, users, tenantMembers } from "@/lib/db/schema";
 import { createNotification } from "./notifications";
+import { isTenantMember } from "./tenant-refs";
 
 export type TaskStatus = "open" | "in_progress" | "done" | "cancelled";
 export type TaskPriority = "low" | "normal" | "high";
@@ -76,6 +77,7 @@ export async function listTasks(
             .select({
               userId: users.id,
               name: ASSIGNEE_DISPLAY_NAME,
+              isMember: sql<boolean>`${tenantMembers.userId} is not null`,
             })
             .from(users)
             .leftJoin(
@@ -87,6 +89,11 @@ export async function listTasks(
             )
             .where(inArray(users.id, userIds));
     const nameById = new Map(nameRows.map((n) => [n.userId, n.name ?? null]));
+    // SEC-28 / A2-10: `users` has no RLS. An assignee name is shown only for
+    // a member of THIS tenant, so a planted foreign assignee id cannot read
+    // another tenant's user name back. (Creators are always the caller's own
+    // user at write time, so a removed creator keeps their name.)
+    const memberIds = new Set(nameRows.filter((n) => n.isMember).map((n) => n.userId));
 
     return rows.map((r) => ({
       id: r.task.id,
@@ -100,9 +107,10 @@ export async function listTasks(
       createdAt: r.task.createdAt,
       updatedAt: r.task.updatedAt,
       assignedToUserId: r.task.assignedToUserId,
-      assignedToName: r.task.assignedToUserId
-        ? nameById.get(r.task.assignedToUserId) ?? null
-        : null,
+      assignedToName:
+        r.task.assignedToUserId && memberIds.has(r.task.assignedToUserId)
+          ? nameById.get(r.task.assignedToUserId) ?? null
+          : null,
       createdByUserId: r.task.createdByUserId,
       createdByName: nameById.get(r.task.createdByUserId) ?? null,
     }));
@@ -147,6 +155,10 @@ export async function createTask(
     throw new TaskConflictError("عنوان المهمة مطلوب");
   }
   return withTenant(tenantId, async (tx) => {
+    // SEC-28 / A2-10: the assignee must belong to this tenant.
+    if (input.assignedToUserId && !(await isTenantMember(tx, tenantId, input.assignedToUserId))) {
+      throw new TaskConflictError("الموظف المحدد غير موجود في هذا المتجر");
+    }
     const [created] = await tx
       .insert(tasks)
       .values({
@@ -201,6 +213,9 @@ export async function updateTask(
       .where(and(eq(tasks.tenantId, tenantId), eq(tasks.id, id)))
       .limit(1);
     if (!existing) throw new TaskConflictError("المهمة غير موجودة");
+    if (patch.assignedToUserId && !(await isTenantMember(tx, tenantId, patch.assignedToUserId))) {
+      throw new TaskConflictError("الموظف المحدد غير موجود في هذا المتجر");
+    }
 
     const set: Record<string, unknown> = { updatedAt: sql`now()`, assigneeSeenAt: null };
     if (patch.title !== undefined) set.title = patch.title.trim();

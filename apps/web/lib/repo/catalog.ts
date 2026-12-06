@@ -1,3 +1,5 @@
+import { ownsCategory, ownsSupplier } from "./tenant-refs";
+import { DomainError } from "@/lib/errors";
 import { and, eq, asc, desc, inArray, sql, type SQLWrapper } from "drizzle-orm";
 import { db, withTenant } from "@/lib/db";
 import {
@@ -656,6 +658,14 @@ export async function addProduct(
   input: AddProductInput,
 ): Promise<{ id: string }> {
   return withTenant(tenantId, async (tx) => {
+    // SEC-28 / A2-10: body-supplied foreign keys must belong to this tenant
+    // (FK checks bypass RLS, so a foreign id would otherwise be stored).
+    if (!(await ownsCategory(tx, tenantId, input.categoryId))) {
+      throw new DomainError("CATEGORY_NOT_FOUND", 400);
+    }
+    if (input.supplierId && !(await ownsSupplier(tx, tenantId, input.supplierId))) {
+      throw new DomainError("SUPPLIER_NOT_FOUND", 400);
+    }
     // Resolve attribute snapshots up front so we can validate they all belong
     // to this tenant + the chosen category.
     let snapshotRows: { attributeId: string; valueId: string; valueLabel: string }[] = [];
@@ -812,6 +822,14 @@ export async function updateProduct(
     if (patch.location !== undefined) set.location = patch.location;
     if (patch.imageUrl !== undefined) set.imageUrl = patch.imageUrl;
     if (patch.categoryId !== undefined) set.categoryId = patch.categoryId;
+
+    // SEC-28 / A2-10: same foreign-key ownership rule as addProduct.
+    if (patch.categoryId && !(await ownsCategory(tx, tenantId, patch.categoryId))) {
+      throw new DomainError("CATEGORY_NOT_FOUND", 400);
+    }
+    if (patch.supplierId && !(await ownsSupplier(tx, tenantId, patch.supplierId))) {
+      throw new DomainError("SUPPLIER_NOT_FOUND", 400);
+    }
 
     const [before] = await tx
       .select({ name: products.name, quantity: products.quantity, imageUrl: products.imageUrl })

@@ -1,3 +1,4 @@
+import { csvCell } from "./csv-cell";
 import type { Sale, Category } from "./types";
 import { CATEGORY_LABELS } from "./types";
 
@@ -247,11 +248,8 @@ export function customersToCsv(customers: CustomerAggregate[]): string {
     "آخر زيارة",
     "الصنف الأكثر شراءً",
   ];
-  const escape = (v: unknown) => {
-    if (v === null || v === undefined) return "";
-    const s = String(v);
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
+  // SEC-28: shared encoder — quotes AND neutralises formula-leading text.
+  const escape = csvCell;
   const rows = customers.map((c) =>
     [
       c.name,

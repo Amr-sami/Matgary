@@ -1,10 +1,13 @@
+import { csvCell } from "@/lib/csv-cell";
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission } from "@/lib/api/auth-helpers";
 import { computePeriodGross } from "@/lib/repo/payroll";
 import { listTeamMembers } from "@/lib/repo/team";
 
 export async function GET(req: NextRequest) {
-  const r = await requirePermission("manage_team");
+  // SEC-28 / A1-04: gross pay and compensation are payroll data —
+  // `manage_payroll`, not `manage_team` (lib/permissions.ts keeps them apart).
+  const r = await requirePermission("manage_payroll");
   if (!r.ok) return r.response;
 
   const url = new URL(req.url);
@@ -62,10 +65,8 @@ export async function GET(req: NextRequest) {
   });
 }
 
-function csv(s: string): string {
-  if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
-  return s;
-}
+// SEC-28 / A1-04: shared encoder — also neutralises formula-leading names.
+const csv = (s: string): string => csvCell(s);
 function startOfMonth(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), 1, 0, 0, 0, 0);
 }

@@ -1,3 +1,4 @@
+import { csvCell as sharedCsvCell } from "@/lib/csv-cell";
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission } from "@/lib/api/auth-helpers";
 import {
@@ -184,13 +185,9 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-// Excel-safe CSV escaping — quote anything with commas, quotes, newlines,
-// or a leading formula character.
-function csvCell(s: string): string {
-  const needsQuote = /[",\n\r]/.test(s) || /^[=+\-@]/.test(s);
-  if (needsQuote) return `"${s.replace(/"/g, '""')}"`;
-  return s;
-}
+// Excel-safe CSV escaping (SEC-28): quoting alone does not stop Excel from
+// evaluating "=…" — the shared encoder also prefixes formula-leading text.
+const csvCell = sharedCsvCell;
 
 const LABELS = {
   ar: {

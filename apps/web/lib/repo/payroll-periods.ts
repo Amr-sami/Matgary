@@ -28,6 +28,7 @@
 // finalize read the full set of inputs through the engine — there's exactly
 // one source of truth for the snapshot shape.
 
+import { isTenantMember } from "./tenant-refs";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { withTenant } from "@/lib/db";
@@ -589,6 +590,10 @@ export async function createPayrollAdjustment(
 ): Promise<PayrollAdjustmentRow> {
   const { periodStart } = normalizeMonth(input.periodStart);
   return withTenant(tenantId, async (tx) => {
+    // SEC-28 / A2-10: adjustments only for members of this tenant.
+    if (!(await isTenantMember(tx, tenantId, input.employeeId))) {
+      throw new PayrollLifecycleError("NOT_FOUND", "Employee is not a member of this store.");
+    }
     // If the period is already finalized the live-row probe will find it;
     // we refuse to add live adjustments into a finalized month — the Owner
     // must void + redraft to revise the sheet.

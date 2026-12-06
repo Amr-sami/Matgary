@@ -2,6 +2,8 @@
 // god-module refactor. Existing imports of these from "@/lib/repo/operations"
 // still resolve via re-export.
 
+import { ownsSupplier } from "./tenant-refs";
+import { DomainError } from "@/lib/errors";
 import { and, eq, desc, gte, sql } from "drizzle-orm";
 import { withTenant } from "@/lib/db";
 import { expenses as expensesTable } from "@/lib/db/schema";
@@ -180,6 +182,10 @@ export async function addExpense(
       }
     }
 
+    // SEC-28 / A1-06: the supplier must belong to this tenant.
+    if (input.supplierId && !(await ownsSupplier(tx, tenantId, input.supplierId))) {
+      throw new DomainError("SUPPLIER_NOT_FOUND", 400);
+    }
     const [created] = await tx
       .insert(expensesTable)
       .values({

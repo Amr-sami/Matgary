@@ -1,3 +1,5 @@
+import { isTenantMember } from "./tenant-refs";
+import { DomainError } from "@/lib/errors";
 import { and, desc, eq } from "drizzle-orm";
 import { withTenant } from "@/lib/db";
 import {
@@ -92,6 +94,10 @@ export async function createCompensation(
   input: CreateCompensationInput,
 ): Promise<CompensationDto> {
   return withTenant(tenantId, async (tx) => {
+    // SEC-28 / A2-10: compensation only for members of this tenant.
+    if (!(await isTenantMember(tx, tenantId, input.employeeId))) {
+      throw new DomainError("EMPLOYEE_NOT_FOUND", 404);
+    }
     const [row] = await tx
       .insert(employeeCompensation)
       .values({

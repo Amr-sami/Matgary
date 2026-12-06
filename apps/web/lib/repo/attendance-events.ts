@@ -1,3 +1,4 @@
+import { isTenantMember } from "./tenant-refs";
 import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
 import { withTenant } from "@/lib/db";
 import {
@@ -68,6 +69,10 @@ export async function recordAttendanceEvent(
   input: RecordEventInput,
 ): Promise<AttendanceEventDto> {
   return withTenant(tenantId, async (tx) => {
+    // SEC-28 / A1-06: events only for members of this tenant.
+    if (!(await isTenantMember(tx, tenantId, input.employeeId))) {
+      throw new AttendanceStateError("الموظف غير موجود في هذا المتجر");
+    }
     const lastRows = await tx
       .select()
       .from(attendanceEvents)

@@ -1,3 +1,4 @@
+import { ownsAllCategories, ownsAllProducts, ownsSupplier } from "./tenant-refs";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { withTenant } from "@/lib/db";
 import {
@@ -158,6 +159,27 @@ export interface CreatePurchaseOrderInput {
   items: CreatePurchaseOrderItem[];
 }
 
+/** SEC-28 / A2-10: the supplier and every item's product / category must
+ *  belong to this tenant (FK checks bypass RLS). */
+async function assertPurchaseRefs(
+  tx: Parameters<Parameters<typeof withTenant>[1]>[0],
+  tenantId: string,
+  supplierId: string,
+  items: ReadonlyArray<{ productId: string | null; categoryId?: string | null }>,
+): Promise<void> {
+  if (!(await ownsSupplier(tx, tenantId, supplierId))) {
+    throw new PurchaseOrderConflictError("المورد غير موجود");
+  }
+  const productIds = items.map((i) => i.productId).filter((v): v is string => !!v);
+  if (!(await ownsAllProducts(tx, tenantId, productIds))) {
+    throw new PurchaseOrderConflictError("أحد المنتجات غير موجود");
+  }
+  const categoryIds = items.map((i) => i.categoryId).filter((v): v is string => !!v);
+  if (!(await ownsAllCategories(tx, tenantId, categoryIds))) {
+    throw new PurchaseOrderConflictError("أحد التصنيفات غير موجود");
+  }
+}
+
 export async function createPurchaseOrder(
   tenantId: string,
   input: CreatePurchaseOrderInput,
@@ -166,6 +188,7 @@ export async function createPurchaseOrder(
     throw new PurchaseOrderConflictError("لا يمكن إنشاء أمر شراء بدون أصناف");
   }
   return withTenant(tenantId, async (tx) => {
+    await assertPurchaseRefs(tx, tenantId, input.supplierId, input.items);
     const total = input.items.reduce(
       (sum, i) => sum + i.quantity * i.unitCost,
       0,
@@ -672,6 +695,7 @@ export async function createReceivedPurchaseWithOptionalPayment(
     : notesTrailer;
 
   const outcome = await withTenant(tenantId, async (tx) => {
+    await assertPurchaseRefs(tx, tenantId, input.supplierId, input.items);
     // 1) Create PO (draft).
     const [created] = await tx
       .insert(purchaseOrders)

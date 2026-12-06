@@ -10,6 +10,7 @@ import { z } from "zod";
 import { requirePermission } from "@/lib/api/auth-helpers";
 import {
   CategoryNotFoundError,
+  SupplierNotFoundError,
   PayrollDoubleCountError,
   createFinanceExpense,
   listFinanceExpenses,
@@ -124,6 +125,9 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     if (err instanceof CategoryNotFoundError) {
       return NextResponse.json({ error: "CATEGORY_NOT_FOUND" }, { status: 400 });
+    }
+    if (err instanceof SupplierNotFoundError) {
+      return NextResponse.json({ error: "SUPPLIER_NOT_FOUND" }, { status: 400 });
     }
     if (err instanceof PayrollDoubleCountError) {
       return NextResponse.json(

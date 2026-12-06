@@ -3,7 +3,7 @@
 // Mirrors apps/mobile/src/app/(app)/settings/notifications/reports.tsx.
 // Reads/writes tenant_report_settings via /api/settings/notifications/reports;
 // the reports-tick cron reads the same row every 15 min. GET is open to every
-// member; PATCH needs owner / view_settings, so the controls go read-only
+// member; PATCH needs owner / manage_digest_settings (SEC-28), so the controls go read-only
 // otherwise.
 
 "use client";
@@ -47,7 +47,7 @@ export default function ReportScheduleSettingsPage() {
   const principal = session?.user
     ? { role: session.user.role, permissions: session.user.permissions }
     : null;
-  const canEdit = can(principal, "view_settings");
+  const canEdit = can(principal, "manage_digest_settings");
 
   const [settings, setSettings] = useState<ReportSettings | null>(null);
   const [loading, setLoading] = useState(true);
