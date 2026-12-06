@@ -5612,7 +5612,28 @@
     "showPassword": "إظهار كلمة السر",
     "hidePassword": "إخفاء كلمة السر",
     "show": "إظهار",
-    "hide": "إخفاء"
+    "hide": "إخفاء",
+    "validation": {
+      "REQUIRED": "هذا الحقل مطلوب",
+      "INVALID_TYPE": "القيمة غير صالحة",
+      "NOT_A_NUMBER": "اكتب رقمًا صحيحًا",
+      "NEGATIVE": "لا يمكن أن تكون القيمة سالبة",
+      "NOT_INTEGER": "اكتب رقمًا بدون كسور",
+      "TOO_MANY_DECIMALS": "لا يزيد عن {decimals} أرقام بعد العلامة العشرية",
+      "TOO_SMALL": "أقل قيمة مسموحة {min}",
+      "TOO_LARGE": "أكبر قيمة مسموحة {max}",
+      "TOO_SHORT": "اكتب {min} أحرف على الأقل",
+      "TOO_LONG": "الحد الأقصى {max} حرفًا",
+      "INVALID_FORMAT": "الصيغة غير صحيحة",
+      "INVALID_EMAIL": "البريد الإلكتروني غير صحيح",
+      "INVALID_DATE": "التاريخ غير صحيح",
+      "INVALID_VALUE": "اختيار غير صالح",
+      "INVALID_PHONE": "رقم الهاتف غير صحيح",
+      "TOO_MANY_ITEMS": "الحد الأقصى {max} عناصر",
+      "UNKNOWN_FIELD": "حقل غير معروف",
+      "INVALID_JSON": "تعذّر قراءة البيانات المرسلة",
+      "INVALID": "القيمة غير صالحة"
+    }
   },
   "nav": {
     "features": "المميزات",

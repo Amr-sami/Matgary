@@ -5612,7 +5612,28 @@
     "showPassword": "Show password",
     "hidePassword": "Hide password",
     "show": "Show",
-    "hide": "Hide"
+    "hide": "Hide",
+    "validation": {
+      "REQUIRED": "This field is required",
+      "INVALID_TYPE": "This value isn't valid",
+      "NOT_A_NUMBER": "Enter a valid number",
+      "NEGATIVE": "The value can't be negative",
+      "NOT_INTEGER": "Enter a whole number",
+      "TOO_MANY_DECIMALS": "Use at most {decimals} digits after the decimal point",
+      "TOO_SMALL": "The minimum is {min}",
+      "TOO_LARGE": "The maximum is {max}",
+      "TOO_SHORT": "Enter at least {min} characters",
+      "TOO_LONG": "Maximum {max} characters",
+      "INVALID_FORMAT": "The format isn't valid",
+      "INVALID_EMAIL": "Enter a valid email address",
+      "INVALID_DATE": "Enter a valid date",
+      "INVALID_VALUE": "Choose a valid option",
+      "INVALID_PHONE": "Enter a valid phone number",
+      "TOO_MANY_ITEMS": "Maximum {max} items",
+      "UNKNOWN_FIELD": "Unknown field",
+      "INVALID_JSON": "The data sent couldn't be read",
+      "INVALID": "This value isn't valid"
+    }
   },
   "nav": {
     "features": "Features",
