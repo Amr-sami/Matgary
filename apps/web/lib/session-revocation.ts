@@ -35,8 +35,23 @@ export function userContextKey(userId: string): string {
   return globalKey("userctx", userId);
 }
 
-/** Drop the cached membership/perm bundle for a user. */
+/** `userctx:bust:<id>` — when the context was last busted (ms). */
+export function userContextBustKey(userId: string): string {
+  return globalKey("userctx", "bust", userId);
+}
+
+/** How long a bust stamp is kept: longer than any in-flight context load. */
+export const USER_CONTEXT_BUST_STAMP_TTL_SEC = 120;
+
+/** Drop the cached membership/perm bundle for a user.
+ *
+ *  SEC-14 (refill race) — a request that read the DB just BEFORE a
+ *  revocation could write its stale bundle back into the cache just AFTER
+ *  the delete, keeping a revoked cookie valid for the 60 s TTL. The bust now
+ *  also leaves a stamp; a loader that started before the stamp does not
+ *  cache its result (lib/auth.ts loadTenantContext). */
 export async function bustUserContextCache(userId: string): Promise<void> {
+  await cacheSet(userContextBustKey(userId), Date.now(), USER_CONTEXT_BUST_STAMP_TTL_SEC);
   await cacheDel(userContextKey(userId));
 }
 

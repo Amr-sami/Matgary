@@ -10,8 +10,12 @@ import { users, tenantMembers, shopSettings, tenants, branches } from "./db/sche
 import { authConfig } from "./auth.config";
 import type { Permission } from "./permissions";
 import { logActivity } from "./repo/activity";
-import { cacheRemember } from "./cache";
-import { bustUserContextCache, userContextKey } from "./session-revocation";
+import { cacheDel, cacheGet, cacheSet } from "./cache";
+import {
+  bustUserContextCache,
+  userContextBustKey,
+  userContextKey,
+} from "./session-revocation";
 import { reserveLoginAttempt, reserveTotpAttempt } from "./auth-throttle";
 import { isLegacyTotpSecret, openTotpSecret, sealTotpSecret } from "./totp-secret";
 import { findRecoveryCodeIndex } from "./totp";
@@ -185,7 +189,12 @@ async function loadTenantContext(userId: string): Promise<UserContext> {
   // Cache the resolved context for ~1 min. The JWT callback runs on every
   // page load, so without this we hit 4 tables per request. Callers that
   // mutate any of these fields invoke bustUserContextCache(userId).
-  return cacheRemember(userContextKey(userId), USER_CONTEXT_TTL_SEC, async () => {
+  //
+  // SEC-14 — refill race: the result is cached only if no bust happened
+  // since this load STARTED (bustUserContextCache leaves a stamp), so a load
+  // that read the DB just before a revocation cannot put the pre-revocation
+  // bundle back for 60 s.
+  return rememberUnlessBusted(userId, async () => {
     // tenant_members + users are NOT RLS-protected so this works against the
     // plain client without setting app.tenant_id.
     const [membership] = await db
@@ -297,6 +306,26 @@ async function loadTenantContext(userId: string): Promise<UserContext> {
       isDemo,
     };
   });
+}
+
+async function rememberUnlessBusted(
+  userId: string,
+  loader: () => Promise<UserContext>,
+): Promise<UserContext> {
+  const key = userContextKey(userId);
+  const hit = await cacheGet<UserContext>(key);
+  if (hit !== null) return hit;
+  const startedAt = Date.now();
+  const value = await loader();
+  const bustedAt = await cacheGet<number>(userContextBustKey(userId));
+  if (typeof bustedAt === "number" && bustedAt >= startedAt) return value;
+  await cacheSet(key, value, USER_CONTEXT_TTL_SEC);
+  // A bust that landed between the check and the write: undo the write.
+  const bustedAfter = await cacheGet<number>(userContextBustKey(userId));
+  if (typeof bustedAfter === "number" && bustedAfter >= startedAt) {
+    await cacheDel(key);
+  }
+  return value;
 }
 
 // Defer-imported wrapper — we can't `import { ensureSubscription }` at the
