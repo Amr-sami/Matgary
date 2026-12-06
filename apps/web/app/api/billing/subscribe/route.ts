@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { requireTenant } from "@/lib/api/auth-helpers";
-import { db } from "@/lib/db";
+import { db, withTenant } from "@/lib/db";
 import { tenants, tenantMembers, users } from "@/lib/db/schema";
 import {
   createCheckout,
@@ -93,21 +93,25 @@ export async function POST(req: NextRequest) {
   await ensureSubscription(r.ctx.tenantId);
 
   // Look up tenant + actor info Paymob's billing form requires.
-  const [tenant] = await db
+  const [tenant] = await withTenant(r.ctx.tenantId, (tx) =>
+    tx
     .select({ name: tenants.name })
     .from(tenants)
     .where(eq(tenants.id, r.ctx.tenantId))
-    .limit(1);
+    .limit(1),
+  );
   const [actor] = await db
     .select({ email: users.email, name: users.name })
     .from(users)
     .where(eq(users.id, r.ctx.userId))
     .limit(1);
-  const [member] = await db
+  const [member] = await withTenant(r.ctx.tenantId, (tx) =>
+    tx
     .select({ phone: tenantMembers.phone, displayName: tenantMembers.displayName })
     .from(tenantMembers)
     .where(eq(tenantMembers.userId, r.ctx.userId))
-    .limit(1);
+    .limit(1),
+  );
 
   const customerName = member?.displayName ?? actor?.name ?? tenant?.name ?? "Customer";
   const customerEmail = actor?.email ?? "no-reply@matgary.local";

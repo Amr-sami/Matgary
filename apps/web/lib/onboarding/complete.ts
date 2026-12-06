@@ -1,5 +1,4 @@
 import { and, eq, sql } from "drizzle-orm";
-import { db } from "@/lib/db";
 import { z } from "zod";
 
 import { withTenant } from "@/lib/db";
@@ -99,11 +98,13 @@ export async function completeOnboarding(
   // SEC-13 — owner only, decided from the membership row (authoritative),
   // not from a session claim. Shared by the web server action and the
   // native route, so neither transport can skip it.
-  const [member] = await db
+  const [member] = await withTenant(tenantId, (tx) =>
+    tx
     .select({ role: tenantMembers.role })
     .from(tenantMembers)
     .where(and(eq(tenantMembers.tenantId, tenantId), eq(tenantMembers.userId, userId)))
-    .limit(1);
+    .limit(1),
+  );
   if (member?.role !== "owner") return { ok: false, code: "FORBIDDEN" };
 
   let primaryBranchId: string | null = null;

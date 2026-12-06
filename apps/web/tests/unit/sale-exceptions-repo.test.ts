@@ -548,10 +548,17 @@ describe.skipIf(!hasTestDb)("sale_exceptions is append-only and tenant-scoped", 
     });
     const ex = await exceptionsFor(r.invoiceId);
     expect(ex).toHaveLength(1);
-    // App role (withTenant): RLS has no UPDATE / DELETE policy, so nothing
-    // matches and nothing changes.
-    await withTenant(tenantId, (tx) => tx.execute(sql`UPDATE sale_exceptions SET reason = 'x' WHERE tenant_id = ${tenantId}`));
-    await withTenant(tenantId, (tx) => tx.execute(sql`DELETE FROM sale_exceptions WHERE tenant_id = ${tenantId}`));
+    // App role (withTenant): UPDATE / DELETE are not granted (0085, re-asserted
+    // by role-config) — refused outright; where a DB still carried the grant,
+    // RLS has no UPDATE / DELETE policy, so nothing would match. Either way
+    // nothing changes.
+    const deniedOrNoop = (q: Promise<unknown>) =>
+      q.catch((e: unknown) => {
+        const code = (e as { code?: string; cause?: { code?: string } }).cause?.code ?? (e as { code?: string }).code;
+        if (code !== "42501") throw e;
+      });
+    await deniedOrNoop(withTenant(tenantId, (tx) => tx.execute(sql`UPDATE sale_exceptions SET reason = 'x' WHERE tenant_id = ${tenantId}`)));
+    await deniedOrNoop(withTenant(tenantId, (tx) => tx.execute(sql`DELETE FROM sale_exceptions WHERE tenant_id = ${tenantId}`)));
     expect(await exceptionsFor(r.invoiceId)).toEqual([expect.objectContaining({ reason: null })]);
     // BYPASSRLS admin pool (getAdminDb): the append-only trigger refuses.
     const admin = getAdminDb();

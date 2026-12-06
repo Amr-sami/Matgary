@@ -19,7 +19,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { eq, sql } from "drizzle-orm";
-import { db, withTenant } from "@/lib/db";
+import { db, withTenant, withTenantDirectory } from "@/lib/db";
 import { tenantReportSettings, tenants } from "@/lib/db/schema";
 import { guardCronRequest } from "@/lib/cron/auth";
 import { fanoutEvent } from "@/lib/notifications/dispatch";
@@ -157,10 +157,12 @@ export async function POST(req: NextRequest) {
   // them. Lease renewed every 60 s while alive; expires 10 min after a crash.
   const outcome = await withCronLock("reports-tick", 10 * 60_000, async () => {
 
-    const tenantRows = await db
+    const tenantRows = await withTenantDirectory((tx) =>
+    tx
       .select({ id: tenants.id, tz: tenants.timezone })
       .from(tenants)
-      .where(sql`${tenants.suspendedAt} IS NULL`);
+      .where(sql`${tenants.suspendedAt} IS NULL`),
+  );
 
     let daily = 0;
     let weekly = 0;

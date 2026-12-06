@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { guardCronRequest } from "@/lib/cron/auth";
-import { db } from "@/lib/db";
+import { withTenantDirectory } from "@/lib/db";
 import { tenants } from "@/lib/db/schema";
 import { materializeDueRecurringExpenses } from "@/lib/repo/operations";
 import { logActivity } from "@/lib/repo/activity";
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
   // (for cancelled/expired tenants we no longer want to bill or process),
   // filter here. Keeping the explicit `select` so a future column addition
   // doesn't accidentally widen the row.
-  const rows = await db.select({ id: tenants.id, slug: tenants.slug }).from(tenants);
+  const rows = await withTenantDirectory((tx) => tx.select({ id: tenants.id, slug: tenants.slug }).from(tenants));
 
   const results: Array<{ tenantId: string; spawned: number }> = [];
   let totalSpawned = 0;

@@ -2,7 +2,7 @@ import "server-only";
 
 import { sql } from "drizzle-orm";
 
-import { db } from "@/lib/db";
+import { withUserScope } from "@/lib/db";
 
 // Per-device revocation (HANDOFF §8 #2) — the core of
 // DELETE /api/v1/auth/devices. Its own module, with no Auth.js import, so
@@ -47,7 +47,7 @@ export async function revokeDeviceLineage(
   userId: string,
   deviceId: string,
 ): Promise<RevokeDeviceResult> {
-  const revoked = (await db.execute(sql`
+  const revoked = (await withUserScope(userId, (tx) => tx.execute(sql`
     WITH RECURSIVE tapped AS (
       SELECT id, install_id
         FROM auth_devices
@@ -73,14 +73,14 @@ export async function revokeDeviceLineage(
           OR id IN (SELECT id FROM lineage)
        )
     RETURNING id
-  `)) as unknown as Array<{ id: string }>;
+  `))) as unknown as Array<{ id: string }>;
   if (revoked.length > 0) return { kind: "revoked", ids: revoked.map((r) => r.id) };
 
-  const [row] = (await db.execute(sql`
+  const [row] = (await withUserScope(userId, (tx) => tx.execute(sql`
     SELECT revoked_reason
       FROM auth_devices
      WHERE id = ${deviceId} AND user_id = ${userId}
-  `)) as unknown as Array<{ revoked_reason: string | null }>;
+  `))) as unknown as Array<{ revoked_reason: string | null }>;
   if (!row) return { kind: "not_found" };
   return row.revoked_reason === "rotated" ? { kind: "rotated" } : { kind: "already_revoked" };
 }

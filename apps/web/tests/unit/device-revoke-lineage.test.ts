@@ -18,7 +18,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { db } from "@/lib/db";
+import { db, withTenant } from "@/lib/db";
 import { revokeDeviceLineage } from "@/lib/api/native-devices";
 import { tenants, users } from "@/lib/db/schema";
 
@@ -40,7 +40,7 @@ interface RowSpec {
 /** Insert one auth_devices row. Successors must exist before predecessors
  *  (replaced_by_id is a real FK), so lineages are built head-first. */
 async function row(spec: RowSpec = {}): Promise<string> {
-  const [r] = (await db.execute(sql`
+  const [r] = (await withTenant(tenantId, (tx) => tx.execute(sql`
     INSERT INTO auth_devices
       (user_id, tenant_id, refresh_token_hash, install_id, expires_at,
        revoked_at, revoked_reason, replaced_by_id)
@@ -50,15 +50,15 @@ async function row(spec: RowSpec = {}): Promise<string> {
        CASE WHEN ${spec.revoked ?? null}::text IS NULL THEN NULL ELSE now() END,
        ${spec.revoked ?? null}, ${spec.replacedById ?? null})
     RETURNING id
-  `)) as unknown as Array<{ id: string }>;
+  `))) as unknown as Array<{ id: string }>;
   return r!.id;
 }
 
 async function state(id: string) {
-  const [r] = (await db.execute(sql`
+  const [r] = (await withTenant(tenantId, (tx) => tx.execute(sql`
     SELECT revoked_at IS NOT NULL AS revoked, revoked_reason
       FROM auth_devices WHERE id = ${id}
-  `)) as unknown as Array<{ revoked: boolean; revoked_reason: string | null }>;
+  `))) as unknown as Array<{ revoked: boolean; revoked_reason: string | null }>;
   return [r!.revoked, r!.revoked_reason] as const;
 }
 

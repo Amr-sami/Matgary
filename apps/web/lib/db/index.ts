@@ -91,3 +91,56 @@ export async function withTokenLookup<T>(
     return fn(tx);
   });
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SEC-18 residual / L-B3 (migration 0088): `tenants`, `tenant_members` and
+// `auth_devices` are no longer open when app.tenant_id is unset. A query on
+// the plain `db` with no context sees NONE of their rows and can write none.
+// The few genuinely pre-tenant paths name their scope explicitly:
+//
+//   withUserScope(userId)    — tenant_members rows of THAT user (SELECT) and
+//                              auth_devices rows of THAT user (all ops):
+//                              session/context resolution, refresh-token
+//                              sweeps, "sign out everywhere".
+//   withTokenLookup(hash)    — (above) also the one auth_devices row whose
+//                              refresh_token_hash matches (SELECT/UPDATE),
+//                              and the tenant row a pay-link / ingest-device
+//                              token belongs to (SELECT).
+//   withTenantDirectory()    — SELECT-only list of all tenants, for system
+//                              crons that fan out per tenant. Never writes;
+//                              no member or device rows.
+//
+// Creating a tenant needs no scope: a BEFORE INSERT trigger enters the new
+// tenant's own context (app.tenant_id = NEW.id) when none is set, so the
+// creator sees only the row it just made.
+// Slug and install-id existence checks across tenants go through the boolean
+// SECURITY DEFINER functions tenant_slug_taken() / auth_install_seen().
+// ─────────────────────────────────────────────────────────────────────────────
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+export async function withUserScope<T>(userId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  if (!userId) throw new Error("withUserScope: userId is required");
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('app.user_id', ${userId}, true)`);
+    return fn(tx);
+  });
+}
+
+export async function withTenantDirectory<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('app.scope', 'tenant_directory', true)`);
+    return fn(tx);
+  });
+}
+
+/** True when any store (any tenant) already uses this handle. */
+export async function isTenantSlugTaken(slug: string, runner: Pick<Db, "execute"> = db): Promise<boolean> {
+  const rows = (await runner.execute(sql`select tenant_slug_taken(${slug}) as taken`)) as unknown as Array<{ taken: boolean }>;
+  return rows[0]?.taken === true;
+}
+
+/** True when any session row on the platform was ever created for this install. */
+export async function isAuthInstallSeen(installId: string): Promise<boolean> {
+  const rows = (await db.execute(sql`select auth_install_seen(${installId}) as seen`)) as unknown as Array<{ seen: boolean }>;
+  return rows[0]?.seen === true;
+}

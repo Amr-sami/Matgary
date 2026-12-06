@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { guardCronRequest } from "@/lib/cron/auth";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
-import { db, withTenant } from "@/lib/db";
+import { withTenant, withTenantDirectory } from "@/lib/db";
 import {
   notificationDigestQueue,
   tenants,
@@ -47,9 +47,11 @@ export async function POST(req: NextRequest) {
   // them. Lease renewed every 60 s while alive; expires 10 min after a crash.
   const outcome = await withCronLock("notifications-digest", 10 * 60_000, async () => {
 
-    const tenantRows = await db
+    const tenantRows = await withTenantDirectory((tx) =>
+    tx
       .select({ id: tenants.id, name: tenants.name })
-      .from(tenants);
+      .from(tenants),
+  );
 
     let emailsSent = 0;
     let rowsMarked = 0;

@@ -176,12 +176,71 @@ async function seedPlatformPlans(sql: ReturnType<typeof postgres>) {
   }
 }
 
+/**
+ * L-B1 — migrations run against a LIVE database (infra/deploy.sh migrates
+ * before the old app container is replaced). Drizzle applies every pending
+ * migration in ONE transaction, so a batch such as 0081-0085 takes ACCESS
+ * EXCLUSIVE locks on ~30 hot tables and holds them until commit. Without a
+ * lock_timeout, a lock request stuck behind one long-running query makes
+ * every later request on that table queue behind the migration: an outage.
+ *
+ * With lock_timeout the migration gives up after a few seconds instead
+ * (the whole transaction rolls back — nothing is half-applied) and is
+ * retried with backoff. statement_timeout bounds one statement once it has
+ * its locks (0 = off). Both are env-tunable; see infra/OPERATOR-SECURITY-STEPS.md.
+ */
+export function migrationLockSettings(env: NodeJS.ProcessEnv = process.env) {
+  const ms = (v: string | undefined, dflt: number) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : dflt;
+  };
+  return {
+    lockTimeoutMs: ms(env.MIGRATION_LOCK_TIMEOUT_MS, 5_000),
+    statementTimeoutMs: ms(env.MIGRATION_STATEMENT_TIMEOUT_MS, 0),
+    retries: ms(env.MIGRATION_LOCK_RETRIES, 6),
+    backoffMs: ms(env.MIGRATION_RETRY_BACKOFF_MS, 5_000),
+  };
+}
+
+/** 55P03 lock_not_available (lock_timeout), 40P01 deadlock_detected. */
+export function isRetryableLockError(err: unknown): boolean {
+  const codes = [err, (err as { cause?: unknown })?.cause].map((e) => (e as { code?: string })?.code);
+  return codes.includes("55P03") || codes.includes("40P01");
+}
+
+async function runMigrationsWithLockTimeout() {
+  const cfg = migrationLockSettings();
+  for (let attempt = 0; ; attempt++) {
+    const conn = postgres(process.env.DATABASE_URL!, {
+      max: 1,
+      connection: {
+        lock_timeout: cfg.lockTimeoutMs,
+        statement_timeout: cfg.statementTimeoutMs,
+        application_name: "matgary-migrate",
+      },
+    });
+    try {
+      await migrate(drizzle(conn), { migrationsFolder: "lib/db/migrations" });
+      return;
+    } catch (err) {
+      if (!isRetryableLockError(err) || attempt >= cfg.retries) throw err;
+      const wait = cfg.backoffMs * (attempt + 1);
+      console.warn(
+        `[migrate] could not take a lock within ${cfg.lockTimeoutMs} ms (attempt ${attempt + 1}/${cfg.retries + 1}); ` +
+          `rolled back, retrying in ${wait} ms`,
+      );
+      await new Promise((r) => setTimeout(r, wait));
+    } finally {
+      await conn.end();
+    }
+  }
+}
+
 async function main() {
-  const sql = postgres(process.env.DATABASE_URL!, { max: 1 });
-  const db = drizzle(sql);
   console.log("Running migrations...");
-  await migrate(db, { migrationsFolder: "lib/db/migrations" });
+  await runMigrationsWithLockTimeout();
   console.log("Migrations complete.");
+  const sql = postgres(process.env.DATABASE_URL!, { max: 1 });
 
   // Idempotent post-DDL steps for the platform-admin initiative. Each is
   // safe to re-run — they no-op when the role / row already exists.
@@ -222,7 +281,10 @@ async function main() {
   await sql.end();
 }
 
-main().catch((err) => {
-  console.error("Migration failed:", err);
-  process.exit(1);
-});
+// Run only as a script (tests import the helpers above).
+if (process.argv[1] && /migrate\.(ts|js|mjs|cjs)$/.test(process.argv[1])) {
+  main().catch((err) => {
+    console.error("Migration failed:", err);
+    process.exit(1);
+  });
+}

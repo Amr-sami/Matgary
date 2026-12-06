@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { alertIfNewInstall } from "@/lib/ops/owner-alerts";
 
-import { db } from "@/lib/db";
+import { withTenant } from "@/lib/db";
 import { resolveTenantContext } from "@/lib/auth";
 import {
   ACCESS_TTL_SEC,
@@ -56,13 +56,13 @@ export async function mintNativeSession(
   // Retire any previous live row for this install before minting a new one,
   // so a reinstall does not leave a session the user cannot see or revoke.
   if (meta.installId) {
-    await db.execute(sql`
+    await withTenant(ctx.tenantId, (tx) => tx.execute(sql`
       UPDATE auth_devices
          SET revoked_at = now(), revoked_reason = 'reinstall'
        WHERE user_id = ${user.id}
          AND install_id = ${meta.installId}
          AND revoked_at IS NULL
-    `);
+    `));
   }
 
   const { token: refreshToken, hash } = mintRefreshToken();
@@ -71,7 +71,8 @@ export async function mintNativeSession(
   // rotation, so "sign out everywhere" reaches this device even when it
   // refreshes without a bearer. The same value rides in the access token as
   // `tv`; the row is the copy the client cannot omit.
-  const [device] = (await db.execute(sql`
+  const tenantId = ctx.tenantId;
+  const [device] = (await withTenant(tenantId, (tx) => tx.execute(sql`
     INSERT INTO auth_devices
       (user_id, tenant_id, refresh_token_hash, device_name, platform,
        app_version, install_id, token_version, expires_at)
@@ -81,7 +82,7 @@ export async function mintNativeSession(
        ${meta.installId ?? null}, ${ctx.tokenVersion},
        now() + ${`${REFRESH_TTL_SEC} seconds`}::interval)
     RETURNING id
-  `)) as unknown as Array<{ id: string }>;
+  `))) as unknown as Array<{ id: string }>;
 
   const accessToken = await signAccessToken({
     sub: user.id,

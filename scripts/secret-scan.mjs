@@ -50,8 +50,12 @@ const RULES = [
   },
 ];
 
-// Values that are obviously placeholders / local-dev defaults.
-const PLACEHOLDER = /^(?:x+|\*+|\.+|<[^>]*>|\$\{[^}]*\}|changeme.*|change[_-]?me.*|your[_-].*|example.*|placeholder.*|dummy.*|test.*|fake.*|sample.*|redacted.*|matgary.*|postgres|password|secret|process\.env.*)$/i;
+// Values that are obviously placeholders / local-dev defaults. EXACT forms
+// only (L-D2): the old prefix rules (`test.*`, `matgary.*`, `example.*` …)
+// let any real value that merely STARTED with those words through, e.g. a
+// production password beginning with "matgary".
+const PLACEHOLDER =
+  /^(?:x+|\*+|\.+|<[^>]*>|\$\{[^}]*\}|change[_-]?me|your[_-][a-z0-9_-]*(?:here|key|secret|token|password|value)|example|placeholder|dummy|test|testing|fake|sample|redacted|\[redacted\]|matgary|matgary_app|matgary_admin|postgres|password|secret|process\.env\.[A-Z0-9_]+)$/i;
 
 // Paths never scanned (lockfiles, binaries, the scanner itself, fixtures).
 const SKIP_PATH = [

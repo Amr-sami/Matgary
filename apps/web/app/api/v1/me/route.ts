@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 
-import { db } from "@/lib/db";
+import { db, withTenant } from "@/lib/db";
 import { tenants, users } from "@/lib/db/schema";
 import { resolveTenantContext } from "@/lib/auth";
 import { requireTenantWithBranch } from "@/lib/api/auth-helpers";
@@ -75,11 +75,13 @@ export async function GET() {
       .from(users)
       .where(eq(users.id, ctx.userId))
       .limit(1),
-    db
-      .select({ slug: tenants.slug, name: tenants.name })
-      .from(tenants)
-      .where(eq(tenants.id, ctx.tenantId))
-      .limit(1),
+    withTenant(ctx.tenantId, (tx) =>
+      tx
+        .select({ slug: tenants.slug, name: tenants.name })
+        .from(tenants)
+        .where(eq(tenants.id, ctx.tenantId))
+        .limit(1),
+    ),
     // Reuse the cached repo read instead of re-querying branches: the active
     // branch resolver has usually just warmed it for this tenant.
     listBranches(ctx.tenantId),

@@ -7,7 +7,7 @@
 // never slows the request that triggered it.
 
 import { sql } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { isAuthInstallSeen, withTenant } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { sendMail } from "@/lib/mailer";
 import { redis } from "@/lib/redis";
@@ -104,13 +104,15 @@ export async function alertIfNewInstall(input: {
   if (recipients().length === 0) return;
   if (!input.installId || (input.platform !== "ios" && input.platform !== "android")) return;
   try {
-    const rows = (await db.execute(sql`
-      SELECT (SELECT count(*) FROM auth_devices WHERE install_id = ${input.installId})::int AS seen,
-             t.is_demo, t.name
-        FROM tenants t WHERE t.id = ${input.tenantId}
-    `)) as unknown as { seen: number; is_demo: boolean; name: string }[];
+    // "Seen on any store" is a platform-wide question: answered by the
+    // boolean SECURITY DEFINER auth_install_seen() (0088), never by reading
+    // other tenants' session rows.
+    if (await isAuthInstallSeen(input.installId)) return;
+    const rows = (await withTenant(input.tenantId, (tx) => tx.execute(sql`
+      SELECT t.is_demo, t.name FROM tenants t WHERE t.id = ${input.tenantId}
+    `))) as unknown as { is_demo: boolean; name: string }[];
     const r = rows[0];
-    if (!r || r.is_demo || Number(r.seen) > 0) return;
+    if (!r || r.is_demo) return;
     if (redis) {
       const fresh = await redis.set(`owner-alert:install:${input.installId}`, "1", "EX", 86_400, "NX");
       if (fresh !== "OK") return;

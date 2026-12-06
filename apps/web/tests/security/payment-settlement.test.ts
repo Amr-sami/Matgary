@@ -241,3 +241,110 @@ describe.skipIf(!hasTestDb)("SEC-17 settle once under concurrency", () => {
     expect((await sub(E.tenantId)).status).toBe(before.status);
   });
 });
+
+// ── Round 2: M-5 (blank provider ref) and L-B2 (attempt amount, not price) ──
+describe("M-5 cleanProviderRef", async () => {
+  const { cleanProviderRef } = await import("@/lib/payments/easykash");
+  it("treats missing, null, empty and whitespace refs as absent", () => {
+    for (const v of [undefined, null, "", "   ", "\t\n", {}, [], Number.NaN, "x".repeat(201)]) {
+      expect(cleanProviderRef(v)).toBeUndefined();
+    }
+    expect(cleanProviderRef(" ek-1 ")).toBe("ek-1");
+    expect(cleanProviderRef(12345)).toBe("12345");
+  });
+});
+
+describe.skipIf(!hasTestDb)("M-5 / L-B2 EasyKash inquiry settlement", () => {
+  // The inquiry API is stubbed: no request leaves the process.
+  function stubInquiry(body: Record<string, unknown>) {
+    process.env.EASYKASH_API_KEY = "test-only";
+    process.env.EASYKASH_BASE_URL = "https://easykash.invalid";
+    return vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      expect(String(url)).toBe("https://easykash.invalid/api/cash-api/inquire");
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    });
+  }
+
+  it("payments whose inquiry has no easykashRef each activate (no shared 'easykash:' id)", async () => {
+    for (const missing of [{}, { easykashRef: "" }, { easykashRef: "   " }, { easykashRef: null }]) {
+      const shops = [await makeShop("EK M5 a"), await makeShop("EK M5 b")];
+      for (const s of shops) {
+        const ref = `${s.tenantId}_m1_${Date.now()}`;
+        await recordPendingAttempt({ tenantId: s.tenantId, paymobOrderId: ref, amountEgp: 845, planKey: "m1", provider: "easykash" });
+        const spy = stubInquiry({ status: "PAID", Amount: 845, PaymentMethod: "Card", ...missing });
+        try {
+          const out = await processEasyKashPayment({ customerReference: ref }, { confirmViaInquiry: true });
+          expect(out.kind).toBe("activated");
+        } finally {
+          spy.mockRestore();
+        }
+        const [row] = await attempts(s.tenantId, ref);
+        expect(row.status).toBe("succeeded");
+        expect(row.paymobTransactionId).toBe(`easykash:ref:${ref}`);
+        expect((await sub(s.tenantId)).status).toBe("active");
+      }
+    }
+  });
+
+  it("a real provider ref is used as the id, and the confirm after a callback stays a no-op", async () => {
+    const s = await makeShop("EK M5 c");
+    const ref = `${s.tenantId}_m1_${Date.now()}`;
+    await recordPendingAttempt({ tenantId: s.tenantId, paymobOrderId: ref, amountEgp: 845, planKey: "m1", provider: "easykash" });
+    const ekRef = `ek-${tag()}`;
+    let spy = stubInquiry({ status: "PAID", Amount: "845", easykashRef: ` ${ekRef} ` });
+    try {
+      expect((await processEasyKashPayment({ customerReference: ref }, { confirmViaInquiry: true })).kind).toBe("activated");
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await attempts(s.tenantId, ref))[0].paymobTransactionId).toBe(`easykash:${ekRef}`);
+    // Same payment confirmed again without the provider ref → different id,
+    // but the order is already paid → acknowledged, never credited twice.
+    const before = await sub(s.tenantId);
+    spy = stubInquiry({ status: "PAID", Amount: "845" });
+    try {
+      const again = await processEasyKashPayment({ customerReference: ref }, { confirmViaInquiry: true });
+      expect(again.kind).toBe("ignored");
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await sub(s.tenantId)).currentPeriodEndsAt?.getTime()).toBe(before.currentPeriodEndsAt?.getTime());
+    expect((await attempts(s.tenantId, ref)).filter((r) => r.status === "succeeded")).toHaveLength(1);
+  });
+
+  it("L-B2: the paid amount is checked against the attempt's recorded amount, not today's plan price", async () => {
+    const s = await makeShop("EK LB2");
+    // Checkout happened at an older, lower price (100 EGP, below today's m1 price).
+    const ref = `${s.tenantId}_m1_${Date.now()}`;
+    await recordPendingAttempt({ tenantId: s.tenantId, paymobOrderId: ref, amountEgp: 100, planKey: "m1", provider: "easykash" });
+    let spy = stubInquiry({ status: "PAID", Amount: "99.99" });
+    try {
+      const low = await processEasyKashPayment({ customerReference: ref }, { confirmViaInquiry: true });
+      expect(low).toMatchObject({ kind: "rejected", reason: "amount mismatch" });
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await attempts(s.tenantId, ref))[0].status).toBe("pending");
+    spy = stubInquiry({ status: "PAID", Amount: "100" });
+    try {
+      expect((await processEasyKashPayment({ customerReference: ref }, { confirmViaInquiry: true })).kind).toBe("activated");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("a transaction id already used by another tenant is a duplicate (constraint-checked), not an error", async () => {
+    const s = await makeShop("EK dup");
+    const used = `dup-x-${tag()}`;
+    await withTenant(B.tenantId, (tx) =>
+      tx.insert(paymentAttempts).values({ tenantId: B.tenantId, paymobOrderId: `x-${tag()}`, paymobTransactionId: used, amountEgp: "1", status: "failed" }),
+    );
+    const order = `po-${tag()}`;
+    await recordPendingAttempt({ tenantId: s.tenantId, paymobOrderId: order, amountEgp: 845, planKey: "m1", provider: "paymob" });
+    const out = await settleAttempt({
+      tenantId: s.tenantId, paymobOrderId: order, paymobTransactionId: used,
+      paidAmountEgp: 845, amountRule: "exact", success: true, rawPayload: {},
+    });
+    expect(out.kind).toBe("duplicate");
+  });
+});

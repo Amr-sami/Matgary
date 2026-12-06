@@ -26,7 +26,6 @@ vi.mock("next-auth", () => ({
 vi.mock("next-auth/providers/credentials", () => ({ default: (c: unknown) => c }));
 vi.mock("@auth/drizzle-adapter", () => ({ DrizzleAdapter: () => ({}) }));
 
-const { db } = await import("@/lib/db");
 const { redis } = await import("@/lib/redis");
 const F = await import("./_auth-fixtures");
 const memberRoute = await import("@/app/api/team/[userId]/route");
@@ -263,7 +262,7 @@ describe("SEC-28 — a push token cannot be taken over by another account", () =
 
   it("the same physical install (shared tablet) may hand it over", async () => {
     const [d] = await F.rows<{ install_id: string }>(
-      db.execute(sql`SELECT install_id FROM auth_devices WHERE id = ${owner.deviceId}`),
+      (await import("@/lib/db")).withTenant(fx.tenantId, (tx) => tx.execute(sql`SELECT install_id FROM auth_devices WHERE id = ${owner.deviceId}`)),
     );
     const sameInstall = await F.nativeSession(payroll.userId, d.install_id);
     expect((await register(sameInstall.bearer)).status).toBe(200);

@@ -7,7 +7,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
 
-import { db, withTenant } from "@/lib/db";
+import { withTenant } from "@/lib/db";
+import { getAdminDb } from "@/lib/admin/db";
 import {
   attendanceEvents,
   attendanceSettings,
@@ -60,7 +61,7 @@ async function clearLateNotifications(tenantId: string): Promise<void> {
 }
 
 async function setTenantTimezone(tenantId: string, tz: string): Promise<void> {
-  await db.update(tenants).set({ timezone: tz }).where(eq(tenants.id, tenantId));
+  await getAdminDb().update(tenants).set({ timezone: tz }).where(eq(tenants.id, tenantId));
 }
 
 async function putSchedule(

@@ -20,8 +20,11 @@
 // unaffected.
 //
 // Escape hatch for a deliberate LOCAL release test against a dev server:
-// STORO_ALLOW_DEV_ENV_IN_RELEASE=1. It is refused on EAS workers and for the
-// preview / production channels and profiles, so it can never be used to ship.
+// STORO_ALLOW_DEV_ENV_IN_RELEASE=1 together with STORO_UPDATE_CHANNEL=local
+// (or development). It only waives the https API-URL / port checks — dev
+// credentials are refused regardless — and is refused on EAS workers, when
+// the channel is not declared, or when any EAS profile / channel variable
+// names a non-dev channel (fail closed, L-D4).
 //
 // Plain CommonJS on purpose: Expo transpiles app.config.ts itself, not the
 // files it requires.
@@ -67,21 +70,36 @@ function releaseEnvProblems(env) {
   return problems;
 }
 
+const DEV_CHANNELS = new Set(["local", "development"]);
+
+/**
+ * L-D4: the escape hatch fails CLOSED. It applies only when the developer
+ * positively declares a dev channel (STORO_UPDATE_CHANNEL=local|development —
+ * a missing channel is refused, since `eas update --channel …` does not put
+ * the channel in the environment), never on an EAS worker, never when any
+ * EAS profile / channel variable names something other than a dev channel,
+ * and it can only waive the API-URL / port checks: dev credentials
+ * (EXPO_PUBLIC_DEV_*) are refused in every release bundle, hatch or not.
+ */
 function escapeHatchAllowed(env) {
   if (env.STORO_ALLOW_DEV_ENV_IN_RELEASE !== "1") return false;
   if (env.EAS_BUILD === "true") return false;
-  if (RELEASE_PROFILES.has(env.EAS_BUILD_PROFILE || "")) return false;
-  const channel = env.EAS_UPDATE_CHANNEL || env.STORO_UPDATE_CHANNEL || "";
-  if (RELEASE_PROFILES.has(channel)) return false;
+  if (!DEV_CHANNELS.has(env.STORO_UPDATE_CHANNEL || "")) return false;
+  for (const k of ["EAS_BUILD_PROFILE", "EAS_UPDATE_CHANNEL"]) {
+    const v = env[k];
+    if (typeof v === "string" && v.trim() !== "" && !DEV_CHANNELS.has(v.trim())) return false;
+  }
   return true;
 }
 
 /** Throw when a release bundle would carry dev-only configuration. */
 function assertReleaseEnv(env) {
   if (!isReleaseBundle(env)) return;
+  const hasDevCredentials = devVarsSet(env).length > 0;
   const problems = releaseEnvProblems(env);
   if (!problems.length) return;
-  if (escapeHatchAllowed(env)) return;
+  // The hatch may waive the URL / port checks only — never dev credentials.
+  if (!hasDevCredentials && escapeHatchAllowed(env)) return;
   throw new Error(
     "Refusing to build a release bundle with development configuration:\n  - " +
       problems.join("\n  - ") +

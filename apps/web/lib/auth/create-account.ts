@@ -1,9 +1,10 @@
 import bcrypt from "bcryptjs";
+import { randomUUID } from "node:crypto";
 import { notifyOwner } from "@/lib/ops/owner-alerts";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { db } from "@/lib/db";
+import { db, isTenantSlugTaken } from "@/lib/db";
 import {
   users,
   tenants,
@@ -122,12 +123,8 @@ export async function createAccount(
   const passwordHash = await bcrypt.hash(password, 12);
 
   const slug = storeHandle.toLowerCase();
-  const [slugClash] = await db
-    .select({ id: tenants.id })
-    .from(tenants)
-    .where(eq(tenants.slug, slug))
-    .limit(1);
-  if (slugClash) {
+  // Cross-tenant existence check: boolean SECURITY DEFINER (0088).
+  if (await isTenantSlugTaken(slug)) {
     return { ok: false, code: "HANDLE_TAKEN", field: "storeHandle" };
   }
 
@@ -137,12 +134,14 @@ export async function createAccount(
       .values({ email, passwordHash, name: null, locale })
       .returning({ id: users.id });
 
+    // Enter the new tenant's context BEFORE inserting it (0088: tenants is
+    // only visible / writable inside its own context).
+    const newTenantId = randomUUID();
+    await tx.execute(sql`select set_config('app.tenant_id', ${newTenantId}, true)`);
     const [tenant] = await tx
       .insert(tenants)
-      .values({ name: storeName, slug, country: country ?? null, region: region ?? null })
+      .values({ id: newTenantId, name: storeName, slug, country: country ?? null, region: region ?? null })
       .returning({ id: tenants.id });
-
-    await tx.execute(sql`select set_config('app.tenant_id', ${tenant.id}, true)`);
 
     const [primaryBranch] = await tx
       .insert(branches)

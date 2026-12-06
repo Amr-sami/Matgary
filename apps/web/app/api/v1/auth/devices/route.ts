@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { db } from "@/lib/db";
+import { withTenant } from "@/lib/db";
 import { markDevicesRevoked, requireTenant } from "@/lib/api/auth-helpers";
 import { bearerFromHeader, verifyAccessToken } from "@/lib/api/native-token";
 import { revokeDeviceLineage } from "@/lib/api/native-devices";
@@ -50,7 +50,7 @@ export async function GET() {
   // (auth_devices is bootstrap state and carries no RLS policy), tenant_id is
   // belt-and-braces so a membership move can never surface another tenant's
   // sessions.
-  const rows = (await db.execute(sql`
+  const rows = (await withTenant(auth.ctx.tenantId, (tx) => tx.execute(sql`
     SELECT id, device_name, platform, app_version, install_id,
            created_at, last_used_at, expires_at
       FROM auth_devices
@@ -59,7 +59,7 @@ export async function GET() {
        AND revoked_at IS NULL
        AND expires_at > now()
      ORDER BY created_at DESC
-  `)) as unknown as DeviceRow[];
+  `))) as unknown as DeviceRow[];
 
   return NextResponse.json({
     devices: rows.map((r) => ({

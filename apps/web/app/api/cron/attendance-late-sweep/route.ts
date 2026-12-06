@@ -18,7 +18,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, gte, lte, sql } from "drizzle-orm";
-import { db, withTenant } from "@/lib/db";
+import { db, withTenant, withTenantDirectory } from "@/lib/db";
 import {
   attendanceEvents,
   attendanceSettings,
@@ -93,10 +93,12 @@ export async function runAttendanceLateSweep(
 ): Promise<AttendanceLateSweepResult> {
   const shouldContinue = opts.shouldContinue ?? (() => true);
   let stoppedEarly = false;
-  const tenantRows = await db
+  const tenantRows = await withTenantDirectory((tx) =>
+    tx
     .select({ id: tenants.id, tz: tenants.timezone })
     .from(tenants)
-    .where(sql`${tenants.suspendedAt} IS NULL`);
+    .where(sql`${tenants.suspendedAt} IS NULL`),
+  );
 
   let fired = 0;
   let notLate = 0;

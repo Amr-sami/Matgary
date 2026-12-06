@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { db, withTenant } from "@/lib/db";
 import { users, tenantMembers } from "@/lib/db/schema";
 import { requirePermission } from "@/lib/api/auth-helpers";
 import { rateLimit } from "@/lib/ratelimit";
@@ -108,7 +108,8 @@ export async function POST(req: NextRequest) {
   }
 
   // Confirm the owner is testing a member of their own tenant.
-  const [member] = await db
+  const [member] = await withTenant(r.ctx.tenantId, (tx) =>
+    tx
     .select({
       tenantId: tenantMembers.tenantId,
       role: tenantMembers.role,
@@ -116,7 +117,8 @@ export async function POST(req: NextRequest) {
     })
     .from(tenantMembers)
     .where(eq(tenantMembers.userId, user.id))
-    .limit(1);
+    .limit(1),
+  );
 
   // SEC-11 — not a password oracle against the owner or against accounts
   // the caller does not out-rank: those answer exactly like "no such

@@ -27,11 +27,29 @@ ERR_OFF=$("${SSH[@]}" "sudo stat -c %s /var/log/nginx/error.log 2>/dev/null || e
 echo "==> uploading $SHA"
 git archive --format=tar "$REF" | "${SSH[@]}" "mkdir -p /opt/storo && tar -x -C /opt/storo && echo $SHA > /opt/storo/REVISION"
 
-echo "==> building and migrating"
+# L-B1: migrations take ACCESS EXCLUSIVE locks. migrate.ts sets lock_timeout
+# and retries, so it never queues live traffic behind it for long; for a
+# batch that locks many hot tables (e.g. 0081-0085) set STORO_MIGRATE_DRAINED=1
+# to stop the app and cron first (a short maintenance window; the old
+# container is replaced right after anyway). MIGRATION_LOCK_TIMEOUT_MS /
+# MIGRATION_LOCK_RETRIES are passed through when set.
+DRAIN=""
+if [ "${STORO_MIGRATE_DRAINED:-0}" = "1" ]; then
+  DRAIN="$COMPOSE stop app cron && "
+fi
+MIG_ENV=""
+for v in MIGRATION_LOCK_TIMEOUT_MS MIGRATION_LOCK_RETRIES MIGRATION_STATEMENT_TIMEOUT_MS; do
+  if [ -n "${!v:-}" ]; then
+    [[ "${!v}" =~ ^[0-9]+$ ]] || { echo "$v must be a number"; exit 1; }
+    MIG_ENV="$MIG_ENV -e $v=${!v}"
+  fi
+done
+
+echo "==> building and migrating${DRAIN:+ (app drained)}"
 "${SSH[@]}" "cd /opt/storo && export APP_TAG=$SHA GIT_SHA=$SHA && \
   $COMPOSE build app migrate && \
   $COMPOSE up -d postgres redis && \
-  $COMPOSE run --rm migrate && \
+  ${DRAIN}$COMPOSE run --rm$MIG_ENV migrate && \
   sed -i '/^APP_TAG=/d' .env && echo APP_TAG=$SHA >> .env && \
   $COMPOSE up -d app cron backup && \
   docker image prune -f >/dev/null"

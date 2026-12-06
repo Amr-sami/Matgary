@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { db } from "@/lib/db";
+import { withTokenLookup, withUserScope } from "@/lib/db";
 import { resolveTenantContext } from "@/lib/auth";
 import { logger } from "@/lib/logger";
 import { rateLimit } from "@/lib/ratelimit";
@@ -91,7 +91,8 @@ export async function POST(req: Request) {
   // Look the row up by hash: the plaintext is never stored, so this is the
   // only way to find it, and it is a unique-index probe.
   const presentedHash = hashRefreshToken(body.refreshToken);
-  const [row] = (await db.execute(sql`
+  // Pre-tenant: the refresh-token hash makes exactly this row visible (0088).
+  const [row] = (await withTokenLookup(presentedHash, (tx) => tx.execute(sql`
     SELECT id, user_id, tenant_id, device_name, platform, app_version,
            install_id, created_at, replaced_by_id, token_version,
            (revoked_at IS NOT NULL) AS revoked,
@@ -99,7 +100,7 @@ export async function POST(req: Request) {
       FROM auth_devices
      WHERE refresh_token_hash = ${presentedHash}
      LIMIT 1
-  `)) as unknown as DeviceRow[];
+  `))) as unknown as DeviceRow[];
 
   if (!row) {
     return NextResponse.json(
@@ -128,12 +129,12 @@ export async function POST(req: Request) {
   // still holds it. Two parties have the secret. Kill every live session this
   // user has rather than guessing which one is legitimate.
   if (verdict.kind === "reuse") {
-    await db.execute(sql`
+    await withUserScope(row.user_id, (tx) => tx.execute(sql`
       UPDATE auth_devices
          SET revoked_at = now(), revoked_reason = 'token_reuse'
        WHERE user_id = ${row.user_id}
          AND revoked_at IS NULL
-    `);
+    `));
     logger.warn({
       event: "native_auth.refresh_reuse_detected",
       userId: row.user_id,
@@ -160,11 +161,11 @@ export async function POST(req: Request) {
   if (verdict.kind === "expired") {
     // Tombstone it so the "your devices" list stops showing a session that can
     // never be used again.
-    await db.execute(sql`
+    await withUserScope(row.user_id, (tx) => tx.execute(sql`
       UPDATE auth_devices
          SET revoked_at = now(), revoked_reason = 'expired'
        WHERE id = ${row.id} AND revoked_at IS NULL
-    `);
+    `));
     return NextResponse.json(
       { error: "INVALID_REFRESH_TOKEN" },
       { status: 401 },
@@ -179,12 +180,12 @@ export async function POST(req: Request) {
   // means "everywhere": sweep every live session of this user, not just the
   // one that happened to refresh first.
   if (verdict.kind === "stale_version") {
-    await db.execute(sql`
+    await withUserScope(row.user_id, (tx) => tx.execute(sql`
       UPDATE auth_devices
          SET revoked_at = now(), revoked_reason = 'token_version_bump'
        WHERE user_id = ${row.user_id}
          AND revoked_at IS NULL
-    `);
+    `));
     logger.info({
       event: "native_auth.refresh_token_version_stale",
       userId: row.user_id,
@@ -202,7 +203,7 @@ export async function POST(req: Request) {
 
   const { token: refreshToken, hash } = mintRefreshToken();
 
-  const rotated = await db.transaction(async (tx) => {
+  const rotated = await withUserScope(row.user_id, async (tx) => {
     // `revoked_at IS NULL` in the WHERE is the concurrency guard: two parallel
     // refreshes with the same token race here, exactly one updates a row, and
     // the loser is told the token is invalid instead of both minting a

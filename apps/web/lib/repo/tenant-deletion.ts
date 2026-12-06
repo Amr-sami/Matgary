@@ -1,5 +1,5 @@
 import { and, eq, isNotNull, lte, sql } from "drizzle-orm";
-import { db, withTenant } from "@/lib/db";
+import { withTenant, withTenantDirectory } from "@/lib/db";
 import { tenants, tenantDeletions, tenantMembers, users } from "@/lib/db/schema";
 
 // H12 — schedule, cancel, and enforce tenant deletion with a 30-day grace.
@@ -13,28 +13,28 @@ const GRACE_DAYS = 30;
 
 export async function scheduleDeletion(tenantId: string): Promise<Date> {
   const when = new Date(Date.now() + GRACE_DAYS * 24 * 60 * 60 * 1000);
-  await db
-    .update(tenants)
-    .set({ deletionScheduledAt: when })
-    .where(eq(tenants.id, tenantId));
+  await withTenant(tenantId, (tx) =>
+    tx.update(tenants).set({ deletionScheduledAt: when }).where(eq(tenants.id, tenantId)),
+  );
   return when;
 }
 
 export async function cancelDeletion(tenantId: string): Promise<void> {
-  await db
-    .update(tenants)
-    .set({ deletionScheduledAt: null })
-    .where(eq(tenants.id, tenantId));
+  await withTenant(tenantId, (tx) =>
+    tx.update(tenants).set({ deletionScheduledAt: null }).where(eq(tenants.id, tenantId)),
+  );
 }
 
 export async function getDeletionStatus(
   tenantId: string,
 ): Promise<{ scheduledAt: Date | null }> {
-  const [t] = await db
+  const [t] = await withTenant(tenantId, (tx) =>
+    tx
     .select({ scheduledAt: tenants.deletionScheduledAt })
     .from(tenants)
     .where(eq(tenants.id, tenantId))
-    .limit(1);
+    .limit(1),
+  );
   return { scheduledAt: t?.scheduledAt ?? null };
 }
 
@@ -45,14 +45,16 @@ export async function executePendingDeletions(now: Date = new Date()): Promise<{
   purged: number;
   ids: string[];
 }> {
-  const due = await db
+  const due = await withTenantDirectory((tx) =>
+    tx
     .select({
       id: tenants.id,
       slug: tenants.slug,
       scheduledAt: tenants.deletionScheduledAt,
     })
     .from(tenants)
-    .where(isNotNull(tenants.deletionScheduledAt));
+    .where(isNotNull(tenants.deletionScheduledAt)),
+  );
   const dueIds: string[] = [];
   for (const t of due) {
     const scheduledAt = t.scheduledAt;
@@ -61,14 +63,16 @@ export async function executePendingDeletions(now: Date = new Date()): Promise<{
     // Grab the owner's email as a snapshot. Multi-owner tenants take the
     // earliest-joined owner (their createdAt isn't tracked on tenant_members
     // — use users.createdAt indirectly via the join order; good enough for v1).
-    const [owner] = await db
+    const [owner] = await withTenant(t.id, (tx) =>
+    tx
       .select({ email: users.email })
       .from(tenantMembers)
       .innerJoin(users, eq(users.id, tenantMembers.userId))
       .where(
         sql`${tenantMembers.tenantId} = ${t.id} AND ${tenantMembers.role} = 'owner'`,
       )
-      .limit(1);
+      .limit(1),
+  );
     // tenant_deletions is FORCE-RLS (migration 0082): the gravestone is
     // written in the dying tenant's context and is readable afterwards only
     // through the admin pool (no live tenant can match its id).
@@ -80,7 +84,9 @@ export async function executePendingDeletions(now: Date = new Date()): Promise<{
         scheduledAt,
       }),
     );
-    await db.delete(tenants).where(eq(tenants.id, t.id));
+    // In the dying tenant's own context (0088): the cascade then runs as the
+    // table owner through every tenant-scoped FK.
+    await withTenant(t.id, (tx) => tx.delete(tenants).where(eq(tenants.id, t.id)));
     dueIds.push(t.id);
   }
   return { purged: dueIds.length, ids: dueIds };
@@ -89,7 +95,8 @@ export async function executePendingDeletions(now: Date = new Date()): Promise<{
 /** Test helper used by the cron route. Keeps the routes themselves
  *  small + makes the date-injectability explicit. */
 export async function findDueDeletions(now: Date = new Date()): Promise<number> {
-  const rows = await db
+  const rows = await withTenantDirectory((tx) =>
+    tx
     .select({ count: sql<number>`count(*)::int` })
     .from(tenants)
     // Typed operators, not a raw sql`` with `${now}`: a bare Date in a raw
@@ -102,7 +109,8 @@ export async function findDueDeletions(now: Date = new Date()): Promise<number> 
         isNotNull(tenants.deletionScheduledAt),
         lte(tenants.deletionScheduledAt, now),
       ),
-    );
+    ),
+  );
   return rows[0]?.count ?? 0;
 }
 

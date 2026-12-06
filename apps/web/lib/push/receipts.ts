@@ -18,7 +18,7 @@
 
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 
-import { db, withTenant } from "@/lib/db";
+import { withTenant, withTenantDirectory } from "@/lib/db";
 import { pushReceipts, tenants } from "@/lib/db/schema";
 import { logger } from "@/lib/logger";
 
@@ -53,10 +53,12 @@ const empty = (): DrainResult => ({ tenants: 0, checked: 0, disabled: 0, pending
  *  the rest still run. */
 export async function drainPushReceipts(opts: DrainOptions = {}): Promise<DrainResult> {
   const total = empty();
-  const rows = await db
+  const rows = await withTenantDirectory((tx) =>
+    tx
     .select({ id: tenants.id })
     .from(tenants)
-    .where(sql`${tenants.suspendedAt} IS NULL`);
+    .where(sql`${tenants.suspendedAt} IS NULL`),
+  );
   for (const t of rows) {
     try {
       const r = await drainTenantReceipts(t.id, opts);

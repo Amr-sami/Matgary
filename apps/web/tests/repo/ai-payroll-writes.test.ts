@@ -88,7 +88,7 @@ async function freshTenant(suffix: string) {
 }
 
 async function addMember(tenantId: string, name: string) {
-  return db.transaction(async (tx) => {
+  return withTenant(tenantId, async (tx) => {
     const email = `pmem-${Math.random().toString(36).slice(2, 10)}@test.local`;
     const [u] = await tx
       .insert(users)

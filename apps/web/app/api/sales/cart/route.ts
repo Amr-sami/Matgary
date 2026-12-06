@@ -107,6 +107,17 @@ export async function POST(req: NextRequest) {
   const r = await requirePermissionWithBranch("record_sales");
   if (!r.ok) return r.response;
 
+  // L-D1: an outbox row is bound to the user who rang it up. If the cookie
+  // now belongs to someone else (account switched in another tab mid-drain),
+  // refuse with 401 so the web outbox HOLDS the row (classifyResponse: 401 →
+  // "session", kept pending, attempt not counted) until its own user signs
+  // back in. Never booked under the wrong cashier. Absent / empty header
+  // (mobile, legacy rows) → no check.
+  const outboxUser = req.headers.get("X-Outbox-User");
+  if (outboxUser && outboxUser !== r.ctx.userId) {
+    return NextResponse.json({ error: "OUTBOX_USER_MISMATCH" }, { status: 401 });
+  }
+
   // Per-tenant rate guard. Cap a runaway POS or leaked-cookie attack to a
   // few hundred carts/min before it can DoS the DB pool. Checked AFTER
   // idempotency so a legitimate retry on the same key doesn't burn a

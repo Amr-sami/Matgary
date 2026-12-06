@@ -34,7 +34,7 @@ class MemCache {
   }
 }
 
-function makeSw(opts: { network: (req: Request) => Promise<Response>; session: () => unknown }) {
+function makeSw(opts: { network: (req: Request) => Promise<Response>; session: () => unknown; untagged?: boolean }) {
   const stores = new Map<string, MemCache>();
   const caches = {
     open: async (n: string) => {
@@ -53,7 +53,18 @@ function makeSw(opts: { network: (req: Request) => Promise<Response>; session: (
     if (new URL(req.url).pathname === "/api/auth/session") {
       return new Response(JSON.stringify(opts.session()), { headers: { "content-type": "application/json" } });
     }
-    return opts.network(req);
+    const res = await opts.network(req);
+    // middleware.ts (L-D3): the POS shell response names the account that
+    // rendered it — the session as of THIS request.
+    const u = (opts.session() as { user?: { id?: string; tenantId?: string } } | null)?.user;
+    if (!opts.untagged && new URL(req.url).pathname === "/sales" && u?.id && u?.tenantId && !res.headers.has("x-storo-account")) {
+      try {
+        res.headers.set("X-Storo-Account", `${u.tenantId}:${u.id}`);
+      } catch {
+        /* immutable headers: leave as is */
+      }
+    }
+    return res;
   };
   const self = {
     location: { origin: "https://shop.test" },
@@ -205,6 +216,45 @@ describe("service worker cache rules", () => {
     });
     await sw.dispatch("/sales", { mode: "navigate" });
     expect([...sw.stores.keys()].filter((k) => k.includes("pages"))).toEqual([]);
+  });
+
+  it("L-D3: the page is filed under the account that rendered it, even if the session changes right after", async () => {
+    let session: unknown = { user: { id: "uA", tenantId: "T1" } };
+    const sw = makeSw({
+      network: async () => {
+        const r = html("POS for A");
+        // The account switches in another tab while this response is in flight.
+        session = { user: { id: "uB", tenantId: "T1" } };
+        return r;
+      },
+      session: () => session,
+      untagged: true,
+    });
+    // untagged harness: tag explicitly as middleware would have for A.
+    const swTagged = makeSw({
+      network: async () => {
+        const r = html("POS for A");
+        r.headers.set("X-Storo-Account", "T1:uA");
+        session = { user: { id: "uB", tenantId: "T1" } };
+        return r;
+      },
+      session: () => session,
+    });
+    await swTagged.dispatch("/sales", { mode: "navigate" });
+    const nameFor = async (t: string, u: string) =>
+      `storo-v2-pages-${Buffer.from(await webcrypto.subtle.digest("SHA-256", new TextEncoder().encode(`storo-pages:${t}:${u}`))).toString("hex").slice(0, 32)}`;
+    expect(swTagged.stores.has(await nameFor("T1", "uA"))).toBe(true);
+    expect(swTagged.stores.has(await nameFor("T1", "uB"))).toBe(false);
+    // No account header on the response → nothing is stored at all.
+    session = { user: { id: "uA", tenantId: "T1" } };
+    await sw.dispatch("/sales", { mode: "navigate" });
+    expect([...sw.stores.keys()].filter((k) => k.includes("pages"))).toEqual([]);
+  });
+
+  it("L-D3: the worker no longer asks /api/auth/session; middleware tags /sales", () => {
+    expect(SW_SRC).not.toContain("/api/auth/session\"");
+    expect(SW_SRC).not.toMatch(/fetch\("\/api\/auth\/session"/);
+    expect(read("middleware.ts")).toMatch(/pathname === "\/sales"[\s\S]{0,120}X-Storo-Account/);
   });
 
   it("activation deletes the old shared `matgary-v1-*` caches", async () => {
