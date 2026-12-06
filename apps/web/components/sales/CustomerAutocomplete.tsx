@@ -20,7 +20,13 @@ interface CustomerAutocompleteProps {
   suggestions: CustomerSuggestion[];
   placeholder?: string;
   label: string;
+  /** Inline validation error; shown after blur or when `showError`. */
+  error?: string;
+  showError?: boolean;
 }
+
+/** Server caps (sales/cart route): customerName ≤ 120, customerPhone ≤ 40. */
+const MAX_LEN = { name: 120, phone: 40 } as const;
 
 export function CustomerAutocomplete({
   field,
@@ -30,7 +36,11 @@ export function CustomerAutocomplete({
   suggestions,
   placeholder,
   label,
+  error,
+  showError,
 }: CustomerAutocompleteProps) {
+  const [touched, setTouched] = useState(false);
+  const visibleError = (touched || showError) && error ? error : undefined;
   const dict = useDictionary();
   const locale = useLocale();
   const noName = dict.app.sales.form.customer.noName;
@@ -100,11 +110,16 @@ export function CustomerAutocomplete({
             setHovered(0);
           }}
           onFocus={() => setOpen(true)}
+          onBlur={() => setTouched(true)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
           dir={field === "phone" ? "ltr" : "auto"}
           autoComplete="off"
-          className="w-full px-4 py-2.5 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
+          maxLength={MAX_LEN[field]}
+          aria-invalid={visibleError ? true : undefined}
+          className={`w-full px-4 py-2.5 rounded-lg border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent ${
+            visibleError ? "border-danger" : "border-border"
+          }`}
         />
         {value && (
           <button
@@ -119,6 +134,12 @@ export function CustomerAutocomplete({
           </button>
         )}
       </div>
+
+      {visibleError && (
+        <p role="alert" className="mt-1 text-xs text-danger">
+          {visibleError}
+        </p>
+      )}
 
       {open && filtered.length > 0 && (
         <div className="absolute top-full start-0 end-0 mt-1 z-30 bg-white border border-border rounded-lg shadow-lg max-h-60 overflow-y-auto">

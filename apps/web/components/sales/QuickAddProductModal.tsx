@@ -25,6 +25,15 @@ import { createProduct } from "@/lib/api/products";
 import { useCategories } from "@/hooks/useCategories";
 import { useProducts } from "@/hooks/useProducts";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { numberFieldValue, type NumberFieldSpec } from "@/lib/forms/number-field";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+
+// POST /api/products: name 1–200, price ≥ 0, cost ≥ 0 optional, quantity int ≥ 0.
+const NAME_MAX = 200;
+const PRICE_SPEC: NumberFieldSpec = { kind: "money" };
+const COST_SPEC: NumberFieldSpec = { kind: "money", optional: true };
+const QTY_SPEC: NumberFieldSpec = { kind: "integer" };
 
 export interface QuickAddProductModalProps {
   isOpen: boolean;
@@ -58,13 +67,15 @@ export function QuickAddProductModal({
 
   const [name, setName] = useState(initialName);
   const [categoryId, setCategoryId] = useState<string>("");
-  const [price, setPrice] = useState<number>(0);
-  const [costPrice, setCostPrice] = useState<number | "">("");
-  const [quantity, setQuantity] = useState<number>(1);
+  // Typed strings; parsed with the shared rules (junk is an error, not 0).
+  const [price, setPrice] = useState("");
+  const [costPrice, setCostPrice] = useState("");
+  const [quantity, setQuantity] = useState("1");
   // SKU is only surfaced when pre-seeded from a scan — keeps the cashier
   // shortcut single-purpose. Blank → undefined on save.
   const [sku, setSku] = useState(initialSku);
-  const [loading, setLoading] = useState(false);
+  const { pending: loading, run } = useSubmitLock();
+  const [submitTried, setSubmitTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // When the cashier triggers "Save as new anyway" we lift the
   // duplicate-name guard for the next save attempt.
@@ -75,9 +86,10 @@ export function QuickAddProductModal({
     if (isOpen) {
       setName(initialName);
       setSku(initialSku);
-      setPrice(0);
+      setPrice("");
       setCostPrice("");
-      setQuantity(1);
+      setQuantity("1");
+      setSubmitTried(false);
       setError(null);
       setOverrideDuplicate(false);
     }
@@ -98,25 +110,31 @@ export function QuickAddProductModal({
     return products.find((p) => p.name.trim().toLowerCase() === target) ?? null;
   }, [name, products]);
 
+  const priceValue = numberFieldValue(price, PRICE_SPEC);
+  const costValue = numberFieldValue(costPrice, COST_SPEC);
+  const qtyValue = numberFieldValue(quantity, QTY_SPEC);
+  const numbersValid = typeof priceValue === "number" && typeof qtyValue === "number" && costValue !== undefined;
+
   const canSave =
     !loading &&
     name.trim().length > 0 &&
+    name.trim().length <= NAME_MAX &&
     categoryId.length > 0 &&
-    price >= 0 &&
-    quantity >= 0 &&
     (!duplicate || overrideDuplicate);
 
-  const handleSave = async () => {
+  const handleSave = () =>
+    run(async () => {
+    setSubmitTried(true);
+    if (!numbersValid || typeof priceValue !== "number" || typeof qtyValue !== "number") return;
     setError(null);
-    setLoading(true);
     try {
       const { id } = await createProduct({
         name: name.trim(),
         categoryId,
-        price: Number(price),
-        quantity: Number(quantity),
-        costPrice: costPrice === "" ? undefined : Number(costPrice),
-        sku: sku.trim() || undefined,
+        price: priceValue,
+        quantity: qtyValue,
+        costPrice: costValue ?? undefined,
+        sku: sku.trim().slice(0, 80) || undefined,
       });
       // Await the caller's refresh + select so the parent dropdown
       // re-fetches BEFORE the modal closes — no flash of stale data,
@@ -124,23 +142,18 @@ export function QuickAddProductModal({
       await onCreated(id);
       onClose();
     } catch (e: any) {
+      // ApiError.message is the server's localised text for VALIDATION_ERROR.
       setError(e?.message || t.errorGeneric);
-    } finally {
-      setLoading(false);
     }
-  };
+    });
 
-  const handleUseExisting = async () => {
-    if (!duplicate) return;
-    setLoading(true);
-    try {
+  const handleUseExisting = () =>
+    run(async () => {
+      if (!duplicate) return;
       const cb = onSelectExisting ?? onCreated;
       await cb(duplicate.id);
       onClose();
-    } finally {
-      setLoading(false);
-    }
-  };
+    });
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={t.title}>
@@ -155,6 +168,7 @@ export function QuickAddProductModal({
           }}
           placeholder={t.namePlaceholder}
           dir="auto"
+          maxLength={NAME_MAX}
           autoFocus
         />
 
@@ -201,38 +215,33 @@ export function QuickAddProductModal({
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <Input
+          <NumberInput
+            id="quick-add-price"
             label={t.price}
-            type="number"
-            inputMode="decimal"
-            min={0}
-            step="0.01"
+            spec={PRICE_SPEC}
             value={price}
-            onChange={(e) => setPrice(Number(e.target.value))}
+            onValueChange={setPrice}
+            placeholder="0"
+            showError={submitTried}
           />
-          <Input
+          <NumberInput
+            id="quick-add-qty"
             label={t.quantity}
-            type="number"
-            inputMode="numeric"
-            min={0}
-            step={1}
+            spec={QTY_SPEC}
             value={quantity}
-            onChange={(e) => setQuantity(Number(e.target.value))}
+            onValueChange={setQuantity}
+            showError={submitTried}
           />
         </div>
 
-        <Input
+        <NumberInput
+          id="quick-add-cost"
           label={t.costPrice}
-          type="number"
-          inputMode="decimal"
-          min={0}
-          step="0.01"
+          spec={COST_SPEC}
           value={costPrice}
-          onChange={(e) => {
-            const v = e.target.value;
-            setCostPrice(v === "" ? "" : Number(v));
-          }}
+          onValueChange={setCostPrice}
           placeholder={t.costPricePlaceholder}
+          showError={submitTried}
         />
 
         {error && (

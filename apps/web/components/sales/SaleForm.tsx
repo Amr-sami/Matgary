@@ -44,6 +44,30 @@ import {
   validateTransfer,
 } from "@/components/collections/rules";
 import { receiptPaymentInfo, type ReceiptPayment } from "@/lib/receipt-strings";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { numberFieldValue, parseNumberField } from "@/lib/forms/number-field";
+import { validationText, type ValidationDict } from "@/lib/forms/messages";
+import { ApiError, apiFieldErrors } from "@/lib/forms/api-error";
+import { localToday } from "@/lib/forms/dates";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+import { useNumericDraft } from "./useNumericDraft";
+import {
+  SALE_LIMITS,
+  applyCreditSpec,
+  customDateIssue,
+  customerPhoneIssue,
+  discountIssue,
+  discountSpec,
+  paidNowSpec,
+  priceIssue,
+  priceSpec,
+  qtyIssue,
+  qtySpec,
+  redeemPointsSpec,
+  saleFieldForPath,
+  textMaxIssue,
+  type Issue,
+} from "./sale-form-validation";
 
 export interface ReceiptSaleData {
   saleId?: string;
@@ -287,7 +311,11 @@ export function SaleForm({
     resetPayment,
   } = useCustomerPayment({ loyaltyEnabled: !!settings.loyaltyEnabled });
 
-  const [loading, setLoading] = useState(false);
+  const { pending: loading, run: runSubmit } = useSubmitLock();
+  /** Server field errors (VALIDATION_ERROR fields[]) keyed by POS field. */
+  const [serverFields, setServerFields] = useState<Record<string, string>>({});
+  /** Inline errors show after a submit attempt even for untouched fields. */
+  const [submitTried, setSubmitTried] = useState(false);
 
   // Digital collections (doc 15 spec 12 §4.3). With the feature off (or an
   // unknown / old server) the grid is exactly today's four chips.
@@ -378,8 +406,10 @@ export function SaleForm({
   // trim to mirror server-side rules (preserve credit, cut points first).
   // The cashier sees the EXACT final number before submitting.
   const loyaltyClamp = clampLoyaltyRedemption({
-    requestedRedeemPoints: Number(redeemPointsInput) || 0,
-    requestedApplyCredit: Number(applyCreditInput) || 0,
+    // Shared parser (Arabic digits, decimal comma) so the preview matches
+    // what is sent; an invalid entry previews as 0 and blocks the sale.
+    requestedRedeemPoints: numberFieldValue(redeemPointsInput, { kind: "integer", optional: true }) ?? 0,
+    requestedApplyCredit: numberFieldValue(applyCreditInput, { kind: "money", optional: true }) ?? 0,
     walletPoints,
     walletCredit,
     egpPerPoint: settings.loyaltyEgpPerPoint || 0,
@@ -401,7 +431,60 @@ export function SaleForm({
     requireAccount: collections.config?.requireAccount ?? true,
   });
 
-  const handleSubmit = async () => {
+  // ---- Input validation (strings → shared parser; nothing coerced) ------
+  const vText = (i: Issue) => (i ? validationText(i, dict as unknown as ValidationDict, locale) : undefined);
+  const qtyDraft = useNumericDraft(quantity, setQuantity, qtySpec);
+  const priceDraft = useNumericDraft(pricePerUnit, setPricePerUnit, priceSpec);
+  const lineDiscSpec = discountSpec(lineDiscountType, quantity * pricePerUnit);
+  const lineDiscDraft = useNumericDraft(lineDiscountValue, setLineDiscountValue, lineDiscSpec);
+  const orderDiscSpec = discountSpec(orderDiscountType, cartAfterLines);
+  const orderDiscDraft = useNumericDraft(orderDiscountValue, setOrderDiscountValue, orderDiscSpec);
+  const qtyErr = vText(qtyIssue(qtyDraft.raw));
+  const priceErr = vText(priceIssue(priceDraft.raw));
+  const lineDiscErr = vText(discountIssue(lineDiscDraft.raw, lineDiscountType, quantity * pricePerUnit));
+  const lineDraftInvalid = !!selectedProduct && !!(qtyErr || priceErr || lineDiscErr);
+  const orderDiscErr = vText(discountIssue(orderDiscDraft.raw, orderDiscountType, cartAfterLines));
+  const loyaltyVisible = !!settings.loyaltyEnabled && !!customerPhone.trim() && (walletPoints > 0 || walletCredit > 0);
+  const redeemErr = loyaltyVisible
+    ? vText(issueFor(redeemPointsInput, redeemPointsSpec(walletPoints)))
+    : undefined;
+  const creditErr = loyaltyVisible
+    ? vText(issueFor(applyCreditInput, applyCreditSpec(walletCredit)))
+    : undefined;
+  const paidNowErr =
+    paymentMethod === "deferred" ? vText(issueFor(amountPaidNowInput, paidNowSpec(cartTotal))) : undefined;
+  const phoneIssue = customerPhoneIssue(customerPhone);
+  const phoneErr = phoneIssue
+    ? phoneIssue.code === "INVALID_PHONE"
+      ? t.errors.invalidCustomerPhone
+      : vText(phoneIssue)
+    : undefined;
+  const nameErr = vText(textMaxIssue(customerName, SALE_LIMITS.customerNameMax));
+  const noteErr = vText(textMaxIssue(note, SALE_LIMITS.noteMax));
+  const dateIssue = useCustomDate ? customDateIssue(customDate, todayStr, minCustomDate) : null;
+  const dateErr =
+    dateIssue === "INVALID_DATE"
+      ? t.errors.invalidDate
+      : dateIssue === "FUTURE_DATE"
+        ? t.errors.futureDate
+        : dateIssue === "TOO_EARLY"
+          ? t.errors.backdateForbidden
+          : undefined;
+  const formInvalid =
+    lineDraftInvalid ||
+    !!(orderDiscErr || redeemErr || creditErr || paidNowErr || phoneErr || nameErr || noteErr || dateErr);
+  /** Server field error (if any) for a field, else the local one. */
+  const fieldErr = (key: string, local: string | undefined) =>
+    local ?? serverFields[key];
+  const showErr = (key: string, local: string | undefined) =>
+    submitTried ? fieldErr(key, local) : serverFields[key];
+
+  const handleSubmit = () => runSubmit(submitSale);
+
+  const submitSale = async () => {
+    setSubmitTried(true);
+    setServerFields({});
+    if (formInvalid) return;
     // Auto-add the current in-progress line to the cart if any
     let lines: CartLineState[] = cart;
     if (selectedProduct && quantity >= 1 && pricePerUnit >= 1 && canAddCurrentLine) {
@@ -420,16 +503,10 @@ export function SaleForm({
 
     let saleDate: Date = new Date();
     if (useCustomDate && customDate) {
+      // Validated above (real day, ≤ local today); the wire format is
+      // unchanged: local noon (undefined rule 18).
       const parsed = new Date(`${customDate}T12:00:00`);
-      if (Number.isNaN(parsed.getTime())) {
-        alert(t.errors.invalidDate);
-        return;
-      }
       const nowMs = Date.now();
-      if (parsed.getTime() > nowMs + 24 * 60 * 60 * 1000) {
-        alert(t.errors.futureDate);
-        return;
-      }
       // Today's date means "now": noon later today would be a future sale
       // date, which the server refuses.
       saleDate = parsed.getTime() > nowMs ? new Date(nowMs) : parsed;
@@ -440,7 +517,6 @@ export function SaleForm({
       return;
     }
 
-    setLoading(true);
     try {
       const result = await recordCartSaleOfflineAware(
         {
@@ -471,14 +547,16 @@ export function SaleForm({
           ...collectionOptionsFromDraft(paymentMethod, transfer, collectionsOn),
           // Loyalty redemption — server validates against current wallet
           // and refuses if balance is short or programme is disabled.
-          redeemPoints: Math.max(0, Math.floor(Number(redeemPointsInput) || 0)),
-          applyCreditEgp: Math.max(0, Number(applyCreditInput) || 0),
+          // Validated above: whole points ≤ wallet, credit ≤ 2 dp ≤ wallet.
+          // Same parse as the preview (clampLoyaltyRedemption above).
+          redeemPoints: numberFieldValue(redeemPointsInput, { kind: "integer", optional: true }) ?? 0,
+          applyCreditEgp: numberFieldValue(applyCreditInput, { kind: "money", optional: true }) ?? 0,
           // Partial payment on آجل: how much the customer handed over now.
           // Server clamps to [0, finalTotal]. Sending 0 (the default) keeps
           // the simple "full receipt on account" flow working as before.
           amountPaidNow:
             paymentMethod === "deferred"
-              ? Math.max(0, Number(amountPaidNowInput) || 0)
+              ? (numberFieldValue(amountPaidNowInput, paidNowSpec(cartTotal)) ?? 0)
               : undefined,
         }
       );
@@ -557,7 +635,7 @@ export function SaleForm({
           paymentMethod === "deferred"
             ? Math.max(
                 0,
-                Math.min(Number(amountPaidNowInput) || 0, paidTotal),
+                Math.min(numberFieldValue(amountPaidNowInput, paidNowSpec(Infinity)) ?? 0, paidTotal),
               )
             : undefined,
         note: note || undefined,
@@ -709,7 +787,7 @@ export function SaleForm({
               totalPrice: total,
               // آجل partial payment → PDF prints PAID + ON ACCOUNT.
               ...(paymentMethod === "deferred"
-                ? { amountPaid: Math.max(0, Math.min(Number(amountPaidNowInput) || 0, total)) }
+                ? { amountPaid: Math.max(0, Math.min(numberFieldValue(amountPaidNowInput, paidNowSpec(Infinity)) ?? 0, total)) }
                 : {}),
               note: note || undefined,
               shopName: settings.shopName,
@@ -875,9 +953,10 @@ export function SaleForm({
       setOrderDiscountValue(0);
       setNote("");
       setUseCustomDate(false);
-      setCustomDate(new Date().toISOString().slice(0, 10));
+      setCustomDate(localToday());
       setCustomerName("");
       setCustomerPhone("");
+      setSubmitTried(false);
       setLastCollectionStatus(
         result.synced ? result.collectionStatus : digitalSelected ? "pending" : null,
       );
@@ -886,6 +965,10 @@ export function SaleForm({
       resetPayment();
       onSuccess();
     } catch (error: any) {
+      if (error instanceof ApiError && error.fields.length > 0) {
+        setServerFields(apiFieldErrors(error.body, dict as unknown as ValidationDict, locale, saleFieldForPath));
+      }
+      // ApiError.message is the server's localised text for VALIDATION_ERROR.
       const code = error?.message;
       // Partial: the keys ship in packages/i18n with this change; a build
       // against an older dictionary falls back to the server code.
@@ -902,8 +985,6 @@ export function SaleForm({
                 ? t.errors.futureDate
                 : code,
       );
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -963,26 +1044,27 @@ export function SaleForm({
               {t.available.replace("{n}", String(remainingStockForCurrent))}
             </p>
 
-            <Input
+            <NumberInput
+              id="sale-line-qty"
               label={t.fields.quantity}
-              type="number"
-              value={quantity}
-              onChange={(e) => setQuantity(Number(e.target.value))}
-              min={1}
-              max={remainingStockForCurrent}
+              spec={qtySpec}
+              value={qtyDraft.raw}
+              onValueChange={qtyDraft.onChange}
+              showError={submitTried}
               error={
-                quantity > remainingStockForCurrent
+                !qtyErr && quantity > remainingStockForCurrent
                   ? t.fields.maxQuantity.replace("{n}", String(remainingStockForCurrent))
                   : undefined
               }
             />
 
-            <Input
+            <NumberInput
+              id="sale-line-price"
               label={t.fields.pricePerUnit}
-              type="number"
-              value={pricePerUnit}
-              onChange={(e) => setPricePerUnit(Number(e.target.value))}
-              min={1}
+              spec={priceSpec}
+              value={priceDraft.raw}
+              onValueChange={priceDraft.onChange}
+              showError={submitTried}
               // SEC-06: the list price, unless the owner granted override_price.
               readOnly={!canOverridePrice}
               disabled={!canOverridePrice}
@@ -1016,20 +1098,21 @@ export function SaleForm({
                   {t.fields.amount}
                 </button>
               </div>
-              <Input
+              <NumberInput
+                id="sale-line-discount"
                 label={lineDiscountType === "percentage" ? t.fields.discountPercent : t.fields.discountAmount}
-                type="number"
-                value={lineDiscountValue}
-                onChange={(e) => setLineDiscountValue(Number(e.target.value))}
-                min={0}
-                max={lineDiscountType === "percentage" ? 100 : quantity * pricePerUnit}
+                spec={lineDiscSpec}
+                value={lineDiscDraft.raw}
+                onValueChange={lineDiscDraft.onChange}
+                placeholder="0"
+                showError={submitTried}
               />
             </div>
 
             <button
               type="button"
               onClick={handleAddToCart}
-              disabled={!canAddCurrentLine}
+              disabled={!canAddCurrentLine || lineDraftInvalid}
               className="w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-accent-light text-accent hover:bg-accent hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-sm font-medium"
             >
               <Plus className="w-4 h-4" />
@@ -1112,13 +1195,15 @@ export function SaleForm({
                   {t.fields.amount}
                 </button>
               </div>
-              <Input
+              <NumberInput
+                id="sale-order-discount"
                 label={orderDiscountType === "percentage" ? t.fields.discountPercent : t.fields.discountAmount}
-                type="number"
-                value={orderDiscountValue}
-                onChange={(e) => setOrderDiscountValue(Number(e.target.value))}
-                min={0}
-                max={orderDiscountType === "percentage" ? 100 : cartAfterLines}
+                spec={orderDiscSpec}
+                value={orderDiscDraft.raw}
+                onValueChange={orderDiscDraft.onChange}
+                placeholder="0"
+                showError={submitTried}
+                error={serverFields.orderDiscount}
               />
             </div>
 
@@ -1186,6 +1271,8 @@ export function SaleForm({
                 onChange={setCustomerName}
                 onPick={handleCustomerPick}
                 suggestions={pastCustomers}
+                error={fieldErr("customerName", nameErr)}
+                showError={submitTried || !!serverFields.customerName}
               />
               <CustomerAutocomplete
                 field="phone"
@@ -1195,6 +1282,9 @@ export function SaleForm({
                 onChange={setCustomerPhone}
                 onPick={handleCustomerPick}
                 suggestions={pastCustomers}
+                // Shown after blur or a submit attempt — not mid-number.
+                error={fieldErr("customerPhone", phoneErr)}
+                showError={submitTried || !!serverFields.customerPhone}
               />
             </div>
 
@@ -1234,14 +1324,14 @@ export function SaleForm({
                       <label className="block text-[11px] text-text-secondary mb-0.5">
                         {t.loyalty.redeemPoints}
                       </label>
-                      <input
-                        type="number"
-                        min="0"
-                        max={walletPoints}
-                        step="1"
+                      <NumberInput
+                        spec={redeemPointsSpec(walletPoints)}
                         value={redeemPointsInput}
-                        onChange={(e) => setRedeemPointsInput(e.target.value)}
+                        onValueChange={setRedeemPointsInput}
                         placeholder="0"
+                        showError={submitTried}
+                        error={serverFields.redeemPoints}
+                        errorClassName="mt-0.5 text-[11px] text-danger"
                         className="w-full px-2.5 py-1.5 rounded-md border border-border text-sm focus:outline-none focus:border-accent"
                       />
                     </div>
@@ -1249,14 +1339,14 @@ export function SaleForm({
                       <label className="block text-[11px] text-text-secondary mb-0.5">
                         {t.loyalty.applyCredit}
                       </label>
-                      <input
-                        type="number"
-                        min="0"
-                        max={walletCredit}
-                        step="0.01"
+                      <NumberInput
+                        spec={applyCreditSpec(walletCredit)}
                         value={applyCreditInput}
-                        onChange={(e) => setApplyCreditInput(e.target.value)}
+                        onValueChange={setApplyCreditInput}
                         placeholder="0"
+                        showError={submitTried}
+                        error={serverFields.applyCredit}
+                        errorClassName="mt-0.5 text-[11px] text-danger"
                         className="w-full px-2.5 py-1.5 rounded-md border border-border text-sm focus:outline-none focus:border-accent"
                       />
                     </div>
@@ -1322,17 +1412,16 @@ export function SaleForm({
                     <label className="text-xs font-medium text-text-secondary shrink-0">
                       {t.payment.partialPaidNow}
                     </label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={cartTotal}
-                      step="0.01"
-                      inputMode="decimal"
+                    <NumberInput
+                      spec={paidNowSpec(cartTotal)}
                       value={amountPaidNowInput}
-                      onChange={(e) => setAmountPaidNowInput(e.target.value)}
+                      onValueChange={setAmountPaidNowInput}
                       placeholder="0"
-                      dir="ltr"
-                      className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-orange-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-orange-300"
+                      // Over the total is an inline error now, not a silent clamp.
+                      showError
+                      error={serverFields.amountPaidNow}
+                      wrapperClassName="flex-1 min-w-0"
+                      className="w-full px-3 py-2 rounded-lg border border-orange-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-orange-300"
                     />
                     <button
                       type="button"
@@ -1343,9 +1432,11 @@ export function SaleForm({
                     </button>
                   </div>
                   {(() => {
+                    // Display only; an invalid entry is flagged above and
+                    // blocks the sale (it is never sent clamped).
                     const paidNow = Math.max(
                       0,
-                      Math.min(Number(amountPaidNowInput) || 0, cartTotal),
+                      Math.min(numberFieldValue(amountPaidNowInput, paidNowSpec(Infinity)) ?? 0, cartTotal),
                     );
                     const balance = Math.max(0, cartTotal - paidNow);
                     return (
@@ -1372,6 +1463,9 @@ export function SaleForm({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder={t.note.placeholder}
+              maxLength={SALE_LIMITS.noteMax}
+              dir="auto"
+              error={showErr("note", noteErr)}
             />
 
             <div className="space-y-2 p-3 bg-gray-50 rounded-lg border border-gray-100">
@@ -1388,14 +1482,24 @@ export function SaleForm({
                 </span>
               </label>
               {useCustomDate && (
-                <input
-                  type="date"
-                  value={customDate}
-                  min={minCustomDate}
-                  max={todayStr}
-                  onChange={(e) => setCustomDate(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm"
-                />
+                <>
+                  <input
+                    type="date"
+                    value={customDate}
+                    min={minCustomDate}
+                    max={todayStr}
+                    onChange={(e) => setCustomDate(e.target.value)}
+                    aria-invalid={dateErr || serverFields.customDate ? true : undefined}
+                    className={`w-full px-3 py-2 rounded-lg border bg-white text-sm ${
+                      dateErr || serverFields.customDate ? "border-danger" : "border-border"
+                    }`}
+                  />
+                  {(dateErr || serverFields.customDate) && (
+                    <p role="alert" className="text-xs text-danger">
+                      {dateErr ?? serverFields.customDate}
+                    </p>
+                  )}
+                </>
               )}
             </div>
 
@@ -1448,3 +1552,8 @@ export function SaleForm({
 }
 
 const EMPTY_IDS: string[] = [];
+
+function issueFor(raw: string, spec: Parameters<typeof parseNumberField>[1]): Issue {
+  const r = parseNumberField(raw, spec);
+  return r.ok ? null : { code: r.error, min: r.min, max: r.max, decimals: r.decimals };
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import { ApiError } from "@/lib/forms/api-error";
 import type {
   DiscountType,
   PaymentMethod,
@@ -156,17 +157,18 @@ export async function recordCartSaleOfflineAware(
       // of queuing — queuing would just re-fail every retry forever.
       if (res.status >= 400 && res.status < 500) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(
-          (body as { error?: string }).error ?? `HTTP ${res.status}`,
-        );
+        // ApiError: legacy codes stay the message; a VALIDATION_ERROR shows
+        // the server's localised `message` and carries `fields`.
+        throw new ApiError(res.status, body);
       }
       // 5xx → fall through to the outbox path.
     } catch (err) {
       // TypeError from fetch = network failure. Anything else (4xx
       // thrown above, JSON parse) we re-throw to surface to the form.
       if (
-        err instanceof TypeError ||
-        (err instanceof Error && /network|fetch/i.test(err.message))
+        !(err instanceof ApiError) &&
+        (err instanceof TypeError ||
+          (err instanceof Error && /network|fetch/i.test(err.message)))
       ) {
         // Fall through to outbox.
       } else {

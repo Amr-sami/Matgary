@@ -8,6 +8,14 @@ import { Select } from "../ui/Select";
 import { recordReturn } from "@/lib/api/returns";
 import type { Sale } from "@/lib/types";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { numberFieldValue, type NumberFieldSpec } from "@/lib/forms/number-field";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+
+// POST /api/returns: returnedQuantity int ≥ 1 (≤ sold, checked by the repo),
+// reason ≤ 500.
+const RETURN_QTY_SPEC: NumberFieldSpec = { kind: "integer", min: 1 };
+const REASON_MAX = 500;
 
 interface ReturnModalProps {
   isOpen: boolean;
@@ -24,8 +32,11 @@ type ReturnReasonKey = "defect" | "not_liked" | "wrong_size" | "other";
 export function ReturnModal({ isOpen, onClose, sale, onSuccess, onError }: ReturnModalProps) {
   const dict = useDictionary();
   const t = dict.app.sales.returnModal;
-  const [loading, setLoading] = useState(false);
-  const [quantity, setQuantity] = useState(1);
+  const { pending: loading, run } = useSubmitLock();
+  const [quantityRaw, setQuantityRaw] = useState("1");
+  const parsedQty = numberFieldValue(quantityRaw, RETURN_QTY_SPEC);
+  // 0 = invalid (blocks the button); never sent.
+  const quantity = typeof parsedQty === "number" ? parsedQty : 0;
   const [reason, setReason] = useState<ReturnReasonKey | "">("");
   const [otherReason, setOtherReason] = useState("");
 
@@ -39,9 +50,8 @@ export function ReturnModal({ isOpen, onClose, sale, onSuccess, onError }: Retur
     [t.reasons],
   );
 
-  const handleReturn = async () => {
-    if (!sale || quantity < 1 || !reason) return;
-    setLoading(true);
+  const handleReturn = () => run(async () => {
+    if (!sale || quantity < 1 || quantity > sale.quantitySold || !reason) return;
     try {
       const returnReason =
         reason === "other"
@@ -50,16 +60,15 @@ export function ReturnModal({ isOpen, onClose, sale, onSuccess, onError }: Retur
       await recordReturn(sale.id, sale.productId, quantity, returnReason);
       onSuccess();
       onClose();
-      setQuantity(1);
+      setQuantityRaw("1");
       setReason("");
       setOtherReason("");
     } catch (error) {
       console.error(error);
+      // ApiError.message is the server's localised text for VALIDATION_ERROR.
       onError?.(error instanceof Error && error.message ? error.message : dict.app.common.error);
-    } finally {
-      setLoading(false);
     }
-  };
+  });
 
   if (!sale) return null;
 
@@ -73,13 +82,13 @@ export function ReturnModal({ isOpen, onClose, sale, onSuccess, onError }: Retur
           </p>
         </div>
 
-        <Input
+        <NumberInput
+          id="return-qty"
           label={t.quantity}
-          type="number"
-          value={quantity}
-          onChange={(e) => setQuantity(Number(e.target.value))}
-          min={1}
-          max={sale.quantitySold}
+          spec={RETURN_QTY_SPEC}
+          value={quantityRaw}
+          onValueChange={setQuantityRaw}
+          showError
           error={
             quantity > sale.quantitySold
               ? t.maxQuantity.replace("{n}", String(sale.quantitySold))
@@ -101,6 +110,8 @@ export function ReturnModal({ isOpen, onClose, sale, onSuccess, onError }: Retur
             value={otherReason}
             onChange={(e) => setOtherReason(e.target.value)}
             placeholder={t.otherPlaceholder}
+            maxLength={REASON_MAX}
+            dir="auto"
           />
         )}
 
@@ -110,7 +121,13 @@ export function ReturnModal({ isOpen, onClose, sale, onSuccess, onError }: Retur
           </Button>
           <Button
             onClick={handleReturn}
-            disabled={quantity < 1 || !reason || (reason === "other" && !otherReason)}
+            disabled={
+              loading ||
+              quantity < 1 ||
+              quantity > sale.quantitySold ||
+              !reason ||
+              (reason === "other" && !otherReason.trim())
+            }
             loading={loading}
             className="flex-1"
           >

@@ -8,6 +8,18 @@ import { updateSale } from "@/lib/api/sales";
 import type { Sale, DiscountType } from "@/lib/types";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency } from "@/lib/i18n/format";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { numberFieldValue, numberToField, type NumberFieldSpec } from "@/lib/forms/number-field";
+import { validationText, type ValidationDict } from "@/lib/forms/messages";
+import { ApiError, apiFieldErrors } from "@/lib/forms/api-error";
+import { isDateOnly, localDateString, localToday } from "@/lib/forms/dates";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+import { discountSpec, editSaleFieldForPath, SALE_LIMITS } from "./sale-form-validation";
+
+// PATCH /api/sales/[id]: quantitySold int ≥ 1, pricePerUnit ≥ 0,
+// discountValue ≥ 0 (percentage ≤ 100), note ≤ 500.
+const QTY_SPEC: NumberFieldSpec = { kind: "integer", min: 1 };
+const PRICE_SPEC: NumberFieldSpec = { kind: "money" };
 
 interface EditSaleModalProps {
   isOpen: boolean;
@@ -27,26 +39,57 @@ export function EditSaleModal({ isOpen, onClose, sale, onSuccess }: EditSaleModa
   const dict = useDictionary();
   const locale = useLocale();
   const t = dict.app.sales.editModal;
-  const [quantity, setQuantity] = useState(1);
-  const [pricePerUnit, setPricePerUnit] = useState(0);
+  // Typed strings, parsed with the shared rules (junk is an error, not 0).
+  const [quantityRaw, setQuantityRaw] = useState("1");
+  const [priceRaw, setPriceRaw] = useState("0");
   const [discountType, setDiscountType] = useState<DiscountType>("percentage");
-  const [discountValue, setDiscountValue] = useState(0);
+  const [discountRaw, setDiscountRaw] = useState("");
   const [note, setNote] = useState("");
   const [date, setDate] = useState("");
-  const [loading, setLoading] = useState(false);
+  const { pending: loading, run } = useSubmitLock();
+  const [submitTried, setSubmitTried] = useState(false);
+  const [serverFields, setServerFields] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (sale && isOpen) {
-      setQuantity(sale.quantitySold);
-      setPricePerUnit(sale.pricePerUnit);
+      setQuantityRaw(numberToField(sale.quantitySold));
+      setPriceRaw(numberToField(sale.pricePerUnit));
       setDiscountType(sale.discountType || "percentage");
-      setDiscountValue(sale.discountValue || 0);
+      setDiscountRaw(sale.discountValue ? numberToField(sale.discountValue) : "");
       setNote(sale.note || "");
-      setDate(new Date(sale.saleDate).toISOString().slice(0, 10));
+      // The LOCAL calendar day of the sale (was the UTC day).
+      setDate(localDateString(new Date(sale.saleDate)));
+      setSubmitTried(false);
+      setServerFields({});
     }
   }, [sale, isOpen]);
 
   if (!sale) return null;
+
+  const quantityValue = numberFieldValue(quantityRaw, QTY_SPEC);
+  const priceValue = numberFieldValue(priceRaw, PRICE_SPEC);
+  // Display math uses 0 for a field that does not parse; save is blocked.
+  const quantity = typeof quantityValue === "number" ? quantityValue : 0;
+  const pricePerUnit = typeof priceValue === "number" ? priceValue : 0;
+  const discSpec = discountSpec(discountType, quantity * pricePerUnit);
+  const discountParsed = numberFieldValue(discountRaw, discSpec);
+  const discountValue = typeof discountParsed === "number" ? discountParsed : 0;
+  const today = localToday();
+  const dateErr = !isDateOnly(date)
+    ? validationText({ code: "INVALID_DATE" }, dict as unknown as ValidationDict, locale)
+    : date > today
+      ? dict.common.forms.futureDate
+      : undefined;
+  const noteErr =
+    note.length > SALE_LIMITS.noteMax
+      ? validationText({ code: "TOO_LONG", max: SALE_LIMITS.noteMax }, dict as unknown as ValidationDict, locale)
+      : undefined;
+  const formValid =
+    typeof quantityValue === "number" &&
+    typeof priceValue === "number" &&
+    discountParsed !== undefined &&
+    !dateErr &&
+    !noteErr;
 
   const subtotal = quantity * pricePerUnit;
   const discountAmount =
@@ -57,15 +100,17 @@ export function EditSaleModal({ isOpen, onClose, sale, onSuccess }: EditSaleModa
       : 0;
   const totalPrice = subtotal - discountAmount;
 
-  const handleSave = async () => {
-    setLoading(true);
+  const handleSave = () => run(async () => {
+    setSubmitTried(true);
+    setServerFields({});
+    if (!formValid) return;
     try {
       // Only send saleDate if the user actually changed the date input —
       // sending it unconditionally normalises the time-of-day to 12:00
       // local, which shifts the row in any "newest-first" sort. Users
       // perceived this as the row "disappearing" after a simple price
       // edit because it moved down the list by a few hours.
-      const originalDate = new Date(sale.saleDate).toISOString().slice(0, 10);
+      const originalDate = localDateString(new Date(sale.saleDate));
       const dateChanged = date !== "" && date !== originalDate;
       const parsed = dateChanged
         ? new Date(`${date}T12:00:00`)
@@ -85,11 +130,13 @@ export function EditSaleModal({ isOpen, onClose, sale, onSuccess }: EditSaleModa
       await onSuccess();
       onClose();
     } catch (e: any) {
+      if (e instanceof ApiError && e.fields.length > 0) {
+        setServerFields(apiFieldErrors(e.body, dict as unknown as ValidationDict, locale, editSaleFieldForPath));
+      }
+      // ApiError.message is the server's localised text for VALIDATION_ERROR.
       alert(e.message || t.error);
-    } finally {
-      setLoading(false);
     }
-  };
+  });
 
   return (
     <Modal
@@ -103,25 +150,25 @@ export function EditSaleModal({ isOpen, onClose, sale, onSuccess }: EditSaleModa
             both are numeric. Each carries its ORIGINAL value as a hint
             so the cashier can see what they're changing from. */}
         <div className="grid grid-cols-2 gap-3">
-          <Input
+          <NumberInput
+            id="edit-sale-qty"
             label={t.quantity}
-            type="number"
-            inputMode="numeric"
-            min={1}
-            step={1}
-            value={quantity}
-            onChange={(e) => setQuantity(Number(e.target.value))}
+            spec={QTY_SPEC}
+            value={quantityRaw}
+            onValueChange={setQuantityRaw}
             placeholder={String(sale.quantitySold)}
+            showError={submitTried}
+            error={serverFields.quantity}
           />
-          <Input
+          <NumberInput
+            id="edit-sale-price"
             label={t.unitPrice}
-            type="number"
-            inputMode="decimal"
-            min={0}
-            step="0.01"
-            value={pricePerUnit}
-            onChange={(e) => setPricePerUnit(Number(e.target.value))}
+            spec={PRICE_SPEC}
+            value={priceRaw}
+            onValueChange={setPriceRaw}
             placeholder={String(sale.pricePerUnit)}
+            showError={submitTried}
+            error={serverFields.price}
           />
         </div>
         {/* "Before" hint — explicit so the user can verify what's being
@@ -129,7 +176,7 @@ export function EditSaleModal({ isOpen, onClose, sale, onSuccess }: EditSaleModa
             touched yet. */}
         {(quantity !== sale.quantitySold || pricePerUnit !== sale.pricePerUnit) && (
           <p className="text-xs text-text-secondary -mt-2">
-            {locale === "ar" ? "القيمة الأصلية" : "Original"}:&nbsp;
+            {t.original}:&nbsp;
             <span dir="ltr">
               {sale.quantitySold} × {formatCurrency(sale.pricePerUnit, locale)}{" "}
               = {formatCurrency(sale.quantitySold * sale.pricePerUnit, locale)}
@@ -161,12 +208,15 @@ export function EditSaleModal({ isOpen, onClose, sale, onSuccess }: EditSaleModa
               {t.discountFixed}
             </button>
           </div>
-          <Input
+          <NumberInput
+            id="edit-sale-discount"
             label={t.discountValue}
-            type="number"
-            min={0}
-            value={discountValue}
-            onChange={(e) => setDiscountValue(Number(e.target.value))}
+            spec={discSpec}
+            value={discountRaw}
+            onValueChange={setDiscountRaw}
+            placeholder="0"
+            showError={submitTried}
+            error={serverFields.discount}
           />
         </div>
         <div>
@@ -174,14 +224,26 @@ export function EditSaleModal({ isOpen, onClose, sale, onSuccess }: EditSaleModa
           <input
             type="date"
             value={date}
+            max={today}
             onChange={(e) => setDate(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm"
+            aria-invalid={dateErr || serverFields.date ? true : undefined}
+            className={`w-full px-3 py-2 rounded-lg border bg-white text-sm ${
+              dateErr || serverFields.date ? "border-danger" : "border-border"
+            }`}
           />
+          {(dateErr || serverFields.date) && (
+            <p role="alert" className="mt-1 text-xs text-danger">
+              {dateErr ?? serverFields.date}
+            </p>
+          )}
         </div>
         <Input
           label={t.note}
           value={note}
           onChange={(e) => setNote(e.target.value)}
+          maxLength={SALE_LIMITS.noteMax}
+          dir="auto"
+          error={noteErr ?? serverFields.note}
         />
 
         <div className="p-3 bg-accent-light rounded-lg text-sm space-y-1">
@@ -205,7 +267,7 @@ export function EditSaleModal({ isOpen, onClose, sale, onSuccess }: EditSaleModa
           <Button variant="ghost" onClick={onClose} className="flex-1">
             {dict.app.common.cancel}
           </Button>
-          <Button onClick={handleSave} loading={loading} className="flex-1">
+          <Button onClick={handleSave} loading={loading} disabled={loading} className="flex-1">
             {t.save}
           </Button>
         </div>

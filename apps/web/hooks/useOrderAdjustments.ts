@@ -7,6 +7,7 @@
 
 import { useState } from "react";
 import type { DiscountType } from "@/lib/types";
+import { localToday } from "@/lib/forms/dates";
 
 export interface UseOrderAdjustmentsResult {
   note: string;
@@ -25,7 +26,9 @@ export interface UseOrderAdjustmentsResult {
 }
 
 export function useOrderAdjustments(): UseOrderAdjustmentsResult {
-  const todayStr = new Date().toISOString().slice(0, 10);
+  // The device's local calendar day (the UTC day was yesterday between
+  // 00:00 and 02:00/03:00 Cairo, so the picker refused "today").
+  const todayStr = localToday();
   const [note, setNote] = useState("");
   const [orderDiscountType, setOrderDiscountType] = useState<DiscountType>("percentage");
   const [orderDiscountValue, setOrderDiscountValue] = useState(0);
