@@ -31,6 +31,7 @@ import {
 } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 import { logoutAction } from "@/app/[lang]/(auth)/actions";
+import { prepareSignOut } from "@/lib/offline/device-session";
 import { can, canAny, type Permission } from "@/lib/permissions";
 import { useUnreadTaskCount } from "@/hooks/useUnreadTaskCount";
 import { useCollectionsAccess, usePendingCollectionsCount } from "@/hooks/useCollections";
@@ -150,12 +151,8 @@ export function MobileBottomNav() {
 
   const handleSignOut = () => {
     startSignOut(async () => {
-      try {
-        window.localStorage.removeItem("shop:settings:v1");
-        window.localStorage.removeItem("branches:v1");
-      } catch {}
-      // The offline product snapshot belongs to this user (A-5).
-      await import("@/lib/offline/snapshot").then((m) => m.clearOfflineCatalog()).catch(() => undefined);
+      // SEC-26: same clean-up as UserMenu (lib/offline/device-session.ts).
+      if (!(await prepareSignOut(activeLocale))) return;
       await logoutAction();
     });
   };

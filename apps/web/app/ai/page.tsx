@@ -30,6 +30,7 @@ import {
   makeUuid,
   rotateConversationId,
   saveHistory,
+  chatStorageScope,
   toRequestMessages,
   uploadErrorKey,
   type AssistantMessage,
@@ -90,10 +91,12 @@ export default function AiChatPage() {
       </div>
     );
   } else {
-    // Keyed by tenant: history + conversation id are per tenant and load
-    // once, lazily, on the client (this branch never renders on the server).
-    const tenantId = user?.tenantId ?? null;
-    body = <AiChat key={tenantId ?? "none"} tenantId={tenantId} />;
+    // Keyed by tenant + user (SEC-26): history + conversation id belong to
+    // one account on one store, so a shared browser never shows user A's
+    // thread to user B of the same store. They load once, lazily, on the
+    // client (this branch never renders on the server).
+    const scope = chatStorageScope(user?.tenantId ?? null, user?.id ?? null);
+    body = <AiChat key={scope ?? "none"} tenantId={scope} />;
   }
 
   return <AppShell title={t.entryTitle}>{body}</AppShell>;

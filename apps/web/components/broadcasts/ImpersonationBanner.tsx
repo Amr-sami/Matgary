@@ -2,6 +2,7 @@
 
 import { useTransition } from "react";
 import { useSession, signOut } from "next-auth/react";
+import { clearUserDeviceData } from "@/lib/offline/device-session";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
 
 /** Persistent red banner at the very top of every authed page whenever the
@@ -34,6 +35,8 @@ export function ImpersonationBanner() {
         // and a hard navigation so the admin lands at the tenant detail
         // page with a clean slate (no stale session.user data lingering on
         // the page).
+        // SEC-26: nothing the support session saw stays on this browser.
+        await clearUserDeviceData().catch(() => undefined);
         await signOut({ redirect: false });
         window.location.assign(json.redirectTo ?? "/");
       } catch {

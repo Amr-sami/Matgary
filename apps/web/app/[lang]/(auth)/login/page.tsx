@@ -10,6 +10,7 @@ import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { safeNext } from "@/lib/url-safe";
 import { Store } from "@/lib/icons";
 import { AuthSuspenseCard } from "../SuspenseCard";
+import { AccountGuard } from "@/components/offline/AccountGuard";
 import { billingPathFor, chosenPlanFromSearch, planQuery } from "@/lib/billing/chosen-plan";
 
 function cleanIdentifier(v: string): string {
@@ -23,6 +24,9 @@ function cleanIdentifier(v: string): string {
 export default function LoginPage() {
   return (
     <Suspense fallback={<AuthSuspenseCard />}>
+      {/* SEC-26: landing on the sign-in page after a session expired, a demo
+          exit or a revocation clears what the previous account left. */}
+      <AccountGuard />
       <LoginInner />
     </Suspense>
   );

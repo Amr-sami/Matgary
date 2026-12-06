@@ -2,6 +2,7 @@
 
 import { useTransition } from "react";
 import { signOut } from "next-auth/react";
+import { clearUserDeviceData } from "@/lib/offline/device-session";
 
 interface Props {
   title: string;
@@ -49,9 +50,8 @@ export function ServicePausedClient({
             disabled={signingOut}
             onClick={() =>
               startSignOut(async () => {
-                try {
-                  window.localStorage.removeItem("shop:settings:v1");
-                } catch {}
+                // SEC-26: the paused store's data leaves the browser too.
+                await clearUserDeviceData().catch(() => undefined);
                 await signOut({ callbackUrl: "/" });
               })
             }

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useSession } from "next-auth/react";
+import { clearUserDeviceData } from "@/lib/offline/device-session";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
 import { Zap, X } from "@/lib/icons";
 
@@ -19,7 +20,12 @@ export function DemoBanner() {
 
   const onExit = () => {
     setPending(true);
-    window.location.href = "/api/demo/exit";
+    // SEC-26: the demo store's data is cleared before the session ends.
+    void clearUserDeviceData()
+      .catch(() => undefined)
+      .finally(() => {
+        window.location.href = "/api/demo/exit";
+      });
   };
 
   return (

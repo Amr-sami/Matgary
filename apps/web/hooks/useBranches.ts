@@ -85,6 +85,10 @@ export function useBranches() {
       const res = await fetch("/api/branches", { cache: "no-store" });
       if (!res.ok) {
         if (res.status === 401) {
+          // SEC-26: the session is gone — clear this account's data too.
+          void import("@/lib/offline/device-session")
+            .then((m) => m.clearUserDeviceData())
+            .catch(() => undefined);
           setState({ branches: [], currentId: null });
           try {
             window.localStorage.removeItem(CACHE_KEY);

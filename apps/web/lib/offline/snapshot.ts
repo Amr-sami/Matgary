@@ -105,6 +105,30 @@ export async function clearOfflineCatalog(): Promise<void> {
   }
 }
 
+/** Account switch (SEC-26): delete every snapshot that is not this
+ *  account's, and forget an offline identity that names someone else. Unlike
+ *  clearOfflineCatalog it never races the new account's own fresh writes. */
+export async function purgeForeignSnapshots(tenantId: string, userId: string): Promise<void> {
+  const prev = readOfflineIdentity();
+  if (prev && (prev.tenantId !== tenantId || prev.userId !== userId)) {
+    try {
+      window.localStorage.removeItem(IDENTITY_KEY);
+    } catch {
+      /* ignore */
+    }
+  }
+  try {
+    const db = getOfflineDb();
+    const rows = await db.snapshot.toArray();
+    const foreign = rows
+      .filter((r) => r.tenantId !== tenantId || (r as { userId?: string }).userId !== userId)
+      .map((r) => r.key);
+    if (foreign.length) await db.snapshot.bulkDelete(foreign);
+  } catch {
+    /* IndexedDB unavailable */
+  }
+}
+
 /** The snapshot this identity may see right now, or why there is none. */
 export async function readPosSnapshot(identity: OfflineIdentity, now = Date.now()): Promise<SnapshotVerdict> {
   try {

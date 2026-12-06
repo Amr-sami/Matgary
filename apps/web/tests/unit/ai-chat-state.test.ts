@@ -3,6 +3,10 @@ import type { AiBlock } from "@matgary/api-client/endpoints/ai";
 import {
   AI_CONSENT_VERSION,
   MAX_MESSAGES,
+  HISTORY_KEY_PREFIX,
+  CONVERSATION_KEY_PREFIX,
+  AI_CHAT_KEY_PREFIX,
+  chatStorageScope,
   appendUnique,
   assistantFromResponse,
   baseAudioMime,
@@ -74,9 +78,9 @@ describe("history persistence", () => {
     saveHistory(s, "t1", many);
     expect(loadHistory(s, "t1")).toHaveLength(MAX_MESSAGES);
     expect(loadHistory(s, "t2")).toEqual([]);
-    s.setItem("ai-chat:history:v2:t3", JSON.stringify([user("x"), { id: 1 }, { id: "y", role: "system" }, null]));
+    s.setItem(HISTORY_KEY_PREFIX + "t3", JSON.stringify([user("x"), { id: 1 }, { id: "y", role: "system" }, null]));
     expect(loadHistory(s, "t3").map((m) => m.id)).toEqual(["x"]);
-    s.setItem("ai-chat:history:v2:t4", "{not json");
+    s.setItem(HISTORY_KEY_PREFIX + "t4", "{not json");
     expect(loadHistory(s, "t4")).toEqual([]);
   });
   it("saving an empty thread removes the key", () => {
@@ -84,6 +88,19 @@ describe("history persistence", () => {
     saveHistory(s, "t1", [user("a")]);
     saveHistory(s, "t1", []);
     expect(s.data.size).toBe(0);
+  });
+  it("SEC-26: the storage scope is tenant + user, and old per-tenant keys are never read", () => {
+    const s = memStore();
+    expect(chatStorageScope("t1", "uA")).toBe("t1:uA");
+    expect(chatStorageScope("t1", null)).toBeNull();
+    expect(chatStorageScope(null, "uA")).toBeNull();
+    saveHistory(s, chatStorageScope("t1", "uA"), [user("a")]);
+    expect(loadHistory(s, chatStorageScope("t1", "uB"))).toEqual([]);
+    expect(loadHistory(s, chatStorageScope("t1", "uA")).map((m) => m.id)).toEqual(["a"]);
+    s.setItem("ai-chat:history:v2:t1", JSON.stringify([user("legacy")]));
+    expect(loadHistory(s, chatStorageScope("t1", "uB"))).toEqual([]);
+    expect(HISTORY_KEY_PREFIX.startsWith(AI_CHAT_KEY_PREFIX)).toBe(true);
+    expect(CONVERSATION_KEY_PREFIX.startsWith(AI_CHAT_KEY_PREFIX)).toBe(true);
   });
   it("no tenant / no storage → empty, no throw", () => {
     expect(loadHistory(null, "t")).toEqual([]);
