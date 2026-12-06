@@ -30,6 +30,7 @@ import { errorText } from "@/lib/errors";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing, MIN_TOUCH } from "@/theme/tokens";
 import { t } from "@/i18n";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 
 // Invalid-lines detection helper removed — using api-client's own.
 
@@ -80,6 +81,7 @@ export default function InventoryCountCountingScreen() {
     queryFn: () => catalog.listProducts(client),
   });
 
+  const once = useSingleFlight();
   const upsert = useMutation({
     mutationFn: (v: { productId: string; countedQty: number; source: "scan" | "manual"; force?: boolean }) =>
       api.upsertLine(client, id!, v.productId, {
@@ -316,7 +318,7 @@ export default function InventoryCountCountingScreen() {
               />
               <Button
                 label={t("mobile.inventoryCount.actions.cancelCount")}
-                onPress={() => cancel.mutate()}
+                onPress={() => void once(() => cancel.mutateAsync())}
                 variant="ghost"
                 loading={cancel.isPending}
                 testID="count-cancel-btn"
@@ -370,19 +372,23 @@ export default function InventoryCountCountingScreen() {
           }
           outOfScope={!!sheet.outOfScope}
           onAddAnyway={() =>
-            upsert.mutate({
-              productId: sheet.product.id,
-              countedQty: 1,
-              source: sheet.source,
-              force: true,
-            })
+            void once(() =>
+              upsert.mutateAsync({
+                productId: sheet.product.id,
+                countedQty: 1,
+                source: sheet.source,
+                force: true,
+              }),
+            )
           }
           onSave={(counted) =>
-            upsert.mutate({
-              productId: sheet.product.id,
-              countedQty: counted,
-              source: sheet.source,
-            })
+            void once(() =>
+              upsert.mutateAsync({
+                productId: sheet.product.id,
+                countedQty: counted,
+                source: sheet.source,
+              }),
+            )
           }
           onRemove={
             sheet.line

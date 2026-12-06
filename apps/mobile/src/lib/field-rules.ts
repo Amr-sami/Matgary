@@ -30,3 +30,8 @@ export const PRODUCT = {
 
 /** GET /api/v1/products?barcode= max 120; products.sku max 80. */
 export const SCANNER_MANUAL_MAX = 120;
+
+// ---- Inventory counts (PUT /api/inventory-counts/[id]/lines/[productId]) ----
+export const COUNT = {
+  countedQty: { kind: "integer", max: 1_000_000 } as NumberFieldRules,
+} as const;
