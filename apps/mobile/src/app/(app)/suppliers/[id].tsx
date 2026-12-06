@@ -32,6 +32,10 @@ import { useSession } from "@/stores/session";
 import { RTL_TEXT, directionStyle } from "@/theme/rtl";
 import { MIN_TOUCH, colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
 import { errorText } from "@/lib/errors";
+import { EXPENSE, SUPPLIER } from "@/lib/field-rules";
+import { NUMBER_TEXT_MAX, numberFieldError, parseNumberField, sanitizeNumberField } from "@/lib/number-field";
+import { optionalEmailError } from "@/lib/text-rules";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 import {
   SkeletonDetailHeader,
   SkeletonListRow,
@@ -169,6 +173,7 @@ export default function SupplierDetailScreen() {
   };
   const closePay = () => setPayOpen(false);
 
+  const oncePay = useSingleFlight();
   const payMutation = useMutation({
     mutationFn: (amount: number) =>
       catalog.createExpense(api, {
@@ -189,16 +194,19 @@ export default function SupplierDetailScreen() {
     onError: (e) => setPayNotice(errorText(e, t("mobile.common.offline"))),
   });
 
-  const payTyped = Number(payAmount.replace(/[^\d.]/g, "")) || 0;
+  // Shared parser (the [^\d.] strip made Arabic digits 0). The announced
+  // clamp to what is owed ("we won't credit the excess") stays.
+  const payR = parseNumberField(payAmount, EXPENSE.amount);
+  const payTyped = payR.ok ? (payR.value ?? 0) : 0;
   const payClamped = Math.max(0, Math.min(payTyped, owedToSupplier));
   const payOverBalance = payTyped > owedToSupplier && owedToSupplier > 0;
   const submitPay = () => {
     if (payClamped <= 0 || payMutation.isPending) return;
-    payMutation.mutate(payClamped);
+    void oncePay(() => payMutation.mutateAsync(payClamped));
   };
   const payAll = () => {
     if (owedToSupplier <= 0 || payMutation.isPending) return;
-    payMutation.mutate(owedToSupplier);
+    void oncePay(() => payMutation.mutateAsync(owedToSupplier));
   };
 
   const refresh = () => {
@@ -440,8 +448,12 @@ export default function SupplierDetailScreen() {
         <Field
           label={t("app.customers.settle.amountLabel")}
           value={payAmount}
-          onChangeText={setPayAmount}
+          onChangeText={(v) => setPayAmount(sanitizeNumberField(v, EXPENSE.amount))}
           keyboardType="decimal-pad"
+          maxLength={NUMBER_TEXT_MAX}
+          autoCorrect={false}
+          ltr
+          error={payAmount.trim() ? numberFieldError(payR, t) : null}
           editable={!payMutation.isPending}
         />
         {payOverBalance ? (
@@ -451,6 +463,7 @@ export default function SupplierDetailScreen() {
           label={t("app.common.notes")}
           value={payNote}
           onChangeText={setPayNote}
+          maxLength={EXPENSE.NOTE_MAX}
           editable={!payMutation.isPending}
         />
         {payNotice ? <Text style={styles.payError}>{payNotice}</Text> : null}
@@ -510,11 +523,15 @@ function EditSupplierModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const submit = async () => {
+  const once = useSingleFlight();
+  const emailError = optionalEmailError(email, t);
+  const submit = () => once(doSubmit);
+  const doSubmit = async () => {
     if (!name.trim()) {
       setError(t("mobile.suppliers.nameRequired"));
       return;
     }
+    if (emailError) return;
     setBusy(true);
     setError(null);
     try {
@@ -550,22 +567,32 @@ function EditSupplierModal({
             keyboardShouldPersistTaps="handled"
           >
             <Text style={styles.modalTitle}>{t("mobile.suppliers.edit")}</Text>
-            <Field label={t("app.inventory.bulkActions.supplierPlaceholder")} value={name} onChangeText={setName} />
+            {/* Same limits and keypads as the create sheet (server: name 1–120,
+                phone ≤ 40 free text, email ≤ 120, address ≤ 255, notes ≤ 2000). */}
+            <Field label={t("app.suppliers.form.name")} value={name} onChangeText={setName} maxLength={SUPPLIER.NAME_MAX} />
             <Field
               label={t("app.suppliers.form.phone")}
               value={phone}
               onChangeText={setPhone}
               keyboardType="phone-pad"
+              textContentType="telephoneNumber"
+              maxLength={SUPPLIER.PHONE_MAX}
+              ltr
             />
             <Field
-              label={t("auth.forgot.emailLabel")}
+              label={t("app.suppliers.form.email")}
               value={email}
               onChangeText={setEmail}
               keyboardType="email-address"
+              textContentType="emailAddress"
               autoCapitalize="none"
+              autoCorrect={false}
+              maxLength={SUPPLIER.EMAIL_MAX}
+              ltr
+              error={emailError}
             />
-            <Field label={t("app.suppliers.form.address")} value={address} onChangeText={setAddress} />
-            <Field label={t("app.common.notes")} value={notes} onChangeText={setNotes} multiline />
+            <Field label={t("app.suppliers.form.address")} value={address} onChangeText={setAddress} maxLength={SUPPLIER.ADDRESS_MAX} />
+            <Field label={t("app.suppliers.form.notes")} value={notes} onChangeText={setNotes} multiline maxLength={SUPPLIER.NOTES_MAX} />
             {error ? <Text style={styles.modalError}>{error}</Text> : null}
             <Button label={t("app.common.save")} onPress={() => void submit()} loading={busy} />
             <Button label={t("app.common.cancel")} variant="ghost" onPress={onClose} disabled={busy} />

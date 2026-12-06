@@ -12,6 +12,8 @@ import { ProviderSheet } from "@/components/collections/setup/ProviderSheet";
 import {
   draftFromDto,
   emptyDraft,
+  HOLDER_NAME_MAX,
+  LABEL_MAX,
   ipaFromDraft,
   parseThreshold,
   patchBody,
@@ -21,6 +23,7 @@ import {
   type AccountErrors,
   type Rail,
 } from "@/components/collections/setup/account-form";
+import { sanitizeNumberTyping } from "@matgary/domain/validation/number-input";
 import { ACCOUNT_RULES, PROVIDER_RAILS } from "@/components/collections/setup/account-rules";
 import { accountSaveErrorText, collectionsErrorText, serverFieldError } from "@/components/collections/setup/errors";
 import { useSetupNotice } from "@/components/collections/setup/notice";
@@ -41,6 +44,7 @@ import { useOffline } from "@/stores/offline";
 import { useSession } from "@/stores/session";
 import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 
 type Account = collections.CollectionAccountDTO;
 
@@ -201,6 +205,7 @@ function AccountForm({
     void qc.invalidateQueries({ queryKey: COLLECTION_ACCOUNTS_ROOT });
   };
 
+  const once = useSingleFlight();
   const save = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
       account
@@ -239,7 +244,8 @@ function AccountForm({
       goBack(HUB); // nothing changed
       return;
     }
-    save.mutate(result.body);
+    const body = result.body;
+    void once(() => save.mutateAsync(body));
   };
 
   const confirmArchive = () => {
@@ -249,7 +255,7 @@ function AccountForm({
       t("app.collectionsSettings.form.archiveConfirmBody"),
       [
         { text: t("app.collectionsSettings.form.cancel"), style: "cancel" },
-        { text: t("app.collectionsSettings.form.archive"), style: "destructive", onPress: () => archive.mutate() },
+        { text: t("app.collectionsSettings.form.archive"), style: "destructive", onPress: () => void once(() => archive.mutateAsync()) },
       ],
     );
   };
@@ -317,7 +323,9 @@ function AccountForm({
             placeholder={t("app.collectionsSettings.form.fields.label.placeholder")}
             value={draft.label}
             onChangeText={(v) => set("label", v, "label")}
-            maxLength={80}
+            // Server: label trim 1–60 (lib/collections/schemas.ts) — the field
+            // used to allow 80 and fail on save.
+            maxLength={LABEL_MAX}
             editable={!busy}
           />
           {err("label")}
@@ -327,7 +335,8 @@ function AccountForm({
             label={t("app.collectionsSettings.form.fields.holderName.label")}
             value={draft.holderName}
             onChangeText={(v) => set("holderName", v, "holder_name")}
-            maxLength={100}
+            // Server: holderName max 80 (the field allowed 100).
+            maxLength={HOLDER_NAME_MAX}
             editable={!busy}
           />
           <Text style={styles.hint}>{t("app.collectionsSettings.form.fields.holderName.hint")}</Text>
@@ -389,6 +398,7 @@ function AccountForm({
                 value={draft.iban}
                 onChangeText={(v) => set("iban", v, "iban")}
                 placeholder="EG00 0000 0000 0000 0000 0000 0000 0"
+                maxLength={64}
                 autoCapitalize="characters"
                 autoCorrect={false}
                 ltr
@@ -466,8 +476,10 @@ function AccountForm({
               testID="collection-account-form-review_threshold"
               label={t("app.collectionsSettings.form.fields.reviewThreshold.label")}
               value={draft.reviewThreshold}
-              onChangeText={(v) => set("reviewThreshold", v, "review_threshold")}
+              onChangeText={(v) => set("reviewThreshold", sanitizeNumberTyping(v), "review_threshold")}
               keyboardType="decimal-pad"
+              maxLength={20}
+              autoCorrect={false}
               ltr
               editable={!busy}
             />

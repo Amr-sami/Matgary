@@ -5,7 +5,7 @@
  * device-specific (where tokens are stored, which branch is active) is injected,
  * so this same file runs in a Node test with an in-memory store.
  */
-import { ApiError, type BlockedCode, blockedCodeOf, classify } from "./errors";
+import { ApiError, type BlockedCode, blockedCodeOf, classify, VALIDATION_CODES } from "./errors";
 
 export interface AuthTokens {
   accessToken: string;
@@ -415,6 +415,16 @@ function readErrorMessage(payload: unknown): string | null {
   if (payload && typeof payload === "object" && "detail" in payload) {
     const value = (payload as { detail: unknown }).detail;
     if (typeof value === "string") return value;
+  }
+  // The shared 400 contract ({ error: "VALIDATION_ERROR" | "INVALID_JSON",
+  // message }) carries the server's localised first problem in `message`.
+  if (payload && typeof payload === "object" && "message" in payload) {
+    const code = readErrorCode(payload);
+    const value = (payload as { message: unknown }).message;
+    // …and routes that keep their own code (collections' INVALID_REQUEST)
+    // but add the contract's message + fields.
+    const hasFields = Array.isArray((payload as { fields?: unknown }).fields);
+    if (code && (VALIDATION_CODES.has(code) || hasFields) && typeof value === "string" && value.trim()) return value;
   }
   return null;
 }

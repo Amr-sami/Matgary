@@ -13,6 +13,7 @@ import { useGuide } from "@/stores/guide";
 import { useSession } from "@/stores/session";
 import { RTL_TEXT, directionStyle } from "@/theme/rtl";
 import { colors, fonts, spacing } from "@/theme/tokens";
+import { localToday } from "@/lib/day";
 
 /**
  * Subscription countdown — a pop-up on Home once a day during the last ten
@@ -29,7 +30,8 @@ export const COUNTDOWN_DAYS = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const storage = createMMKV({ id: "subscription-countdown" });
-const todayKey = () => new Date().toISOString().slice(0, 10);
+// The device's calendar day ("later" hides it until local midnight, not UTC).
+const todayKey = () => localToday();
 const seenKey = (userId: string) => `shown-on:${userId}`;
 
 /**

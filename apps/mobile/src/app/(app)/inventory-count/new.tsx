@@ -22,6 +22,7 @@ import { errorText } from "@/lib/errors";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing, MIN_TOUCH } from "@/theme/tokens";
 import { t } from "@/i18n";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 
 type ScopeKind = "all" | "category" | "brand";
 
@@ -76,6 +77,7 @@ export default function NewInventoryCountScreen() {
     return q ? src.filter((x) => x.label.toLowerCase().includes(q)) : src;
   }, [kind, categories.data, brands.data, filterQuery]);
 
+  const once = useSingleFlight();
   const create = useMutation({
     mutationFn: () =>
       api.createCount(client, { scope: { kind, value } }),
@@ -204,7 +206,7 @@ export default function NewInventoryCountScreen() {
 
         <Button
           label={t("mobile.inventoryCount.start.cta")}
-          onPress={() => create.mutate()}
+          onPress={() => void once(() => create.mutateAsync())}
           loading={create.isPending}
           disabled={!canStart || create.isPending}
           testID="inventory-count-start"

@@ -27,6 +27,8 @@ import {
 } from "@/components/auth/Bold";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts } from "@/theme/tokens";
+import { AUTH } from "@/lib/field-rules";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { CheckIcon as Check } from "phosphor-react-native/src/icons/Check";
 import { MapPinIcon as MapPin } from "phosphor-react-native/src/icons/MapPin";
 
@@ -216,6 +218,7 @@ export default function SignupScreen() {
     setStep(3);
   };
 
+  const once = useSingleFlight();
   const submit = async () => {
     setError(null);
     if (!storeName.trim()) {
@@ -285,7 +288,7 @@ export default function SignupScreen() {
             <BoldButton
               testID="signup-submit"
               label={T().submit}
-              onPress={() => void submit()}
+              onPress={() => void once(submit)}
               loading={submitting}
               disabled={step2Disabled || !division}
             />
@@ -323,6 +326,7 @@ export default function SignupScreen() {
           <BoldField
             label={T().emailLabel}
             testID="signup-email"
+            maxLength={AUTH.EMAIL_MAX}
             placeholder={T().emailPlaceholder}
             value={email}
             onChangeText={setEmail}
@@ -343,6 +347,7 @@ export default function SignupScreen() {
           <BoldField
             label={T().passwordLabel}
             testID="signup-password"
+            maxLength={AUTH.PASSWORD_MAX}
             value={password}
             onChangeText={setPassword}
             secure
@@ -358,6 +363,7 @@ export default function SignupScreen() {
           <BoldField
             label={T().passwordConfirmLabel}
             testID="signup-password-confirm"
+            maxLength={AUTH.PASSWORD_MAX}
             value={passwordConfirm}
             onChangeText={setPasswordConfirm}
             secure
@@ -372,6 +378,7 @@ export default function SignupScreen() {
           <BoldField
             label={T().storeNameLabel}
             testID="signup-store-name"
+            maxLength={AUTH.STORE_NAME_MAX}
             placeholder={T().storeNamePlaceholder}
             value={storeName}
             onChangeText={setStoreName}

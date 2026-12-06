@@ -28,6 +28,8 @@ import { isRTL, t } from "@/i18n";
 import { clearMark, mark, measure } from "@/observability/perf";
 import { RTL_TEXT, directionStyle } from "@/theme/rtl";
 import { MIN_TOUCH, colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
+import { SCANNER_MANUAL_MAX } from "@/lib/field-rules";
+import { normalizeDigits } from "@matgary/domain/collections/normalize";
 
 /**
  * Every symbology the shop might scan (doc 06 §2.8). itf14 is left out on
@@ -444,7 +446,11 @@ export function ScannerSheet({
           <View style={styles.manualRow}>
             <TextInput
               value={manual}
-              onChangeText={setManual}
+              // Codes are Latin: Arabic/Persian digits from an Arabic keypad
+              // are folded so the lookup matches the printed barcode.
+              onChangeText={(v) => setManual(normalizeDigits(v))}
+              maxLength={SCANNER_MANUAL_MAX}
+              spellCheck={false}
               onSubmitEditing={submitManual}
               submitBehavior="submit"
               placeholder={t("app.ui.scanner.manualPlaceholder")}
@@ -453,10 +459,9 @@ export function ScannerSheet({
               autoCorrect={false}
               returnKeyType="done"
               testID="scanner-manual"
-              // TextInput alignment is physical (no start/end swap), so the
-              // locale picks the edge; inline because the locale can change
-              // while the module-scope StyleSheet cannot.
-              style={[styles.manualInput, { textAlign: isRTL() ? "right" : "left" }]}
+              // A code is an LTR run: physical left + LTR direction, as Field's
+              // `ltr` does (a right-aligned LTR run parks the caret wrongly).
+              style={[styles.manualInput, { textAlign: "left", writingDirection: "ltr", direction: "ltr" }]}
             />
             {/* Button takes no testID; the app's convention is a wrapping
                 View, which Maestro taps at its centre. */}

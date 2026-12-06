@@ -11,6 +11,7 @@ import { ApiError } from "@matgary/api-client";
 
 import { t } from "@/i18n";
 import { errorText } from "@/lib/errors";
+import { validationErrorText } from "@/lib/server-validation";
 
 import type { AccountColumn, AccountFormError } from "./account-form";
 
@@ -45,6 +46,12 @@ export function errorCode(e: unknown): string | null {
 /** The one line to show for a failed collections-settings request. */
 export function collectionsErrorText(e: unknown, fallback: string): string {
   const code = errorCode(e);
+  // INVALID_REQUEST now carries the contract's `fields` (field code, not zod
+  // prose): name the field problem instead of the generic sentence.
+  if (code === "INVALID_REQUEST" && e instanceof ApiError) {
+    const contract = validationErrorText(e, t);
+    if (contract) return contract;
+  }
   if (code && (SETUP_ERROR_CODES as readonly string[]).includes(code)) {
     return t(`app.collections.errors.${code}`);
   }

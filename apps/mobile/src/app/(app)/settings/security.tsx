@@ -29,6 +29,8 @@ import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, MIN_TOUCH, radius, spacing } from "@/theme/tokens";
 import { SkeletonListRow } from "@/components/ui/skeleton";
 import { t } from "@/i18n";
+import { AUTH, otpTyping } from "@/lib/field-rules";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 
 /**
  * Port of app__account-security.png (/account/security on the web), plus the
@@ -268,6 +270,7 @@ export default function SecurityScreen() {
   // window. Instead: re-list right before firing, aim at the LIVE row of the
   // same lineage, then re-list and confirm it is gone — following a successor
   // that appeared mid-flight — and only report success once the list agrees.
+  const once = useSingleFlight();
   const revokeDevice = useMutation({
     mutationFn: async (picked: DeviceSummary): Promise<DeviceSummary[]> => {
       let list = await auth.listDevices(api);
@@ -538,7 +541,7 @@ export default function SecurityScreen() {
           <View style={styles.stack} testID="security-enable-2fa">
             <Button
               label={t("app.accountSecurity.enableButton")}
-              onPress={() => startEnroll.mutate()}
+              onPress={() => void once(() => startEnroll.mutateAsync())}
               loading={startEnroll.isPending}
             />
           </View>
@@ -568,15 +571,19 @@ export default function SecurityScreen() {
             <Field
               label={t("app.accountSecurity.codePlaceholder")}
               value={code}
-              onChangeText={setCode}
+              onChangeText={(v) => setCode(otpTyping(v))}
               placeholder="123456"
-              maxLength={6}
+              maxLength={8}
               keyboardType="number-pad"
+              textContentType="oneTimeCode"
+              autoComplete="one-time-code"
+              ltr
             />
             <Field
               label={t("app.accountSecurity.currentPasswordPlaceholder")}
               value={password}
               onChangeText={setPassword}
+              maxLength={AUTH.PASSWORD_MAX}
               secure
             />
             <View style={styles.row}>
@@ -593,7 +600,7 @@ export default function SecurityScreen() {
               />
               <Button
                 label={t("app.accountSecurity.confirmEnroll")}
-                onPress={() => confirmEnroll.mutate()}
+                onPress={() => void once(() => confirmEnroll.mutateAsync())}
                 disabled={code.length !== 6 || !password}
                 loading={confirmEnroll.isPending}
                 style={styles.flex1}
@@ -633,19 +640,23 @@ export default function SecurityScreen() {
                 label={t("app.accountSecurity.currentPasswordPlaceholder")}
                 value={password}
                 onChangeText={setPassword}
+                maxLength={AUTH.PASSWORD_MAX}
                 secure
               />
               <Field
                 label={t("app.accountSecurity.codePlaceholder")}
                 value={code}
-                onChangeText={setCode}
+                onChangeText={(v) => setCode(otpTyping(v))}
                 placeholder="123456"
-                maxLength={6}
+                maxLength={8}
                 keyboardType="number-pad"
+                textContentType="oneTimeCode"
+                autoComplete="one-time-code"
+                ltr
               />
               <Button
                 label={t("app.accountSecurity.regenerate")}
-                onPress={() => regenerate.mutate()}
+                onPress={() => void once(() => regenerate.mutateAsync())}
                 disabled={!password || code.length !== 6}
                 loading={regenerate.isPending}
               />
@@ -661,7 +672,7 @@ export default function SecurityScreen() {
               <Button
                 label={t("app.accountSecurity.disableButton")}
                 variant="outline"
-                onPress={() => disable.mutate()}
+                onPress={() => void once(() => disable.mutateAsync())}
                 disabled={!password || code.length !== 6}
                 loading={disable.isPending}
               />
@@ -691,7 +702,7 @@ export default function SecurityScreen() {
                 <Button
                   label={t("app.accountSecurity.delete.cancelButton")}
                   variant="outline"
-                  onPress={() => cancelDelete.mutate()}
+                  onPress={() => void once(() => cancelDelete.mutateAsync())}
                   loading={cancelDelete.isPending}
                 />
               </View>
@@ -705,13 +716,15 @@ export default function SecurityScreen() {
                   value={slug}
                   onChangeText={setSlug}
                   placeholder="my-store"
+                  maxLength={AUTH.CONFIRM_SLUG_MAX}
                   autoCapitalize="none"
                   autoCorrect={false}
+                  ltr
                 />
                 <Button
                   label={t("app.accountSecurity.delete.startButton")}
                   variant="outline"
-                  onPress={() => scheduleDelete.mutate()}
+                  onPress={() => void once(() => scheduleDelete.mutateAsync())}
                   disabled={!slug.trim()}
                   loading={scheduleDelete.isPending}
                 />

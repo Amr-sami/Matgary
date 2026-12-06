@@ -4,6 +4,7 @@ import DateTimePicker, { DateTimePickerAndroid, type DateTimePickerEvent } from 
 import { CalendarBlankIcon as CalendarBlank } from "phosphor-react-native/src/icons/CalendarBlank";
 
 import { getLocale, t } from "@/i18n";
+import { toLocalIsoDay } from "@/lib/day";
 import { shortDate } from "@/lib/format";
 import { RTL_TEXT, directionStyle } from "@/theme/rtl";
 import { colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
@@ -26,8 +27,7 @@ export function isoDayToDate(day: IsoDay | null | undefined): Date | null {
 
 /** Local calendar fields -> "YYYY-MM-DD" (no toISOString: that would shift the day across UTC). */
 export function dateToIsoDay(d: Date): IsoDay {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return toLocalIsoDay(d);
 }
 
 /** Local midnight today — the same shape isoDayToDate() returns, so range checks compare like with like. */

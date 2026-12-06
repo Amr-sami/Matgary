@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Animated, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { colors, fonts, radius } from "@/theme/tokens";
+import { normalizeDigitCode } from "@matgary/domain/validation/number-input";
 
 /**
  * Six-box one-time-code input.
@@ -52,7 +53,9 @@ export function OtpInput({
   }, [focused, caret]);
 
   const handle = (raw: string) => {
-    const digits = raw.replace(/\D/g, "").slice(0, length);
+    // Fold Arabic/Persian digits (an Arabic number pad types ٠-٩): the old
+    // \D strip deleted them, so the code could not be typed at all.
+    const digits = normalizeDigitCode(raw).slice(0, length);
     onChange(digits);
     if (digits.length === length && value.length !== length) onComplete?.(digits);
   };

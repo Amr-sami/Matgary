@@ -27,10 +27,23 @@ import { Card } from "@/components/ui/Card";
 import { Chip } from "@/components/ui/Chip";
 import { Field } from "@/components/ui/Field";
 import { money } from "@/lib/format";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
+import {
+  NUMBER_TEXT_MAX,
+  numberFieldError,
+  numberKeyboard,
+  parseNumberField,
+  sanitizeNumberField,
+  type NumberFieldRules,
+  type NumberParse,
+} from "@/lib/number-field";
+import { validationErrorText } from "@/lib/server-validation";
+import { PRODUCT } from "@/lib/field-rules";
+import { normalizeDigits } from "@matgary/domain/collections/normalize";
 import { useSession } from "@/stores/session";
 import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
-import { isRTL, t } from "@/i18n";
+import { t } from "@/i18n";
 
 /**
  * Port of app__add-product.png + states/add-product-step2.png, step3.png.
@@ -150,23 +163,32 @@ export default function AddProductScreen() {
   const hasAttrs = attrs.length > 0;
   const step = STEPS[Math.min(stepIdx, STEPS.length - 1)];
 
-  const priceN = parseMoney(price);
-  // undefined = not given (the field is optional); null = typed but unparseable.
-  const costN = cost.trim() ? parseMoney(cost) : undefined;
-  const quantityN = parseCount(quantity);
+  // One shared parser (@/lib/number-field → @matgary/domain): Arabic/Persian
+  // digits, "٫" and the decimal comma accepted; >2 decimals, junk, overflow
+  // and decimals in a count are errors, never rounded or zeroed.
+  const priceR = parseNumberField(price, PRICE_RULES);
+  const costR = parseNumberField(cost, COST_RULES);
+  const quantityR = parseNumberField(quantity, QUANTITY_RULES);
   // An emptied threshold means the server default (3); anything typed must parse.
-  const thresholdN = threshold.trim() ? parseCount(threshold) : 3;
+  const thresholdR = parseNumberField(threshold, THRESHOLD_RULES);
+  const priceN = priceR.ok ? priceR.value : null;
+  // undefined = not given (the field is optional); null = typed but unparseable.
+  const costN = costR.ok ? (costR.value ?? undefined) : null;
+  const quantityN = quantityR.ok ? quantityR.value : null;
+  const thresholdN = thresholdR.ok ? (thresholdR.value ?? 3) : null;
 
   // The web refuses a 0-priced or 0-stock product (canSubmit in
   // app/add-product/page.tsx: price >= 1 && quantity >= 1) and the API only
   // enforces min(0), so the wizard is the gate. Number("") is 0, which is why
   // the old check let an untouched form reach Review.
-  const priceValid = priceN !== null && priceN >= 1;
-  const costValid = costN !== null;
-  const quantityValid = quantityN !== null && quantityN >= 1;
-  const thresholdValid = thresholdN !== null;
+  // (Stricter than the server's min(0) on purpose — undefined rules 1/2; the
+  // client keeps its rule, the server keeps its own.)
+  const priceValid = priceR.ok;
+  const costValid = costR.ok;
+  const quantityValid = quantityR.ok;
+  const thresholdValid = thresholdR.ok;
 
-  const detailsOk = name.trim().length > 1 && category !== null && brandOk && !attrsPending && !attrsBlocked;
+  const detailsOk = name.trim().length > 1 && name.trim().length <= NAME_MAX && category !== null && brandOk && !attrsPending && !attrsBlocked;
   const attributesOk = attrs.filter((a) => a.required).every((a) => !!attrValues[a.id]);
   const priceOk = priceValid && costValid && quantityValid && thresholdValid;
   const canAdvance = step === "details" ? detailsOk : step === "attributes" ? attributesOk : priceOk;
@@ -175,6 +197,7 @@ export default function AddProductScreen() {
     .map((a) => ({ label: a.label, value: a.values.find((v) => v.id === attrValues[a.id])?.label }))
     .filter((r): r is { label: string; value: string } => !!r.value);
 
+  const once = useSingleFlight();
   const create = useMutation({
     mutationFn: () => {
       // apps/web/app/api/products/route.ts accepts `attributeValueIds`
@@ -412,11 +435,11 @@ export default function AddProductScreen() {
             {/* Photo tile removed by owner's request (2026-10-31) — no product
                 images for this store. The upload/picker logic above is kept
                 in case we add it back behind a feature flag later. */}
-            <Field testID="add-product-name" label={t("app.sales.form.quickAddProduct.name")} value={name} onChangeText={setName} placeholder={t("app.sales.form.quickAddProduct.namePlaceholder")} />
+            <Field testID="add-product-name" label={t("app.sales.form.quickAddProduct.name")} value={name} onChangeText={setName} maxLength={NAME_MAX} placeholder={t("app.sales.form.quickAddProduct.namePlaceholder")} />
             <View>
               <BarcodeField
                 value={barcode}
-                onChangeText={(v) => { setBarcode(v); setScanned(false); setSkuFromPos(false); }}
+                onChangeText={(v) => { setBarcode(normalizeDigits(v)); setScanned(false); setSkuFromPos(false); }}
                 onPressScan={() => setScannerOpen(true)}
               />
               {scanned && barcode ? (
@@ -498,6 +521,7 @@ export default function AddProductScreen() {
                       value={customBrand}
                       onChangeText={setCustomBrand}
                       placeholder={t("app.inventory.addProduct.step3.fields.newBrandPlaceholder")}
+                      maxLength={BRAND_MAX}
                       autoFocus
                     />
                   </View>
@@ -528,24 +552,42 @@ export default function AddProductScreen() {
             {/* Hints say why Next is disabled: grey guidance while the field is
                 empty, red once something unparseable (or 0) has been typed. */}
             <View>
-              <Field label={t("app.sales.form.quickAddProduct.price")} value={price} onChangeText={setPrice} keyboardType="decimal-pad" placeholder={t("mobile.product.pricePlaceholder")} />
-              {!priceValid ? (
-                <Text style={price.trim() ? styles.fieldError : styles.hint}>{t("mobile.product.priceMin")}</Text>
-              ) : null}
+              <Field
+                testID="add-product-price"
+                label={t("app.sales.form.quickAddProduct.price")}
+                {...numericProps(PRICE_RULES, price, setPrice)}
+                placeholder={t("mobile.product.pricePlaceholder")}
+                error={price.trim() ? minAwareError(priceR, t("mobile.product.priceMin")) : null}
+              />
+              {!price.trim() ? <Text style={styles.hint}>{t("mobile.product.priceMin")}</Text> : null}
             </View>
             <View>
-              <Field label={t("mobile.product.costOptional")} value={cost} onChangeText={setCost} keyboardType="decimal-pad" placeholder="0" />
-              {!costValid ? <Text style={styles.fieldError}>{t("mobile.product.costInvalid")}</Text> : null}
+              <Field
+                testID="add-product-cost"
+                label={t("mobile.product.costOptional")}
+                {...numericProps(COST_RULES, cost, setCost)}
+                placeholder="0"
+                error={numberFieldError(costR, t)}
+              />
             </View>
             <View>
-              <Field label={t("mobile.product.openingStock")} value={quantity} onChangeText={setQuantity} keyboardType="number-pad" placeholder={t("mobile.product.quantityPlaceholder")} />
-              {!quantityValid ? (
-                <Text style={quantity.trim() ? styles.fieldError : styles.hint}>{t("mobile.product.quantityMin")}</Text>
-              ) : null}
+              <Field
+                testID="add-product-quantity"
+                label={t("mobile.product.openingStock")}
+                {...numericProps(QUANTITY_RULES, quantity, setQuantity)}
+                placeholder={t("mobile.product.quantityPlaceholder")}
+                error={quantity.trim() ? minAwareError(quantityR, t("mobile.product.quantityMin")) : null}
+              />
+              {!quantity.trim() ? <Text style={styles.hint}>{t("mobile.product.quantityMin")}</Text> : null}
             </View>
             <View>
-              <Field label={t("mobile.product.lowStockThreshold")} value={threshold} onChangeText={setThreshold} keyboardType="number-pad" placeholder="3" />
-              {!thresholdValid ? <Text style={styles.fieldError}>{t("mobile.product.thresholdInvalid")}</Text> : null}
+              <Field
+                testID="add-product-threshold"
+                label={t("mobile.product.lowStockThreshold")}
+                {...numericProps(THRESHOLD_RULES, threshold, setThreshold)}
+                placeholder="3"
+                error={numberFieldError(thresholdR, t)}
+              />
             </View>
           </View>
         </Card>
@@ -603,7 +645,7 @@ export default function AddProductScreen() {
             label={t("app.inventory.addProduct.footer.save")}
             loading={create.isPending || photo?.status === "uploading"}
             disabled={photo?.status === "failed"}
-            onPress={() => create.mutate()}
+            onPress={() => void once(() => create.mutateAsync())}
             style={styles.navBtn}
           />
         )}
@@ -763,8 +805,10 @@ function BarcodeField({
           placeholderTextColor={colors.textSecondary}
           autoCapitalize="none"
           autoCorrect={false}
+          spellCheck={false}
+          maxLength={SKU_MAX}
           returnKeyType="done"
-          style={[styles.fieldInput, { textAlign: isRTL() ? "right" : "left" }]}
+          style={[styles.fieldInput, styles.fieldInputLtr]}
         />
         <Pressable
           onPress={onPressScan}
@@ -795,38 +839,39 @@ function messageFor(e: unknown): string {
     case "offline": return t("mobile.common.offline");
     case "rateLimited": return t("mobile.common.tooManyAttempts");
     case "forbidden": return t("mobile.product.noPermission");
-    case "validation": return t("mobile.common.checkInput");
+    case "validation": return validationErrorText(e, t) ?? t("mobile.common.checkInput");
     default: return t("mobile.product.saveFailed");
   }
 }
 
 // ---------------------------------------------------------------------------
-// Parsing — a copy of the helpers in inventory/[id].tsx:512-540 so the two
-// product edit paths read the same keystrokes the same way (that file belongs
-// to the inventory feature; lifting both into @/lib/format is the follow-up).
-// Hermes has no ICU, so no Intl; an Arabic keypad produces Arabic-Indic digits
-// and "٫" for the decimal point; most non-US decimal pads type "," for it — the
-// old `replace(/,/g, "")` read 12,5 as 125.
+// Numbers — the shared parser via @/lib/number-field (the two local copies
+// that disagreed on "," are gone). Server limits: products/route.ts —
+// name 1–200, brand ≤ 80, sku ≤ 80, price/cost min 0, quantity/threshold int.
 // ---------------------------------------------------------------------------
 
-function latinDigits(s: string): string {
-  return s.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[,،٫]/g, ".");
+const { NAME_MAX, BRAND_MAX, SKU_MAX } = PRODUCT;
+const PRICE_RULES = PRODUCT.createPrice;
+const COST_RULES = PRODUCT.createCost;
+const QUANTITY_RULES = PRODUCT.createQuantity;
+const THRESHOLD_RULES = PRODUCT.createThreshold;
+
+/** value / onChangeText (folding, never deleting a digit) / keypad / LTR. */
+function numericProps(rules: NumberFieldRules, value: string, set: (v: string) => void) {
+  return {
+    value,
+    onChangeText: (v: string) => set(sanitizeNumberField(v, rules)),
+    keyboardType: numberKeyboard(rules.kind),
+    maxLength: NUMBER_TEXT_MAX,
+    autoCorrect: false,
+    ltr: true as const,
+  };
 }
 
-/** Non-negative decimal — "12", "12.5", "12,5", "١٢٫٥" — or null. */
-function parseMoney(s: string): number | null {
-  const v = latinDigits(s).trim();
-  if (!/^\d+(\.\d+)?$/.test(v)) return null;
-  const n = Number(v);
-  return Number.isFinite(n) && n >= 0 ? n : null;
-}
-
-/** Non-negative integer, or null; a sign or a decimal separator is rejected. */
-function parseCount(s: string): number | null {
-  const v = latinDigits(s).trim();
-  if (!/^\d+$/.test(v)) return null;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
+/** The feature's own "minimum" sentence for TOO_SMALL, the shared copy otherwise. */
+function minAwareError(r: NumberParse, minText: string): string | null {
+  if (r.ok) return null;
+  return r.error === "TOO_SMALL" ? minText : numberFieldError(r, t);
 }
 
 const styles = StyleSheet.create({
@@ -912,6 +957,9 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     writingDirection: "ltr",
   },
+  // Codes are never Arabic: LTR run, physical left (same as Field's `ltr`).
+  fieldInputLtr: { writingDirection: "ltr", textAlign: "left", direction: "ltr" },
+
   scanBtn: { minWidth: MIN_TOUCH, minHeight: MIN_TOUCH, alignItems: "center", justifyContent: "center" },
   row: { flexDirection: "row", justifyContent: "space-between", gap: spacing.md, paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.border },
   rowLabel: { ...RTL_TEXT, fontFamily: fonts.regular, fontSize: 14, color: colors.textSecondary },

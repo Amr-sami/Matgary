@@ -26,6 +26,9 @@ import { SkeletonListRow } from "@/components/ui/skeleton";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing } from "@/theme/tokens";
 import { sharePayrollPdf } from "@/payroll/share";
+import { PAYROLL } from "@/lib/field-rules";
+import { NUMBER_TEXT_MAX, numberFieldError, parseNumberField, sanitizeNumberField } from "@/lib/number-field";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 
 function fmtMoney(n: number): string {
   if (!Number.isFinite(n)) return "—";
@@ -58,12 +61,14 @@ export default function PayrollEmployeeDetailScreen() {
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
 
+  const once = useSingleFlight();
+  const amountR = parseNumberField(amount, PAYROLL.adjustment);
   const createAdj = useMutation({
     mutationFn: async () => {
-      const amt = Number(amount);
-      if (!Number.isFinite(amt) || amt === 0) {
-        throw new Error(t("mobile.payroll.amount"));
-      }
+      // Shared parser (Number() rejected Arabic digits).
+      const r = parseNumberField(amount, PAYROLL.adjustment);
+      if (!r.ok || r.value === null) throw new Error(t("mobile.payroll.amount"));
+      const amt = r.value;
       const signed = kind === "bonus" ? Math.abs(amt) : -Math.abs(amt);
       return payroll.createAdjustment(api, {
         employeeId: userId,
@@ -239,7 +244,7 @@ export default function PayrollEmployeeDetailScreen() {
                   </Text>
                 </View>
                 {!locked && (
-                  <Pressable onPress={() => voidAdj.mutate(a.id)} hitSlop={12}>
+                  <Pressable onPress={() => void once(() => voidAdj.mutateAsync(a.id))} hitSlop={12}>
                     <Trash size={16} color={colors.danger} />
                   </Pressable>
                 )}
@@ -259,17 +264,22 @@ export default function PayrollEmployeeDetailScreen() {
                 <Field
                   label={t("mobile.payroll.amount")}
                   value={amount}
-                  onChangeText={setAmount}
+                  onChangeText={(v) => setAmount(sanitizeNumberField(v, PAYROLL.adjustment))}
                   keyboardType="decimal-pad"
+                  maxLength={NUMBER_TEXT_MAX}
+                  autoCorrect={false}
+                  ltr
+                  error={amount.trim() ? numberFieldError(amountR, t) : null}
                 />
                 <Field
                   label={t("mobile.payroll.reason")}
                   value={reason}
                   onChangeText={setReason}
+                  maxLength={PAYROLL.REASON_MAX}
                 />
                 <Button
-                  onPress={() => createAdj.mutate()}
-                  disabled={createAdj.isPending || !amount}
+                  onPress={() => void once(() => createAdj.mutateAsync())}
+                  disabled={createAdj.isPending || !amountR.ok}
                   icon={Plus}
                   label={t("mobile.payroll.save")}
                 />

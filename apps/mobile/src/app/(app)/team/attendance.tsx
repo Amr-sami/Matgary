@@ -39,6 +39,12 @@ import { RTL_TEXT, directionStyle } from "@/theme/rtl";
 import { colors, elevation, fonts, radius, spacing, MIN_TOUCH } from "@/theme/tokens";
 import { SkeletonListRow } from "@/components/ui/skeleton";
 import { errorText as sharedErrorText } from "@/lib/errors";
+import { toLocalIsoDay } from "@/lib/day";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
+import { normalizeDigits } from "@matgary/domain/collections/normalize";
+
+/** POST/PATCH /api/attendance/events `note max500`. */
+const ATTENDANCE_NOTE_MAX = 500;
 
 /**
  * /team/attendance — the manager's roster for one day (port of
@@ -77,9 +83,8 @@ interface RosterLine {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-function ymd(d: Date): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
+/** Local calendar day — the one helper (lib/day.ts). */
+const ymd = toLocalIsoDay;
 
 
 function hhmm(iso: string | null | undefined): string {
@@ -91,7 +96,8 @@ function hhmm(iso: string | null | undefined): string {
 
 /** "HH:MM" on `day` → ISO, or null when malformed. */
 function combine(day: Date, time: string): string | null {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
+  // Arabic/Persian digits from an Arabic keypad are folded first.
+  const m = /^(\d{1,2}):(\d{2})$/.exec(normalizeDigits(time).trim());
   if (!m) return null;
   const h = Number(m[1]);
   const min = Number(m[2]);
@@ -224,6 +230,7 @@ export default function TeamAttendanceScreen() {
   } | null>(null);
   const [actionTime, setActionTime] = useState("");
 
+  const once = useSingleFlight();
   const record = useMutation({
     mutationFn: (input: { employeeId: string; type: AttendanceType; occurredAt?: string }) =>
       team.recordAttendanceEvent(api, { ...input, source: "manager_attest" }),
@@ -240,7 +247,7 @@ export default function TeamAttendanceScreen() {
 
   const onAction = (line: RosterLine, type: AttendanceType) => {
     if (isToday) {
-      record.mutate({ employeeId: line.userId, type });
+      void once(() => record.mutateAsync({ employeeId: line.userId, type }));
       return;
     }
     // A past day has no "now" — ask for the time.
@@ -281,7 +288,7 @@ export default function TeamAttendanceScreen() {
   const confirmDelete = (e: AttendanceEvent) =>
     Alert.alert(t("app.team.dayEvents.action.delete"), t("mobile.team.attendance.deleteConfirm"), [
       { text: t("app.team.editEvent.cancel"), style: "cancel" },
-      { text: t("app.team.dayEvents.action.delete"), style: "destructive", onPress: () => del.mutate(e.id) },
+      { text: t("app.team.dayEvents.action.delete"), style: "destructive", onPress: () => void once(() => del.mutateAsync(e.id)) },
     ]);
 
   const onPickDay = (d: Date) => {
@@ -481,7 +488,7 @@ export default function TeamAttendanceScreen() {
                                 {e.requiresReview ? (
                                   <IconButton
                                     label={t("app.team.dayEvents.action.clearReview")}
-                                    onPress={() => update.mutate({ id: e.id, input: { requiresReview: false } })}
+                                    onPress={() => void once(() => update.mutateAsync({ id: e.id, input: { requiresReview: false } }))}
                                     disabled={busy}
                                   >
                                     <CheckCircle size={20} color={colors.accent} />
@@ -536,8 +543,10 @@ export default function TeamAttendanceScreen() {
             <Field
               label={t("mobile.team.attendance.time")}
               value={actionTime}
-              onChangeText={setActionTime}
+              onChangeText={(v) => setActionTime(normalizeDigits(v))}
               placeholder="09:00"
+              maxLength={5}
+              autoCorrect={false}
               keyboardType="numbers-and-punctuation"
               ltr
             />
@@ -551,7 +560,8 @@ export default function TeamAttendanceScreen() {
               onPress={() => {
                 const iso = pendingAction ? combine(day, actionTime) : null;
                 if (!pendingAction || !iso) return;
-                record.mutate({ employeeId: pendingAction.line.userId, type: pendingAction.type, occurredAt: iso });
+                const input = { employeeId: pendingAction.line.userId, type: pendingAction.type, occurredAt: iso };
+                void once(() => record.mutateAsync(input));
               }}
             />
             <Button label={t("app.team.editEvent.cancel")} variant="ghost" onPress={() => setPendingAction(null)} />
@@ -578,10 +588,12 @@ export default function TeamAttendanceScreen() {
               label={t("app.team.editEvent.timeLabel")}
               value={editTime}
               onChangeText={(v) => {
-                setEditTime(v);
+                setEditTime(normalizeDigits(v));
                 setEditError(null);
               }}
               placeholder="09:00"
+              maxLength={5}
+              autoCorrect={false}
               keyboardType="numbers-and-punctuation"
               ltr
             />
@@ -590,6 +602,7 @@ export default function TeamAttendanceScreen() {
               placeholder={t("app.team.editEvent.notePlaceholder")}
               value={editNote}
               onChangeText={setEditNote}
+              maxLength={ATTENDANCE_NOTE_MAX}
               multiline
             />
             {editError ? <Text style={styles.fieldError}>{editError}</Text> : null}
@@ -604,10 +617,8 @@ export default function TeamAttendanceScreen() {
                   setEditError(t("mobile.team.attendance.invalidTime"));
                   return;
                 }
-                update.mutate({
-                  id: editing.id,
-                  input: { type: editType, occurredAt: iso, note: editNote.trim() || null },
-                });
+                const vars = { id: editing.id, input: { type: editType, occurredAt: iso, note: editNote.trim() || null } };
+                void once(() => update.mutateAsync(vars));
               }}
             />
             <Button label={t("app.team.editEvent.cancel")} variant="ghost" onPress={() => setEditing(null)} />

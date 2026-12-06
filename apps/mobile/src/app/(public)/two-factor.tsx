@@ -14,6 +14,8 @@ import {
 } from "@/components/auth/Bold";
 import { t } from "@/i18n";
 import { useSession, type TwoFactorError } from "@/stores/session";
+import { otpTyping } from "@/lib/field-rules";
+import { normalizeDigits } from "@matgary/domain/collections/normalize";
 
 /**
  * The second step of a sign-in for an account with 2FA on (doc 14 C7 /
@@ -108,7 +110,9 @@ export default function TwoFactorScreen() {
           label={t(useRecovery ? "mobile.twoFactor.recoveryLabel" : "mobile.twoFactor.codeLabel")}
           testID="two-factor-code"
           value={code}
-          onChangeText={setCode}
+          // TOTP: Arabic/Persian digits folded (never dropped); recovery codes
+          // keep their letters, digits folded.
+          onChangeText={(v) => setCode(useRecovery ? normalizeDigits(v) : otpTyping(v))}
           placeholder={useRecovery ? "ab12c-3d4e5" : "123456"}
           // Digits and hex only: keep the caret at the end in Arabic.
           ltr
@@ -116,7 +120,7 @@ export default function TwoFactorScreen() {
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType={useRecovery ? "default" : "number-pad"}
-          maxLength={useRecovery ? 11 : 6}
+          maxLength={useRecovery ? 11 : 8}
           textContentType="oneTimeCode"
           autoComplete="one-time-code"
           returnKeyType="go"

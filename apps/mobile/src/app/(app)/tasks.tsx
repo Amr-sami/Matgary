@@ -28,6 +28,8 @@ import { useSession } from "@/stores/session";
 import { shortDate } from "@/lib/format";
 import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
+import { TASK } from "@/lib/field-rules";
 import {
   SkeletonListRow,
   SkeletonSelectorRows,
@@ -300,6 +302,7 @@ function TaskFormSheet({
     setError(null);
   };
 
+  const once = useSingleFlight();
   const create = useMutation({
     mutationFn: () =>
       catalog.createTask(api, {
@@ -330,7 +333,7 @@ function TaskFormSheet({
       testID="task-form"
       primaryAction={{
         label: t("app.tasks.form.create"),
-        onPress: () => create.mutate(),
+        onPress: () => void once(() => create.mutateAsync()),
         disabled: !canSubmit,
         loading: create.isPending,
         testID: "task-form-submit",
@@ -342,6 +345,7 @@ function TaskFormSheet({
         value={title}
         onChangeText={setTitle}
         placeholder={t("app.tasks.form.titlePlaceholder")}
+        maxLength={TASK.TITLE_MAX}
         autoFocus
         returnKeyType="next"
       />
@@ -350,6 +354,7 @@ function TaskFormSheet({
         value={description}
         onChangeText={setDescription}
         placeholder={t("app.tasks.form.descriptionPlaceholder")}
+        maxLength={TASK.DESCRIPTION_MAX}
         multiline
       />
 

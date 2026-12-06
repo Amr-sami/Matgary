@@ -7,6 +7,8 @@ import {
   Text,
   TextInput,
   View,
+  type StyleProp,
+  type TextStyle,
 } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -29,8 +31,20 @@ import { Sheet } from "@/components/ui/Sheet";
 import { SkeletonListRow } from "@/components/ui/skeleton";
 import { ScannerSheet, type ScanTone } from "@/components/scanner/ScannerSheet";
 import { money } from "@/lib/format";
+import { EXPENSE, PURCHASE, SUPPLIER } from "@/lib/field-rules";
+import {
+  NUMBER_TEXT_MAX,
+  numberFieldError,
+  numberKeyboard,
+  numberValue,
+  parseNumberField,
+  sanitizeNumberField,
+  type NumberFieldRules,
+} from "@/lib/number-field";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
+import { validationErrorText } from "@/lib/server-validation";
 
 /** Visible-caret inset inside a 16pt Phosphor caret icon box. */
 const GLYPH_INSET = 5;
@@ -62,7 +76,12 @@ export interface BuilderLine {
   productName: string;
   quantity: number;
   unitCost: number;
+  /** The typed quantity / cost is not acceptable (shown inline; blocks Next). */
+  invalid?: { quantity?: boolean; unitCost?: boolean };
 }
+
+/** A line with nothing wrong in its typed numbers. */
+const lineOk = (l: BuilderLine) => !l.invalid?.quantity && !l.invalid?.unitCost;
 
 interface Props {
   visible: boolean;
@@ -89,13 +108,6 @@ interface Props {
 
 let nextUid = 1;
 const newUid = () => `line-${nextUid++}`;
-
-/** Parse a numeric TextInput; Arabic-Indic digits are typed by the Arabic keyboard. */
-function parseNum(raw: string): number {
-  const ascii = raw.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/٫/g, ".");
-  const n = Number(ascii);
-  return Number.isFinite(n) ? n : 0;
-}
 
 export function PoBuilderSheet({
   visible,
@@ -125,10 +137,11 @@ export function PoBuilderSheet({
 
   const total = useMemo(() => lines.reduce((s, l) => s + l.quantity * l.unitCost, 0), [lines]);
   const validLines = useMemo(
-    () => lines.filter((l) => l.productName.trim() && l.quantity > 0),
+    () => lines.filter((l) => l.productName.trim() && l.quantity > 0 && lineOk(l)),
     [lines],
   );
 
+  const once = useSingleFlight();
   const create = useMutation({
     mutationFn: () =>
       catalog.createPurchaseOrder(api, {
@@ -215,7 +228,7 @@ export function PoBuilderSheet({
           setNotes={setNotes}
           error={error}
           submitting={create.isPending}
-          onSubmit={() => create.mutate()}
+          onSubmit={() => void once(() => create.mutateAsync())}
         />
       ) : (
         <DoneStep
@@ -254,7 +267,7 @@ export function describeError(e: unknown, fallback: string): string {
     case "forbidden":
       return t("mobile.common.forbidden");
     case "validation":
-      return t("mobile.common.checkInput");
+      return validationErrorText(e, t) ?? t("mobile.common.checkInput");
     case "rateLimited":
       return t("mobile.common.tooManyAttempts");
     case "billing":
@@ -320,6 +333,7 @@ function SupplierStep({
     return all.filter((s) => `${s.name} ${s.phone ?? ""}`.toLowerCase().includes(needle));
   }, [suppliers.data, q]);
 
+  const onceSupplier = useSingleFlight();
   const createSupplier = useMutation({
     mutationFn: () =>
       catalog.createSupplier(api, { name: name.trim(), phone: phone.trim() || null }),
@@ -368,12 +382,14 @@ function SupplierStep({
         {canCreate && creating ? (
           <View style={styles.inlineForm}>
             <Text style={styles.hint}>{t("mobile.purchases.builder.newSupplierHint")}</Text>
-            <Field label={t("app.suppliers.form.name")} value={name} onChangeText={setName} autoFocus />
+            <Field label={t("app.suppliers.form.name")} value={name} onChangeText={setName} maxLength={SUPPLIER.NAME_MAX} autoFocus />
             <Field
               label={t("app.suppliers.form.phone")}
               value={phone}
               onChangeText={setPhone}
               keyboardType="phone-pad"
+              textContentType="telephoneNumber"
+              maxLength={SUPPLIER.PHONE_MAX}
               ltr
             />
             {err ? <Text style={styles.err}>{err}</Text> : null}
@@ -381,7 +397,7 @@ function SupplierStep({
               label={t("app.suppliers.form.add")}
               disabled={!name.trim() || createSupplier.isPending}
               loading={createSupplier.isPending}
-              onPress={() => createSupplier.mutate()}
+              onPress={() => void onceSupplier(() => createSupplier.mutateAsync())}
             />
           </View>
         ) : null}
@@ -524,7 +540,8 @@ function LinesStep({
     [addProduct],
   );
 
-  const count = lines.filter((l) => l.productName.trim() && l.quantity > 0).length;
+  const count = lines.filter((l) => l.productName.trim() && l.quantity > 0 && lineOk(l)).length;
+  const anyInvalid = lines.some((l) => !lineOk(l));
   const total = lines.reduce((s, l) => s + l.quantity * l.unitCost, 0);
 
   return (
@@ -602,25 +619,30 @@ function LinesStep({
                   <View style={styles.editor}>
                     <Text style={styles.editorLabel}>{t("app.purchases.builder.table.quantity")}</Text>
                     <View style={styles.stepper}>
-                      <Pressable style={styles.qtyBtn} hitSlop={6} onPress={() => update(l.uid, { quantity: Math.max(1, l.quantity - 1) })} accessibilityRole="button">
+                      <Pressable style={styles.qtyBtn} hitSlop={6} onPress={() => l.quantity > 1 && update(l.uid, { quantity: l.quantity - 1, invalid: { ...l.invalid, quantity: false } })} accessibilityRole="button">
                         <Minus size={14} color={colors.accent} weight="bold" />
                       </Pressable>
-                      <TextInput
-                        value={String(l.quantity)}
-                        onChangeText={(v) => update(l.uid, { quantity: Math.max(0, Math.floor(parseNum(v))) })}
-                        onBlur={() => l.quantity < 1 && update(l.uid, { quantity: 1 })}
-                        keyboardType="number-pad"
-                        selectTextOnFocus
+                      <NumberCellInput
+                        value={l.quantity}
+                        rules={PURCHASE.quantity}
                         style={styles.qtyInput}
+                        onValue={(v) => update(l.uid, { quantity: v, invalid: { ...l.invalid, quantity: false } })}
+                        onInvalid={() => update(l.uid, { invalid: { ...l.invalid, quantity: true } })}
                       />
-                      <Pressable style={styles.qtyBtn} hitSlop={6} onPress={() => update(l.uid, { quantity: l.quantity + 1 })} accessibilityRole="button">
+                      <Pressable style={styles.qtyBtn} hitSlop={6} onPress={() => update(l.uid, { quantity: l.quantity + 1, invalid: { ...l.invalid, quantity: false } })} accessibilityRole="button">
                         <Plus size={14} color={colors.accent} weight="bold" />
                       </Pressable>
                     </View>
                   </View>
                   <View style={styles.editor}>
                     <Text style={styles.editorLabel}>{t("app.purchases.builder.table.unitCost")}</Text>
-                    <CostInput value={l.unitCost} onChange={(v) => update(l.uid, { unitCost: v })} />
+                    <NumberCellInput
+                      value={l.unitCost}
+                      rules={PURCHASE.unitCost}
+                      style={[styles.input, inputAlign()]}
+                      onValue={(v) => update(l.uid, { unitCost: v, invalid: { ...l.invalid, unitCost: false } })}
+                      onInvalid={() => update(l.uid, { invalid: { ...l.invalid, unitCost: true } })}
+                    />
                   </View>
                   <View style={[styles.editor, styles.editorEnd]}>
                     <Text style={styles.editorLabel}>{t("app.purchases.builder.table.total")}</Text>
@@ -635,30 +657,61 @@ function LinesStep({
       <View style={styles.footer}>
         <Text style={styles.footerMeta}>{linesSummary(count, total)}</Text>
         <View testID="po-lines-next">
-          <Button label={t("mobile.purchases.builder.next")} disabled={count === 0} onPress={onNext} />
+          <Button label={t("mobile.purchases.builder.next")} disabled={count === 0 || anyInvalid} onPress={onNext} />
         </View>
       </View>
     </>
   );
 }
 
-/** Numeric input that keeps the user's partial text ("12.") until blur. */
-function CostInput({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+/**
+ * Numeric cell on the shared parser: keeps the typed text (folding Arabic /
+ * Persian digits, never deleting one), reports a valid value up, flags an
+ * invalid one (shown under the cell, blocks Next) instead of turning it into
+ * 0. The steppers change `value`; the text follows while not focused.
+ */
+function NumberCellInput({
+  value,
+  rules,
+  style,
+  onValue,
+  onInvalid,
+}: {
+  value: number;
+  rules: NumberFieldRules;
+  style: StyleProp<TextStyle>;
+  onValue: (v: number) => void;
+  onInvalid: () => void;
+}) {
   const [text, setText] = useState(String(value));
-  const [focused, setFocused] = useState(false);
+  // Follow an outside change of `value` (the ± steppers); typing sets value
+  // to what the text parses to, so this never fights the keyboard, and an
+  // invalid text stays on screen until it is fixed.
   useEffect(() => {
-    if (!focused) setText(String(value));
-  }, [value, focused]);
+    setText((cur) => (numberValue(cur, rules) === value ? cur : String(value)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  const parsed = parseNumberField(text, rules);
+  const error = numberFieldError(parsed, t);
   return (
-    <TextInput
-      value={text}
-      onChangeText={(v) => { setText(v); onChange(Math.max(0, parseNum(v))); }}
-      onFocus={() => setFocused(true)}
-      onBlur={() => { setFocused(false); setText(String(Math.max(0, parseNum(text)))); }}
-      keyboardType="decimal-pad"
-      selectTextOnFocus
-      style={[styles.input, inputAlign()]}
-    />
+    <View>
+      <TextInput
+        value={text}
+        onChangeText={(raw) => {
+          const v = sanitizeNumberField(raw, rules);
+          setText(v);
+          const r = parseNumberField(v, rules);
+          if (r.ok && r.value !== null) onValue(r.value);
+          else onInvalid();
+        }}
+        keyboardType={numberKeyboard(rules.kind)}
+        maxLength={NUMBER_TEXT_MAX}
+        autoCorrect={false}
+        selectTextOnFocus
+        style={[style, error ? styles.inputError : null]}
+      />
+      {error ? <Text style={styles.cellError}>{error}</Text> : null}
+    </View>
   );
 }
 
@@ -775,6 +828,7 @@ function DoneStep({
   const [paid, setPaid] = useState(0);
   const remaining = Math.max(0, total - paid);
 
+  const oncePay = useSingleFlight();
   const payMutation = useMutation({
     mutationFn: (amount: number) =>
       catalog.createExpense(api, {
@@ -795,11 +849,13 @@ function DoneStep({
     },
   });
 
-  const payTyped = Number(payAmount.replace(/[^\d.]/g, "")) || 0;
+  // Shared parser (the [^\d.] strip made Arabic digits 0).
+  const payR = parseNumberField(payAmount, EXPENSE.amount);
+  const payTyped = payR.ok ? (payR.value ?? 0) : 0;
   const payClamped = Math.max(0, Math.min(payTyped, remaining));
   const payAll = () => {
     if (remaining <= 0 || payMutation.isPending) return;
-    payMutation.mutate(remaining);
+    void oncePay(() => payMutation.mutateAsync(remaining));
   };
   const openPartial = () => {
     setPayAmount(String(remaining));
@@ -807,7 +863,7 @@ function DoneStep({
   };
   const submitPartial = () => {
     if (payClamped <= 0 || payMutation.isPending) return;
-    payMutation.mutate(payClamped);
+    void oncePay(() => payMutation.mutateAsync(payClamped));
   };
 
   return (
@@ -890,8 +946,12 @@ function DoneStep({
         <Field
           label={t("app.customers.settle.amountLabel")}
           value={payAmount}
-          onChangeText={setPayAmount}
+          onChangeText={(v) => setPayAmount(sanitizeNumberField(v, EXPENSE.amount))}
           keyboardType="decimal-pad"
+          maxLength={NUMBER_TEXT_MAX}
+          autoCorrect={false}
+          ltr
+          error={payAmount.trim() ? numberFieldError(payR, t) : null}
           editable={!payMutation.isPending}
         />
       </Sheet>
@@ -900,6 +960,8 @@ function DoneStep({
 }
 
 const styles = StyleSheet.create({
+  inputError: { borderColor: colors.danger },
+  cellError: { fontFamily: fonts.regular, fontSize: 11, color: colors.danger, marginTop: 2, ...RTL_TEXT },
   // The steps bring their own ScrollView + footer, so the Sheet body is a
   // bare flex column (bottom inset added at render).
   wizardBody: { paddingHorizontal: 0, paddingTop: 0, paddingBottom: 0, gap: 0 },

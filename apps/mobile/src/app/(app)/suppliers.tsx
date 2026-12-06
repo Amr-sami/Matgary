@@ -27,6 +27,9 @@ import { MIN_TOUCH, colors, elevation, fonts, radius, spacing } from "@/theme/to
 
 import { SkeletonListRow } from "@/components/ui/skeleton";
 import { t } from "@/i18n";
+import { validationErrorText } from "@/lib/server-validation";
+import { optionalEmailError } from "@/lib/text-rules";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 
 /**
  * ApiError → one line the user can read.
@@ -47,7 +50,7 @@ function errorMessage(error: unknown, fallback: string): string {
     case "forbidden":
       return t("mobile.common.forbidden");
     case "validation":
-      return t("mobile.common.checkInput");
+      return validationErrorText(error, t) ?? t("mobile.common.checkInput");
     case "rateLimited":
       return t("mobile.common.tooManyAttempts");
     case "billing":
@@ -84,6 +87,7 @@ export default function SuppliersScreen() {
   // DELETE answers 409 with an Arabic sentence in `error` when purchase
   // orders / expenses still reference the supplier; errorMessage() shows
   // that verbatim and maps every other failure to a translated line.
+  const onceRemove = useSingleFlight();
   const remove = useMutation({
     mutationFn: (id: string) => catalog.deleteSupplier(api, id),
     onSuccess: (_data, id) => {
@@ -108,7 +112,7 @@ export default function SuppliersScreen() {
         {
           text: t("app.suppliers.list.deleteDialog.confirm"),
           style: "destructive",
-          onPress: () => remove.mutate(s.id),
+          onPress: () => void onceRemove(() => remove.mutateAsync(s.id)),
         },
       ],
     );
@@ -287,6 +291,8 @@ function SupplierFormSheet({
     return null;
   };
 
+  const emailError = optionalEmailError(email, t);
+  const once = useSingleFlight();
   const save = useMutation({
     mutationFn: async () => {
       const input: catalog.SupplierInput = {
@@ -329,7 +335,7 @@ function SupplierFormSheet({
       return;
     }
     setError(null);
-    save.mutate();
+    void once(() => save.mutateAsync());
   };
 
   const close = () => {
@@ -346,7 +352,7 @@ function SupplierFormSheet({
       primaryAction={{
         label: initial ? t("app.suppliers.form.save") : t("app.suppliers.form.add"),
         onPress: submit,
-        disabled: !name.trim(),
+        disabled: !name.trim() || emailError !== null,
         loading: save.isPending,
         testID: "supplier-form-submit",
       }}
@@ -381,6 +387,7 @@ function SupplierFormSheet({
         autoCorrect={false}
         maxLength={120}
         ltr
+        error={emailError}
       />
       <Field
         label={t("app.suppliers.form.address")}

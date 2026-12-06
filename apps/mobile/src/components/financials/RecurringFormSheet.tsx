@@ -16,6 +16,9 @@ import {
   type FinanceCategoryNode,
 } from "@/hooks/useFinance";
 import { t } from "@/i18n";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
+import { EXPENSE } from "@/lib/field-rules";
+import { NUMBER_TEXT_MAX, numberFieldError, parseNumberField, sanitizeNumberField } from "@/lib/number-field";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing } from "@/theme/tokens";
 
@@ -38,13 +41,11 @@ export function RecurringFormSheet({ visible, onClose, categories }: Props) {
   const createMut = useCreateExpense();
   const picker = useSheet();
 
-  const amountNum = useMemo(() => {
-    const latin = amount
-      .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
-      .replace(/,/g, ".");
-    const n = Number(latin);
-    return Number.isFinite(n) ? n : NaN;
-  }, [amount]);
+  // Shared parser (was the 2nd–4th local copy): Arabic/Persian digits, "٫",
+  // decimal comma vs thousands, > 2 decimals and overflow are errors.
+  const amountR = parseNumberField(amount, EXPENSE.amount);
+  const amountNum = amountR.ok && amountR.value !== null ? amountR.value : NaN;
+  const amountError = amount.trim() ? numberFieldError(amountR, t) : null;
 
   const canSave =
     title.trim().length > 0 && amountNum > 0 && !!nextDate && !createMut.isPending;
@@ -57,6 +58,7 @@ export function RecurringFormSheet({ visible, onClose, categories }: Props) {
     [categories, categoryId],
   );
 
+  const once = useSingleFlight();
   const onSave = async () => {
     if (!canSave) return;
     try {
@@ -85,7 +87,7 @@ export function RecurringFormSheet({ visible, onClose, categories }: Props) {
       testID="recurring-form"
       primaryAction={{
         label: t("mobile.financials.expenses.save"),
-        onPress: onSave,
+        onPress: () => void once(onSave),
         loading: createMut.isPending,
         disabled: !canSave,
       }}
@@ -100,8 +102,11 @@ export function RecurringFormSheet({ visible, onClose, categories }: Props) {
       <Field
         label={t("mobile.financials.expenses.fieldAmount")}
         value={amount}
-        onChangeText={setAmount}
+        onChangeText={(v) => setAmount(sanitizeNumberField(v, EXPENSE.amount))}
         keyboardType="decimal-pad"
+        maxLength={NUMBER_TEXT_MAX}
+        autoCorrect={false}
+        error={amountError}
         adornment="EGP"
         ltr
       />

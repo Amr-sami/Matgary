@@ -24,6 +24,15 @@ import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
 import { SkeletonFormField } from "@/components/ui/skeleton";
 import { getLocale, t } from "@/i18n";
+import { optionalEmailError } from "@/lib/text-rules";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
+
+/**
+ * PUT /api/digest/settings: ownerPhone ≤ 40, extras name 1–100, email().
+ * Extra phone has no server max (inventory) — the client caps at 40 like
+ * every other phone; phones stay free text (rule 13).
+ */
+const DIGEST = { PHONE_MAX: 40, NAME_MAX: 100, EMAIL_MAX: 200 } as const;
 
 /**
  * Port of app__settings-digest.png.
@@ -67,6 +76,8 @@ export default function DigestSettingsScreen() {
   const [phoneDirty, setPhoneDirty] = useState(false);
   const [hoursOpen, setHoursOpen] = useState(false);
   const [extra, setExtra] = useState<ExtraRecipient>({ name: "", phone: "", email: "" });
+  const extraEmailError = optionalEmailError(extra.email ?? "", t);
+  const once = useSingleFlight();
   const [previewBranch, setPreviewBranch] = useState<string | null>(null);
   const [previewText, setPreviewText] = useState<string | null>(null);
 
@@ -200,6 +211,9 @@ export default function DigestSettingsScreen() {
                 }}
                 placeholder={t("app.digestSettings.phone.placeholder")}
                 keyboardType="phone-pad"
+                textContentType="telephoneNumber"
+                maxLength={DIGEST.PHONE_MAX}
+                ltr
               />
               <Button
                 label={t("app.digestSettings.phone.save")}
@@ -307,26 +321,35 @@ export default function DigestSettingsScreen() {
                 label={t("app.digestSettings.extras.nameLabel")}
                 value={extra.name}
                 onChangeText={(v) => setExtra({ ...extra, name: v })}
+                maxLength={DIGEST.NAME_MAX}
               />
               <Field
                 label={t("app.digestSettings.extras.phoneLabel")}
                 value={extra.phone ?? ""}
                 onChangeText={(v) => setExtra({ ...extra, phone: v })}
                 keyboardType="phone-pad"
+                textContentType="telephoneNumber"
+                maxLength={DIGEST.PHONE_MAX}
+                ltr
               />
               <Field
                 label={t("app.digestSettings.extras.emailLabel")}
                 value={extra.email ?? ""}
                 onChangeText={(v) => setExtra({ ...extra, email: v })}
                 keyboardType="email-address"
+                textContentType="emailAddress"
                 autoCapitalize="none"
+                autoCorrect={false}
+                maxLength={DIGEST.EMAIL_MAX}
+                ltr
+                error={extraEmailError}
               />
               <Button
                 label={t("app.digestSettings.extras.add")}
                 variant="outline"
-                disabled={!extra.name.trim() || save.isPending}
+                disabled={!extra.name.trim() || extraEmailError !== null || save.isPending}
                 onPress={() => {
-                  save.mutate({
+                  void once(() => save.mutateAsync({
                     extraRecipients: [
                       ...settings.extraRecipients,
                       {
@@ -335,7 +358,7 @@ export default function DigestSettingsScreen() {
                         email: extra.email?.trim() || null,
                       },
                     ],
-                  });
+                  }));
                   setExtra({ name: "", phone: "", email: "" });
                 }}
               />

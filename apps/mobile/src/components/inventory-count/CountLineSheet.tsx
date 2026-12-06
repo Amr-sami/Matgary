@@ -7,6 +7,10 @@ import { t } from "@/i18n";
 import { Sheet } from "@/components/ui/Sheet";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing, MIN_TOUCH } from "@/theme/tokens";
+import { COUNT } from "@/lib/field-rules";
+import { NUMBER_TEXT_MAX, numberFieldError, numberKeyboard, parseNumberField, sanitizeNumberField } from "@/lib/number-field";
+
+const COUNT_MAX = COUNT.countedQty.max ?? 1_000_000;
 
 /**
  * The one sheet that accepts a physical count for a product.
@@ -66,12 +70,18 @@ export function CountLineSheet({
   onAddAnyway,
   testID,
 }: CountLineSheetProps) {
-  const [qty, setQty] = useState<number>(initialCountedQty ?? (source === "scan" ? 1 : 0));
+  // Text, not a number: the shared parser folds Arabic/Persian digits (the
+  // old `[^0-9]` strip deleted them and saved 0) and says why a value is bad.
+  const [qtyText, setQtyText] = useState<string>(String(initialCountedQty ?? (source === "scan" ? 1 : 0)));
+  const qtyR = parseNumberField(qtyText, COUNT.countedQty);
+  const qty = qtyR.ok && qtyR.value !== null ? qtyR.value : NaN;
+  const qtyError = numberFieldError(qtyR, t);
+  const setQty = (n: number) => setQtyText(String(n));
   const inputRef = useRef<TextInput>(null);
 
   useEffect(() => {
     if (visible) {
-      setQty(initialCountedQty ?? (source === "scan" ? 1 : 0));
+      setQtyText(String(initialCountedQty ?? (source === "scan" ? 1 : 0)));
       if (source === "manual") {
         // Focus on the keypad for immediate typing.
         setTimeout(() => inputRef.current?.focus(), 150);
@@ -79,7 +89,7 @@ export function CountLineSheet({
     }
   }, [visible, initialCountedQty, source]);
 
-  const diff = qty - baselineQty;
+  const diff = Number.isFinite(qty) ? qty - baselineQty : 0;
   const diffColor =
     diff === 0 ? colors.textSecondary : diff > 0 ? colors.successStrong : colors.danger;
 
@@ -104,7 +114,7 @@ export function CountLineSheet({
                 : t("mobile.inventoryCount.sheet.update"),
               onPress: () => onSave(qty),
               loading: saving,
-              disabled: !Number.isFinite(qty) || qty < 0,
+              disabled: !qtyR.ok,
               testID: "count-sheet-save",
             }
       }
@@ -131,7 +141,7 @@ export function CountLineSheet({
       <View style={styles.counterRow}>
         <Pressable
           style={({ pressed }) => [styles.step, pressed && styles.pressed]}
-          onPress={() => setQty(Math.max(0, qty - 1))}
+          onPress={() => setQty(Math.max(0, (Number.isFinite(qty) ? qty : 0) - 1))}
           accessibilityLabel={t("mobile.inventoryCount.sheet.minus")}
           disabled={saving || outOfScope === true}
           testID="count-sheet-minus"
@@ -140,12 +150,11 @@ export function CountLineSheet({
         </Pressable>
         <TextInput
           ref={inputRef}
-          value={String(qty)}
-          onChangeText={(v) => {
-            const n = parseInt(v.replace(/[^0-9]/g, ""), 10);
-            setQty(Number.isFinite(n) ? n : 0);
-          }}
-          keyboardType="number-pad"
+          value={qtyText}
+          onChangeText={(v) => setQtyText(sanitizeNumberField(v, COUNT.countedQty))}
+          keyboardType={numberKeyboard(COUNT.countedQty.kind)}
+          maxLength={NUMBER_TEXT_MAX}
+          autoCorrect={false}
           selectTextOnFocus
           editable={!saving && !outOfScope}
           style={styles.qtyInput}
@@ -153,7 +162,7 @@ export function CountLineSheet({
         />
         <Pressable
           style={({ pressed }) => [styles.step, styles.stepAccent, pressed && styles.pressed]}
-          onPress={() => setQty(qty + 1)}
+          onPress={() => setQty(Math.min(COUNT_MAX, (Number.isFinite(qty) ? qty : 0) + 1))}
           accessibilityLabel={t("mobile.inventoryCount.sheet.plus")}
           disabled={saving || outOfScope === true}
           testID="count-sheet-plus"
@@ -170,6 +179,11 @@ export function CountLineSheet({
         </Text>
       </View>
 
+      {qtyError ? (
+        <Text style={styles.error} testID="count-sheet-qty-error">
+          {qtyError}
+        </Text>
+      ) : null}
       {errorText ? <Text style={styles.error}>{errorText}</Text> : null}
 
       {initialCountedQty != null && onRemove ? (

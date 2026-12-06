@@ -31,6 +31,8 @@
  *    `balanceCheckEnabled`) only while `features.collectionsIngest`.
  */
 import type { collections } from "@matgary/api-client";
+import { normalizeDigits } from "@matgary/domain/collections/normalize";
+import { parseIntegerInput, parseMoneyInput } from "@matgary/domain/validation/number-input";
 
 export type Rail = collections.CollectionRail;
 type CollectionAccountDTO = collections.CollectionAccountDTO;
@@ -124,11 +126,9 @@ export interface ValidateOptions {
 export const LABEL_MAX = 60;
 export const HOLDER_NAME_MAX = 80;
 
-/** ٠-٩ (U+0660) and ۰-۹ (U+06F0) → 0-9; everything else untouched. */
+/** ٠-٩ / ۰-۹ → 0-9 (and ٫ ٬ → . ,): the shared domain normaliser. */
 export function asciiDigits(s: string): string {
-  return String(s ?? "")
-    .replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660))
-    .replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x06f0));
+  return normalizeDigits(String(s ?? ""));
 }
 
 /**
@@ -240,7 +240,6 @@ export function draftFromDto(dto: CollectionAccountLike): AccountDraft {
 const EG_IBAN_SHAPE = /^EG\d{27}$/;
 const YMD_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 /** Digits with optional "," thousands groups, ≤ 2 decimals, never negative. */
-const THRESHOLD_RE = /^(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$/;
 
 function validYmd(s: string): boolean {
   const m = YMD_RE.exec(s);
@@ -263,18 +262,20 @@ export const STALE_MINUTES_MAX = 1440;
  * server (09 §6 criterion 3).
  */
 export function staleMinutesFrom(text: string): number | null {
-  const v = asciiDigits(text).trim();
-  if (!/^\d{1,4}$/.test(v)) return null;
-  const n = Number(v);
-  return n >= STALE_MINUTES_MIN && n <= STALE_MINUTES_MAX ? n : null;
+  const r = parseIntegerInput(text, { min: STALE_MINUTES_MIN, max: STALE_MINUTES_MAX });
+  return r.ok ? r.value : null;
 }
 
-/** "٥٬٠٠٠" / "5,000.5" → 5000 / 5000.5; null when not a valid threshold. */
+/** `lib/collections/schemas.ts` money: min 0 max 10,000,000, ≤ 2 decimals. */
+export const THRESHOLD_MAX = 10_000_000;
+
+/**
+ * "٥٬٠٠٠" / "5,000.5" / "12,5" → 5000 / 5000.5 / 12.5; null when not a valid
+ * threshold. The shared parser (one comma rule for the whole app).
+ */
 export function parseThreshold(raw: string): number | null {
-  const v = asciiDigits(raw).replace(/٬/g, ",").replace(/٫/g, ".").replace(/\s+/g, "");
-  if (!THRESHOLD_RE.test(v)) return null;
-  const n = Number(v.replace(/,/g, ""));
-  return Number.isFinite(n) && n >= 0 ? n : null;
+  const r = parseMoneyInput(raw, { max: THRESHOLD_MAX });
+  return r.ok ? r.value : null;
 }
 
 /**

@@ -21,6 +21,10 @@ import {
   type FinanceCategoryNode,
 } from "@/hooks/useFinance";
 import { t } from "@/i18n";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
+import { errorText } from "@/lib/errors";
+import { EXPENSE } from "@/lib/field-rules";
+import { NUMBER_TEXT_MAX, numberFieldError, parseNumberField, sanitizeNumberField } from "@/lib/number-field";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing } from "@/theme/tokens";
 
@@ -53,14 +57,11 @@ export function ExpenseFormSheet({ visible, onClose, expense, categories }: Prop
   const voidMut = useVoidExpense();
   const categoryPicker = useSheet();
 
-  const amountNum = useMemo(() => {
-    // Accept Arabic-Indic digits (٠-٩) and both commas + dots for decimal.
-    const latin = amount
-      .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
-      .replace(/,/g, ".");
-    const n = Number(latin);
-    return Number.isFinite(n) ? n : NaN;
-  }, [amount]);
+  // Shared parser (was the 2nd–4th local copy): Arabic/Persian digits, "٫",
+  // decimal comma vs thousands, > 2 decimals and overflow are errors.
+  const amountR = parseNumberField(amount, EXPENSE.amount);
+  const amountNum = amountR.ok && amountR.value !== null ? amountR.value : NaN;
+  const amountError = amount.trim() ? numberFieldError(amountR, t) : null;
 
   // categoryId is REQUIRED server-side (zod `z.string().uuid()` on POST and
   // the backend rejects 400 without it). Keep the Save button disabled until
@@ -78,6 +79,7 @@ export function ExpenseFormSheet({ visible, onClose, expense, categories }: Prop
     [categories, categoryId],
   );
 
+  const once = useSingleFlight();
   const onSave = async () => {
     if (!canSave) return;
     // Server's zod accepts "YYYY-MM-DD" via `new Date(v)`, but passing a full
@@ -112,8 +114,9 @@ export function ExpenseFormSheet({ visible, onClose, expense, categories }: Prop
       // Surface the server's own message when available (e.g.
       // "CATEGORY_NOT_FOUND" or a zod field error) so the Owner knows which
       // field to fix instead of a flat "couldn't save".
-      const msg =
-        err instanceof Error && err.message ? err.message : "";
+      // errorText renders the 400 contract's field message in the app's
+      // locale and never a raw code / "HTTP 400".
+      const msg = errorText(err, "");
       Alert.alert(
         t("mobile.financials.expenses.saveFailed"),
         msg || undefined,
@@ -168,7 +171,7 @@ export function ExpenseFormSheet({ visible, onClose, expense, categories }: Prop
       testID="expense-form"
       primaryAction={{
         label: t("mobile.financials.expenses.save"),
-        onPress: onSave,
+        onPress: () => void once(onSave),
         loading: createMut.isPending || updateMut.isPending,
         disabled: !canSave,
       }}
@@ -187,8 +190,11 @@ export function ExpenseFormSheet({ visible, onClose, expense, categories }: Prop
       <Field
         label={t("mobile.financials.expenses.fieldAmount")}
         value={amount}
-        onChangeText={setAmount}
+        onChangeText={(v) => setAmount(sanitizeNumberField(v, EXPENSE.amount))}
         keyboardType="decimal-pad"
+        maxLength={NUMBER_TEXT_MAX}
+        autoCorrect={false}
+        error={amountError}
         adornment="EGP"
         ltr
       />
