@@ -108,7 +108,38 @@ function sensitivity(key: string): "redact" | "phone" | null {
   if (SENSITIVE_KEYS.has(n)) return "redact";
   if (/(token|secret|password|passwd|apikey|privatekey|otp|sessionid)$/.test(n)) return "redact";
   if (/(phone|msisdn|mobile)(number|e164)?$/.test(n)) return "phone";
+  // WhatsApp addressing fields carry the customer's number (second review).
+  if (PHONE_KEYS.has(n)) return "phone";
   return null;
+}
+
+const PHONE_KEYS = new Set(["to", "chatid", "waid", "recipient", "recipientphone", "wanumber"]);
+
+/**
+ * Second review (Info): secrets and PII inside STRING values — typically an
+ * `err.message` logged as a string — were emitted verbatim. Every string
+ * value is scrubbed:
+ *   - drizzle "… params: <bound values>"         → "params: [redacted]"
+ *   - "Bearer <token>" / JWTs                     → "[redacted]"
+ *   - token=/key=/secret=/password=/signature=… in query strings
+ *   - e-mail addresses                            → "***@domain"
+ *   - phone numbers (+E.164, 00…, Egyptian 01x…, 201x…) → last 4 digits
+ * Identifiers that merely contain digits (UUIDs, `tenant_plan_1796…`
+ * references, ids glued to letters / dashes / underscores) are left alone.
+ */
+export function scrubString(v: string): string {
+  let s = v;
+  const p = s.search(/\bparams:/);
+  if (p >= 0) s = `${s.slice(0, p)}params: [redacted]`;
+  s = s.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]");
+  s = s.replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g, "[redacted-jwt]");
+  s = s.replace(
+    /([?&;\s](?:access_token|refresh_token|id_token|token|api_?key|key|secret|client_secret|password|pass|signature|hmac|otp)=)[^&\s"']+/gi,
+    "$1[redacted]",
+  );
+  s = s.replace(/(?<![\w+-])(\+\d{10,15}|00\d{10,15}|01[0125]\d{8}|201[0125]\d{8})(?![\w-])/g, (m) => `***${m.slice(-4)}`);
+  s = s.replace(/[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})/g, "***@$1");
+  return s;
 }
 
 function maskPhone(v: unknown): unknown {
@@ -120,13 +151,13 @@ function maskPhone(v: unknown): unknown {
 function sanitiseValue(v: unknown, depth = 0): unknown {
   if (depth > 4) return "[depth]";
   if (v == null) return v;
-  if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+  if (typeof v === "string") return scrubString(v);
+  if (typeof v === "number" || typeof v === "boolean") {
     return v;
   }
   if (v instanceof Error) {
     // drizzle's "Failed query: … params: …" carries bound customer values.
-    const p = v.message.search(/\bparams:/);
-    return { name: v.name, message: p >= 0 ? `${v.message.slice(0, p)}params: [redacted]` : v.message };
+    return { name: v.name, message: scrubString(v.message) };
   }
   if (Array.isArray(v)) {
     return v.slice(0, 20).map((x) => sanitiseValue(x, depth + 1));

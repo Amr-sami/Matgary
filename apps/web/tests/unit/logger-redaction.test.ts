@@ -43,3 +43,53 @@ describe("logger sanitiser", () => {
     expect(JSON.stringify(out)).not.toContain("5678");
   });
 });
+
+// Second review (Info): secrets / PII inside STRING values.
+describe("logger sanitiser — string values (err.message logged as a string)", () => {
+  it("strips drizzle bound params from a plain string, not only from Error objects", () => {
+    const out = sanitise({ event: "x", reason: 'Failed query: insert into "customers" ("phone") values ($1)\nparams: +201012345678,Ahmed' }) as Record<string, string>;
+    expect(out.reason).toContain("params: [redacted]");
+    expect(out.reason).not.toContain("Ahmed");
+    expect(out.reason).not.toContain("201012345678");
+  });
+
+  it("masks phones, e-mails, bearer tokens, JWTs and query-string secrets inside strings", () => {
+    const msg =
+      "send to +201012345678 / 01112345678 / 201551234567@c.us failed for owner@example.com; " +
+      "auth Bearer abc.def-ghi; jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1In0.sig-part; url https://x.test/cb?token=SECRETVALUE&ok=1&password=hunter2";
+    const out = sanitise({ event: "x", reason: msg }) as Record<string, string>;
+    for (const leak of ["201012345678", "01112345678", "201551234567", "owner@", "abc.def-ghi", "eyJhbGciOiJIUzI1NiJ9", "SECRETVALUE", "hunter2"]) {
+      expect(out.reason).not.toContain(leak);
+    }
+    expect(out.reason).toContain("***5678");
+    expect(out.reason).toContain("***@example.com");
+    expect(out.reason).toContain("ok=1");
+  });
+
+  it("Error messages get the same scrubbing", () => {
+    const out = sanitise({ event: "x", err: new Error("401 for Bearer tok123 calling 01012345678") }) as { err: { message: string } };
+    expect(out.err.message).not.toContain("tok123");
+    expect(out.err.message).toContain("***5678");
+  });
+
+  it("leaves ids, references, timestamps and counts alone", () => {
+    const ref = "084da9a0-ea54-42af-a370-d191c6511e1e_m1_1796593817382";
+    const v = {
+      event: "x",
+      ref,
+      id: "00000000-0000-4000-8000-123456789012",
+      at: "2026-12-06T22:09:37Z",
+      note: "status code=500 after 1796593817382 ms",
+      n: 12,
+    };
+    expect(sanitise(v)).toEqual(v);
+  });
+
+  it("masks WhatsApp addressing keys (to / chatId / waId)", () => {
+    expect(sanitise({ to: "+201012345678", chatId: "201012345678@c.us", waId: "201012345678" })).toEqual({
+      to: "***5678",
+      chatId: "***5678",
+      waId: "***5678",
+    });
+  });
+});
