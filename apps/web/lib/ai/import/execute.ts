@@ -93,7 +93,7 @@ export async function executeImport(input: ExecuteImportInput): Promise<ExecuteI
     // Rows changed between preview and confirm (an edit racing the claim).
     // Put the session back to its row-derived status so a fresh preview can
     // be staged; nothing was written.
-    await replaceRows({ tenantId: pendingRow.tenantId, sessionId, rows });
+    await replaceRows({ tenantId: pendingRow.tenantId, sessionId, rows, releaseClaim: true });
     return failed("IMPORT_CHANGED", pendingRow);
   }
   const adapter = getAdapter(session.entityType);
