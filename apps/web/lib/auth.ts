@@ -14,7 +14,8 @@ import { cacheRemember } from "./cache";
 import { bustUserContextCache, userContextKey } from "./session-revocation";
 import { reserveLoginAttempt, reserveTotpAttempt } from "./auth-throttle";
 import { isLegacyTotpSecret, openTotpSecret, sealTotpSecret } from "./totp-secret";
-import { findRecoveryCodeIndex, verifyTotp } from "./totp";
+import { findRecoveryCodeIndex } from "./totp";
+import { verifyTotpOnce } from "./totp-replay";
 import { logger } from "./logger";
 import { UNKNOWN_IP, clientIp } from "@/lib/request-ip";
 
@@ -474,7 +475,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           // Per-user second-factor budget, reserved before the check.
           const totpAttempt = await reserveTotpAttempt(user.id);
           if (!totpAttempt.ok) return null;
-          const passed = verifyTotp(supplied, openTotpSecret(user.totpSecret));
+          // L-A2 — the code's time step is consumed: no replay within the window.
+          const passed = await verifyTotpOnce(`user:${user.id}`, supplied, openTotpSecret(user.totpSecret));
           if (!passed) {
             // Could be a recovery code; try that path.
             const hashes = (user.recoveryCodesHash ?? []) as string[];

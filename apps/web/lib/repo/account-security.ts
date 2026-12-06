@@ -7,8 +7,8 @@ import {
   findRecoveryCodeIndex,
   generateRecoveryCodes,
   generateTotpSecret,
-  verifyTotp,
 } from "@/lib/totp";
+import { verifyTotpOnce } from "@/lib/totp-replay";
 import { rateLimitReserve } from "@/lib/ratelimit";
 import { finishUserRevocation, revokeUserSessions } from "@/lib/session-revocation";
 import { isLegacyTotpSecret, openTotpSecret, sealTotpSecret } from "@/lib/totp-secret";
@@ -90,7 +90,7 @@ export async function verifyAndEnable(
   if (!u?.passwordHash) throw new Error("BAD_PASSWORD");
   if (u.totpEnabledAt) throw new Error("ALREADY_ENABLED");
   if (!(await bcrypt.compare(password, u.passwordHash))) throw new Error("BAD_PASSWORD");
-  if (!verifyTotp(token, secret)) {
+  if (!(await verifyTotpOnce(`user:${userId}`, token, secret))) {
     throw new Error("INVALID_TOTP");
   }
   const codes = await generateRecoveryCodes();
@@ -131,7 +131,7 @@ export async function disable2fa(
   if (!(await bcrypt.compare(password, u.passwordHash))) {
     throw new Error("BAD_PASSWORD");
   }
-  if (!verifyTotp(token, openTotpSecret(u.totpSecret))) {
+  if (!(await verifyTotpOnce(`user:${userId}`, token, openTotpSecret(u.totpSecret)))) {
     throw new Error("INVALID_TOTP");
   }
   await attempt.release();
@@ -167,7 +167,7 @@ export async function regenerateRecoveryCodes(
   if (!(await bcrypt.compare(password, u.passwordHash))) {
     throw new Error("BAD_PASSWORD");
   }
-  if (!verifyTotp(token, openTotpSecret(u.totpSecret))) {
+  if (!(await verifyTotpOnce(`user:${userId}`, token, openTotpSecret(u.totpSecret)))) {
     throw new Error("INVALID_TOTP");
   }
   await attempt.release();
@@ -197,7 +197,7 @@ export async function verifySecondFactor(
     .limit(1);
   if (!u?.totpSecret || !u.totpEnabledAt) return true; // 2FA off — pass-through.
   const stripped = candidate.replace(/\s+/g, "");
-  if (verifyTotp(stripped, openTotpSecret(u.totpSecret))) {
+  if (await verifyTotpOnce(`user:${userId}`, stripped, openTotpSecret(u.totpSecret))) {
     if (isLegacyTotpSecret(u.totpSecret)) {
       await db
         .update(users)

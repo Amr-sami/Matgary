@@ -18,7 +18,8 @@ import { adminSessions, admins } from "@/lib/db/schema";
 import { getAdminDb } from "./db";
 import { redis } from "@/lib/redis";
 import { globalKey } from "@/lib/cache";
-import { buildOtpauthUri, generateTotpSecret, verifyTotp } from "@/lib/totp";
+import { buildOtpauthUri, generateTotpSecret } from "@/lib/totp";
+import { verifyTotpOnce } from "@/lib/totp-replay";
 import { openTotpSecret, sealTotpSecret } from "@/lib/totp-secret";
 import { gateAdminTotpAttempt } from "./rate-limit";
 import { markSessionMfaVerified } from "./session";
@@ -63,7 +64,7 @@ export async function enableAdminMfa(args: {
   const sealed = await redis.get(pendingKey(args.sessionId));
   if (!sealed) throw new AdminMfaError("NO_PENDING_ENROLLMENT", 409);
   const secret = openTotpSecret(sealed);
-  if (!verifyTotp(args.code.replace(/\s+/g, ""), secret)) {
+  if (!(await verifyTotpOnce(`admin:${args.adminId}`, args.code.replace(/\s+/g, ""), secret))) {
     throw new AdminMfaError("INVALID_TOTP", 400);
   }
   const db = getAdminDb();

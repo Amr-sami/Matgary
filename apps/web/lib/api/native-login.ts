@@ -6,7 +6,8 @@ import { cacheDel, cacheGet, cacheSet, globalKey } from "@/lib/cache";
 import { isCacheEnabled, redis } from "@/lib/redis";
 import { reserveTotpAttempt } from "@/lib/auth-throttle";
 import { isLegacyTotpSecret, openTotpSecret, sealTotpSecret } from "@/lib/totp-secret";
-import { findRecoveryCodeIndex, verifyTotp } from "@/lib/totp";
+import { findRecoveryCodeIndex } from "@/lib/totp";
+import { verifyTotpOnce } from "@/lib/totp-replay";
 import {
   CHALLENGE_TTL_SEC,
   mintChallengeId,
@@ -160,7 +161,8 @@ export async function redeemTwoFactorChallenge(
     return EXPIRED;
   }
 
-  let passed = verifyTotp(code, openTotpSecret(u.totpSecret));
+  // L-A2 — one-time: the matched time step is consumed.
+  let passed = await verifyTotpOnce(`user:${u.id}`, code, openTotpSecret(u.totpSecret));
   if (passed && isLegacyTotpSecret(u.totpSecret)) {
     await db
       .update(users)
