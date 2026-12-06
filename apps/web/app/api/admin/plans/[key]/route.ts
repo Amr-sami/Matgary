@@ -3,21 +3,22 @@ import { z } from "zod";
 import { requirePermission } from "@/lib/admin/permissions";
 import { PlanActionError, patchPlan } from "@/lib/admin/plans";
 import { clientIpOrNull } from "@/lib/request-ip";
-import { validationErrorResponse } from "@/lib/api/validation";
+import { legacyCodeValidationResponse } from "@/lib/api/validation-response";
+import { zInt, zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const schema = z.object({
-  labelAr: z.string().min(1).max(80).optional(),
-  labelEn: z.string().min(1).max(80).optional(),
-  taglineAr: z.string().min(1).max(200).optional(),
-  taglineEn: z.string().min(1).max(200).optional(),
-  monthlyEgp: z.number().int().min(0).max(99999).optional(),
+  labelAr: zText(80, 1).optional(),
+  labelEn: zText(80, 1).optional(),
+  taglineAr: zText(200, 1).optional(),
+  taglineEn: zText(200, 1).optional(),
+  monthlyEgp: zInt({ max: 99999 }).optional(),
   purchasable: z.boolean().optional(),
-  featuresAr: z.array(z.string().min(1).max(200)).max(15).optional(),
-  featuresEn: z.array(z.string().min(1).max(200)).max(15).optional(),
-  sortOrder: z.number().int().min(0).max(999).optional(),
+  featuresAr: z.array(zText(200, 1)).max(15).optional(),
+  featuresEn: z.array(zText(200, 1)).max(15).optional(),
+  sortOrder: zInt({ max: 999 }).optional(),
 });
 
 export async function PATCH(
@@ -30,7 +31,11 @@ export async function PATCH(
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return validationErrorResponse(parsed.error, req);
+    // The editor already maps INVALID_PRICE (PlansEditorClient): a bad
+    // monthlyEgp keeps that code; every other field gets VALIDATION_ERROR.
+    // Both carry message + fields.
+    const priceIssue = parsed.error.issues.some((i) => i.path[0] === "monthlyEgp");
+    return legacyCodeValidationResponse(priceIssue ? "INVALID_PRICE" : "VALIDATION_ERROR", parsed.error, req);
   }
   try {
     const updated = await patchPlan({

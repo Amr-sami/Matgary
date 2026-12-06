@@ -9,16 +9,17 @@ import { logAuditEvent } from "@/lib/admin/audit";
 import { getAdminDb } from "@/lib/admin/db";
 import { itRenewals } from "@/lib/db/schema";
 import { listRenewals } from "@/lib/admin/it-overview";
+import { zDateOnly, zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export const renewalSchema = z.object({
-  name: z.string().trim().min(1).max(120),
+  name: zText(120, 1),
   category: z.enum(["store", "domain", "server", "api", "other"]).default("other"),
-  renewsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  cost: z.string().trim().max(60).nullish(),
-  notes: z.string().trim().max(500).nullish(),
+  renewsOn: zDateOnly,
+  cost: zText(60).nullish(),
+  notes: zText(500).nullish(),
 });
 
 export async function GET() {

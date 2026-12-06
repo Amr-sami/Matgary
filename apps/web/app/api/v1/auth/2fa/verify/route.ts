@@ -6,6 +6,8 @@ import { rateLimit } from "@/lib/ratelimit";
 import { redeemTwoFactorChallenge } from "@/lib/api/native-login";
 import { mintNativeSession } from "@/lib/api/native-session";
 import { clientIp } from "@/lib/request-ip";
+import { zText } from "@/lib/validation/schemas";
+import { foldDigitCodeIfNumeric } from "@/lib/validation/request-rules";
 
 // Second step of a native sign-in for an account with 2FA on.
 //
@@ -37,15 +39,15 @@ export const dynamic = "force-dynamic";
 const bodySchema = z.object({
   challengeToken: z.string().min(16).max(4096),
   /** "123456" or a recovery code ("ab12c-3d4e5"); whitespace tolerated. */
-  code: z.string().trim().min(6).max(24),
+  code: z.preprocess(foldDigitCodeIfNumeric, z.string().trim().min(6).max(24)),
   /** Display-only, same fields as login. Never trusted for authorisation. */
   device: z
     .object({
-      name: z.string().max(120).optional(),
+      name: zText(120).optional(),
       platform: z.enum(["ios", "android", "web"]).optional(),
-      appVersion: z.string().max(40).optional(),
+      appVersion: zText(40).optional(),
       /** Stable per install, so a reinstall replaces its old row. */
-      installId: z.string().max(120).optional(),
+      installId: zText(120).optional(),
     })
     .optional(),
 });

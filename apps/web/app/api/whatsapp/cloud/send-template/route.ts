@@ -14,6 +14,7 @@ import { requirePermissionWithBranch } from "@/lib/api/auth-helpers";
 import { rateLimit } from "@/lib/ratelimit";
 import { sendOutboundTemplate } from "@/lib/whatsapp/outbound";
 import { validationBody } from "@/lib/api/validation-response";
+import { zInt, zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 
@@ -23,14 +24,14 @@ const WA_WINDOW_SEC = 60;
 const componentSchema = z.object({
   type: z.enum(["header", "body", "footer", "button"]),
   sub_type: z.enum(["quick_reply", "url", "copy_code", "flow"]).optional(),
-  index: z.number().int().min(0).max(9).optional(),
+  index: zInt({ max: 9 }).optional(),
   parameters: z.array(z.record(z.string(), z.unknown())).optional(),
 });
 
 const schema = z.object({
-  phone: z.string().min(1).max(40),
-  templateName: z.string().min(1).max(120),
-  language: z.string().min(2).max(20),
+  phone: zText(40, 1),
+  templateName: zText(120, 1),
+  language: zText(20, 2),
   components: z.array(componentSchema).max(20).default([]),
 });
 

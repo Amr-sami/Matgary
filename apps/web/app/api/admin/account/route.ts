@@ -8,6 +8,7 @@ import { logAuditEvent } from "@/lib/admin/audit";
 import { comparePassword } from "@/lib/admin/auth";
 import { clientIp } from "@/lib/request-ip";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,10 +36,10 @@ export async function GET() {
 }
 
 const patchSchema = z.object({
-  displayName: z.string().trim().min(1).max(80).optional(),
+  displayName: zText(80, 1).optional(),
   // Changing email re-confirms via current password — the rotation page is
   // the canonical place to change the password itself.
-  email: z.string().email().max(200).optional(),
+  email: z.string().trim().email().max(200).optional(),
   currentPassword: z.string().min(1).max(200).optional(),
 });
 

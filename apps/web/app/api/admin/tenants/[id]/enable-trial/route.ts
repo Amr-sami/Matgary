@@ -14,12 +14,13 @@ import {
 } from "@/lib/admin/tenant-actions";
 import { clientIpOrNull } from "@/lib/request-ip";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const schema = z.object({
-  days: z.number().int().min(1).max(90),
+  days: zInt({ min: 1, max: 90 }),
 });
 
 export async function POST(

@@ -8,12 +8,13 @@ import {
 } from "@/lib/admin/admins";
 import { clientIpOrNull } from "@/lib/request-ip";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const patchSchema = z.object({
-  displayName: z.string().min(1).max(80).optional(),
+  displayName: zText(80, 1).optional(),
   role: z.enum(["super_admin", "ops_admin", "it_admin"]).optional(),
   disabled: z.boolean().optional(),
 });

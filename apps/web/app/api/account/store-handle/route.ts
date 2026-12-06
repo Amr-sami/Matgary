@@ -3,12 +3,10 @@ import { z } from "zod";
 import { forbidDuringImpersonation, requirePermission } from "@/lib/api/auth-helpers";
 import { renameStoreHandle, TeamConflictError } from "@/lib/repo/team";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 const schema = z.object({
-  handle: z
-    .string()
-    .min(2)
-    .max(40)
+  handle: zText(40, 2)
     .regex(/^[a-z0-9][a-z0-9-]*[a-z0-9]$/i),
 });
 

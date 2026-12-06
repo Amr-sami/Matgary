@@ -4,6 +4,7 @@ import { requirePermission } from "@/lib/admin/permissions";
 import { AdminMgmtError, addAdmin, listAdmins } from "@/lib/admin/admins";
 import { clientIpOrNull } from "@/lib/request-ip";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,8 +17,8 @@ export async function GET() {
 }
 
 const createSchema = z.object({
-  email: z.string().email().max(200),
-  displayName: z.string().min(1).max(80),
+  email: z.string().trim().email().max(200),
+  displayName: zText(80, 1),
   role: z.enum(["super_admin", "ops_admin", "it_admin"]),
 });
 

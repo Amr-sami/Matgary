@@ -94,7 +94,7 @@ export async function signupAction(formData: FormData): Promise<SignupResult> {
 }
 
 const loginSchema = z.object({
-  email: z.string().email().toLowerCase().trim(),
+  email: z.string().trim().toLowerCase().email(),
   password: z.string().min(1).max(128),
 });
 

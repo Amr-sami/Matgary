@@ -6,9 +6,10 @@ import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { rateLimit } from "@/lib/ratelimit";
 import { clientIp } from "@/lib/request-ip";
+import { zText } from "@/lib/validation/schemas";
 
 const schema = z.object({
-  email: z.string().min(3).max(200),
+  email: zText(200, 3),
 });
 
 // POST /api/auth/2fa-needed — the login form calls this BEFORE the

@@ -11,6 +11,7 @@ import { reserveLoginAttempt } from "@/lib/auth-throttle";
 import { issueTwoFactorChallenge } from "@/lib/api/native-login";
 import { mintNativeSession } from "@/lib/api/native-session";
 import { clientIp } from "@/lib/request-ip";
+import { zText } from "@/lib/validation/schemas";
 
 // Native sign-in. One POST, one JSON response — no CSRF pre-flight, no
 // redirect, no cookie.
@@ -30,14 +31,14 @@ export const dynamic = "force-dynamic";
 const bodySchema = z.object({
   // Either a real email or a synthetic staff identifier ("cashier@amr-store").
   // Deliberately NOT z.string().email() — staff identities have no TLD.
-  identifier: z.string().min(3).max(200),
+  identifier: zText(200, 3),
   password: z.string().min(1).max(200),
   // Device metadata. Display-only; never trusted for authorisation.
-  deviceName: z.string().max(120).optional(),
+  deviceName: zText(120).optional(),
   platform: z.enum(["ios", "android", "web"]).optional(),
-  appVersion: z.string().max(40).optional(),
+  appVersion: zText(40).optional(),
   /** Stable per install, so a reinstall replaces its old row. */
-  installId: z.string().max(120).optional(),
+  installId: zText(120).optional(),
 });
 
 // Login rate-limit shape (doc 14 §10 M4 + D11, SEC-15). The per-IP bucket is

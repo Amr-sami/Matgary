@@ -10,6 +10,7 @@ import { rateLimit } from "@/lib/ratelimit";
 import { createDemoClone, findDemoTemplate } from "@/lib/demo/clone-tenant";
 import { mintNativeSession } from "@/lib/api/native-session";
 import { clientIp } from "@/lib/request-ip";
+import { zText } from "@/lib/validation/schemas";
 
 // The trial store, for a native client.
 //
@@ -32,10 +33,10 @@ const DEMO_WINDOW_SEC = 60 * 60;
 const bodySchema = z
   .object({
     locale: z.enum(["ar", "en"]).optional(),
-    deviceName: z.string().max(120).optional(),
+    deviceName: zText(120).optional(),
     platform: z.enum(["ios", "android", "web"]).optional(),
-    appVersion: z.string().max(40).optional(),
-    installId: z.string().max(120).optional(),
+    appVersion: zText(40).optional(),
+    installId: zText(120).optional(),
   })
   .optional();
 

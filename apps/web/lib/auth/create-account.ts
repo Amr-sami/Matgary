@@ -17,6 +17,7 @@ import { sendMail } from "@/lib/mailer";
 import { buildWelcomeEmail } from "@/lib/mail/welcome";
 import type { Locale } from "@/lib/i18n/config";
 import { findCountry } from "@matgary/domain/geo/arab-countries";
+import { zText } from "@/lib/validation/schemas";
 
 /**
  * Create an owner account and its store.
@@ -31,9 +32,9 @@ import { findCountry } from "@matgary/domain/geo/arab-countries";
  */
 
 export const signupSchema = z.object({
-  email: z.string().email().toLowerCase().trim(),
+  email: z.string().trim().toLowerCase().email(),
   password: z.string().min(8).max(128),
-  storeName: z.string().min(1).max(80),
+  storeName: zText(80, 1),
   // The store handle becomes the @-suffix of every staff login (ahmed@<handle>).
   // Owner-chosen and editable so they end up with something they can actually
   // dictate to their cashier — auto-derived slugs from Arabic names produce
@@ -48,7 +49,7 @@ export const signupSchema = z.object({
   // a client that predates the step still signs up; when sent, both must be
   // present and the division must belong to the country.
   country: z.string().length(2).toUpperCase().optional(),
-  region: z.string().min(1).max(60).optional(),
+  region: zText(60, 1).optional(),
 }).superRefine((v, ctx) => {
   if (v.country === undefined && v.region === undefined) return;
   const country = findCountry(v.country);

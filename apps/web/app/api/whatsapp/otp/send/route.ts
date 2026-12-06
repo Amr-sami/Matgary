@@ -21,18 +21,19 @@ import { rateLimit } from "@/lib/ratelimit";
 import { sendOutboundTemplate } from "@/lib/whatsapp/outbound";
 import { normalizePhone } from "@/lib/settings";
 import { validationBody } from "@/lib/api/validation-response";
+import { zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 
 const schema = z.object({
-  phone: z.string().min(1).max(40),
+  phone: zText(40, 1),
   code: z
     .string()
     .regex(/^\d{4,8}$/, "OTP code must be 4 to 8 digits"),
   // Default template name. Operators that approved an authentication
   // template under a different name can override here.
-  templateName: z.string().min(1).max(120).default("otp"),
-  language: z.string().min(2).max(20).default("en_US"),
+  templateName: zText(120, 1).default("otp"),
+  language: zText(20, 2).default("en_US"),
 });
 
 export async function POST(req: Request) {

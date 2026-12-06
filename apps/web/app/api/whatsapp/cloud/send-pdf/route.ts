@@ -12,6 +12,7 @@ import { requirePermissionWithBranch } from "@/lib/api/auth-helpers";
 import { rateLimit } from "@/lib/ratelimit";
 import { sendOutboundDocument } from "@/lib/whatsapp/outbound";
 import { fieldErrorBody, validationBody } from "@/lib/api/validation-response";
+import { zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 
@@ -19,8 +20,8 @@ const WA_LIMIT = 30;
 const WA_WINDOW_SEC = 60;
 
 const schema = z.object({
-  phone: z.string().min(1).max(40),
-  caption: z.string().max(2000).optional().default(""),
+  phone: zText(40, 1),
+  caption: zText(2000).optional().default(""),
   invoice: z.unknown(),
 });
 

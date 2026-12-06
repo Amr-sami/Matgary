@@ -11,7 +11,7 @@ import { clientIp as requestIp } from "@/lib/request-ip";
 import { validationErrorResponse } from "@/lib/api/validation";
 
 const schema = z.object({
-  email: z.string().email().max(200),
+  email: z.string().trim().email().max(200),
 });
 
 // Rate limit per IP — public endpoint, gets harvested otherwise. The same

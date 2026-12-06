@@ -4,10 +4,11 @@ import { forbidDuringImpersonation, markUserRevoked, requireTenant } from "@/lib
 import { disable2fa, TotpRateLimitedError } from "@/lib/repo/account-security";
 import { logActivity } from "@/lib/repo/activity";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { foldDigitCodeIfNumeric } from "@/lib/validation/request-rules";
 
 const schema = z.object({
   password: z.string().min(1).max(128),
-  code: z.string().min(6).max(8),
+  code: z.preprocess(foldDigitCodeIfNumeric, z.string().min(6).max(8)),
 });
 
 // POST /api/account/2fa/disable — requires current password + a valid TOTP.

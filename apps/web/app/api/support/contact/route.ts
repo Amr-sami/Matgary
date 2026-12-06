@@ -8,6 +8,7 @@ import { tenants, users } from "@/lib/db/schema";
 import { sendMail } from "@/lib/mailer";
 import { rateLimit } from "@/lib/ratelimit";
 import { logger } from "@/lib/logger";
+import { zText } from "@/lib/validation/schemas";
 
 /**
  * POST /api/support/contact { subject, message }
@@ -22,8 +23,8 @@ import { logger } from "@/lib/logger";
 const SUPPORT_INBOX = (process.env.SUPPORT_INBOX || "support@thestoro.com").trim();
 
 const schema = z.object({
-  subject: z.string().trim().min(2).max(150),
-  message: z.string().trim().min(5).max(5000),
+  subject: zText(150, 2),
+  message: zText(5000, 5),
 });
 
 function esc(s: string): string {

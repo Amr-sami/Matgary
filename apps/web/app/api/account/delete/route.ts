@@ -8,9 +8,10 @@ import { scheduleDeletion } from "@/lib/repo/tenant-deletion";
 import { logActivity } from "@/lib/repo/activity";
 import { rateLimit } from "@/lib/ratelimit";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 const schema = z.object({
-  confirmSlug: z.string().min(1).max(80),
+  confirmSlug: zText(80, 1),
 });
 
 // GET /api/account/delete — is the owner's store already scheduled for

@@ -17,17 +17,18 @@ import { bustBranchAllowListCache } from "@/lib/api/branch-context";
 import { withTenant } from "@/lib/db";
 import { branches } from "@/lib/db/schema";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 const patchSchema = z.object({
-  displayName: z.string().min(1).max(80).optional(),
+  displayName: zText(80, 1).optional(),
   permissions: z
     .array(z.enum(ALL_PERMISSIONS as [Permission, ...Permission[]]))
     .optional(),
-  phone: z.string().max(40).nullable().optional(),
-  nationalId: z.string().max(40).nullable().optional(),
-  address: z.string().max(255).nullable().optional(),
-  profilePhotoPath: z.string().max(255).nullable().optional(),
-  idPhotoPath: z.string().max(255).nullable().optional(),
+  phone: zText(40).nullable().optional(),
+  nationalId: zText(40).nullable().optional(),
+  address: zText(255).nullable().optional(),
+  profilePhotoPath: zText(255).nullable().optional(),
+  idPhotoPath: zText(255).nullable().optional(),
   branchId: z.string().uuid().optional(),
 });
 

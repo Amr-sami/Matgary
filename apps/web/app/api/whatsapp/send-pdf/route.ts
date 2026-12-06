@@ -10,6 +10,7 @@ import { rateLimit } from "@/lib/ratelimit";
 import { logger } from "@/lib/logger";
 import { greenApiErrorMessage, greenApiPost } from "@/lib/whatsapp/green-api";
 import { fieldErrorBody, validationBody } from "@/lib/api/validation-response";
+import { zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 
@@ -21,8 +22,8 @@ const WA_WINDOW_SEC = 60;
 // Loose schema for the invoice payload — pdfReceipt validates the actual shape
 // at render time. We just want to refuse missing fields up front.
 const schema = z.object({
-  phone: z.string().min(1).max(40),
-  caption: z.string().max(2000).optional().default(""),
+  phone: zText(40, 1),
+  caption: zText(2000).optional().default(""),
   invoice: z.unknown(),
 });
 

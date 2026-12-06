@@ -4,16 +4,17 @@ import { requirePermission } from "@/lib/admin/permissions";
 import { BroadcastError, patchBroadcast } from "@/lib/admin/broadcasts";
 import { clientIpOrNull } from "@/lib/request-ip";
 import { legacyCodeValidationResponse } from "@/lib/api/validation-response";
+import { zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const schema = z.object({
   // Same as POST: allow empty strings; mirror logic runs pre-Zod.
-  titleAr: z.string().max(120).optional(),
-  titleEn: z.string().max(120).optional(),
-  bodyAr: z.string().max(1000).nullable().optional(),
-  bodyEn: z.string().max(1000).nullable().optional(),
+  titleAr: zText(120).optional(),
+  titleEn: zText(120).optional(),
+  bodyAr: zText(1000).nullable().optional(),
+  bodyEn: zText(1000).nullable().optional(),
   severity: z.enum(["info", "warning", "critical"]).optional(),
   audience: z.enum(["all", "owners", "staff"]).optional(),
   startsAt: z.string().datetime().optional(),

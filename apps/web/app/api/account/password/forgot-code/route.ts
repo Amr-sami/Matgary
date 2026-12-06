@@ -15,7 +15,7 @@ import { clientIp as requestIp } from "@/lib/request-ip";
  * Always answers 200 { ok: true } — for unknown emails and when throttled —
  * so it cannot be used to find out which emails have accounts.
  */
-const schema = z.object({ email: z.string().email().max(200) });
+const schema = z.object({ email: z.string().trim().email().max(200) });
 
 // Same budgets as the link flow (/forgot): 5 per IP and 3 per email per hour,
 // plus a per-email cooldown and daily cap. Automated testers (e.g. Google

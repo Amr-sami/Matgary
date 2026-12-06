@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
+import { normalizeNumberText } from "@matgary/domain/validation/number-input";
 
 // Pure TOTP (RFC 6238) + recovery-code helpers. No DB, no Next runtime tie-in.
 // Implemented in-tree rather than via otplib because v13's plugin-wiring is
@@ -92,7 +93,10 @@ export function verifyTotp(
   secret: string,
   nowSec: number = Math.floor(Date.now() / 1000),
 ): boolean {
-  const stripped = token.replace(/\s+/g, "");
+  // Input-validation pass: Arabic-Indic / Persian digits (an Arabic keypad)
+  // fold to ASCII; spaces, dashes and bidi marks are dropped. Letters are not,
+  // so the 6-digit check below still rejects them.
+  const stripped = normalizeNumberText(token).replace(/[-+]/g, "");
   if (!/^\d{6}$/.test(stripped)) return false;
   let secretBuf: Buffer;
   try {
