@@ -42,6 +42,7 @@ export function resolveAdminDbPassword(env: NodeJS.ProcessEnv = process.env): st
  * lib/ outside lib/admin, app/admin and app/api/admin (which use the admin
  * pool):
  *  - admins, admin_sessions, admin_password_history, admin_audit_log,
+ *    admin_mfa_enrollment_codes,
  *    it_renewals: never touched by the app pool → ALL revoked.
  *  - platform_plans (lib/plans.ts, billing pages) and platform_broadcasts
  *    (lib/broadcasts.ts): READ only → INSERT/UPDATE/DELETE revoked.
@@ -67,7 +68,7 @@ export function resolveAdminDbPassword(env: NodeJS.ProcessEnv = process.env): st
 export const ROLE_PRIVILEGE_SQL: readonly string[] = [
   `DO $$ BEGIN
      IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${APP_ROLE}') THEN
-       REVOKE ALL ON TABLE admins, admin_sessions, admin_password_history, admin_audit_log, it_renewals FROM ${APP_ROLE};
+       REVOKE ALL ON TABLE admins, admin_sessions, admin_password_history, admin_audit_log, it_renewals, admin_mfa_enrollment_codes FROM ${APP_ROLE};
        REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE platform_plans, platform_broadcasts FROM ${APP_ROLE};
        GRANT SELECT ON TABLE platform_plans, platform_broadcasts TO ${APP_ROLE};
        IF EXISTS (SELECT 1 FROM pg_class WHERE relname = 'pg_stat_statements') THEN

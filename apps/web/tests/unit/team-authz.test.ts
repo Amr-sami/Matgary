@@ -277,10 +277,10 @@ describe("SEC-28 — a push token cannot be taken over by another account", () =
     expect((await register(sameInstall.bearer)).status).toBe(409);
     expect((await tokenOwner()).user_id).toBe(fx.ownerId);
     // …only once they signed out on that install.
-    await db.execute(sql`
+    await (await import("@/lib/db")).withTenant(fx.tenantId, (tx) => tx.execute(sql`
       UPDATE auth_devices SET revoked_at = now(), revoked_reason = 'logout'
        WHERE user_id = ${fx.ownerId} AND install_id = ${d.install_id} AND revoked_at IS NULL
-    `);
+    `));
     expect((await register(sameInstall.bearer)).status).toBe(200);
     expect((await tokenOwner()).user_id).toBe(payroll.userId);
   });
