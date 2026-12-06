@@ -223,7 +223,15 @@ export async function deleteExpense(tenantId: string, id: string): Promise<boole
       })
       .from(expensesTable)
       .where(and(eq(expensesTable.tenantId, tenantId), eq(expensesTable.id, id)))
-      .limit(1);
+      .limit(1)
+      // Lock the expense BEFORE the supplier (audit 2026-12 follow-up):
+      //  - same order as materializeDueRecurringExpenses (template, then
+      //    supplier), so deleting a due template during a catch-up cannot
+      //    deadlock;
+      //  - a concurrent delete of the same row waits, then finds it gone and
+      //    returns false — before, every concurrent delete credited the
+      //    supplier again.
+      .for("update");
     if (!existing) return false;
 
     if (existing.supplierId) {
