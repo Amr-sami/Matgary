@@ -5,8 +5,8 @@ export type {
   RequestOptions,
   TokenStore,
 } from "./http";
-export { ApiError, classify } from "./errors";
-export type { ApiErrorKind } from "./errors";
+export { ApiError, classify, readValidationFields, VALIDATION_CODES } from "./errors";
+export type { ApiErrorKind, ValidationFieldIssue } from "./errors";
 export * from "./types";
 export * as auth from "./endpoints/auth";
 export * as me from "./endpoints/me";

@@ -35,6 +35,48 @@ export type ApiErrorKind =
   /** Anything unclassified — a proxy error page, a JSON parse failure. */
   | "unknown";
 
+/**
+ * One field the server rejected — the 400 contract of
+ * apps/web/lib/api/validation.ts:
+ *
+ *   { error: "VALIDATION_ERROR", message, fields: [{ path, code, min?, max?, decimals? }] }
+ *   { error: "INVALID_JSON", message }
+ *
+ * `path` is the dotted body path ("price", "lines.0.quantity"); `code` is a
+ * `common.validation.<CODE>` key. Older routes still answer `{ error: "<text>" }`
+ * — those carry no fields and keep working through `code` / `message`.
+ */
+export interface ValidationFieldIssue {
+  path: string;
+  code: string;
+  min?: number;
+  max?: number;
+  decimals?: number;
+}
+
+/** The typed field list of a 400 body, or [] for every other shape. */
+export function readValidationFields(payload: unknown): ValidationFieldIssue[] {
+  if (!payload || typeof payload !== "object") return [];
+  const raw = (payload as { fields?: unknown }).fields;
+  if (!Array.isArray(raw)) return [];
+  const out: ValidationFieldIssue[] = [];
+  for (const f of raw) {
+    if (!f || typeof f !== "object") continue;
+    const o = f as Record<string, unknown>;
+    const path = Array.isArray(o.path) ? o.path.map(String).join(".") : typeof o.path === "string" ? o.path : "";
+    if (typeof o.code !== "string" || !o.code) continue;
+    const issue: ValidationFieldIssue = { path, code: o.code };
+    if (typeof o.min === "number" && Number.isFinite(o.min)) issue.min = o.min;
+    if (typeof o.max === "number" && Number.isFinite(o.max)) issue.max = o.max;
+    if (typeof o.decimals === "number" && Number.isFinite(o.decimals)) issue.decimals = o.decimals;
+    out.push(issue);
+  }
+  return out;
+}
+
+/** Codes of the shared 400 contract. */
+export const VALIDATION_CODES = new Set(["VALIDATION_ERROR", "INVALID_JSON"]);
+
 export class ApiError extends Error {
   readonly kind: ApiErrorKind;
   /** The server's machine code, e.g. "TOKEN_REUSE_DETECTED". Null when offline. */
@@ -49,6 +91,11 @@ export class ApiError extends Error {
    * it through a typed helper (endpoints/auth.ts), not inline.
    */
   readonly body: unknown;
+  /**
+   * Field-level problems from a 400 VALIDATION_ERROR body ([] otherwise).
+   * Map them back to inputs by `path` (fieldIssue / fieldIssuesByPath).
+   */
+  readonly fields: readonly ValidationFieldIssue[];
 
   constructor(opts: {
     kind: ApiErrorKind;
@@ -65,6 +112,20 @@ export class ApiError extends Error {
     this.status = opts.status ?? null;
     this.retryAfterSec = opts.retryAfterSec ?? null;
     this.body = opts.body ?? null;
+    this.fields = readValidationFields(opts.body);
+  }
+
+  /** True for the shared 400 contract (VALIDATION_ERROR / INVALID_JSON). */
+  get isValidationContract(): boolean {
+    return this.code !== null && VALIDATION_CODES.has(this.code);
+  }
+
+  /** First issue whose path is `path` or starts with `path.`. */
+  fieldIssue(path: string): ValidationFieldIssue | null {
+    for (const f of this.fields) {
+      if (f.path === path || f.path.startsWith(`${path}.`)) return f;
+    }
+    return null;
   }
 
   /**

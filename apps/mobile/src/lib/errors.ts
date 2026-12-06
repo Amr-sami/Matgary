@@ -1,6 +1,7 @@
 import { ApiError } from "@matgary/api-client";
 
 import { t } from "@/i18n";
+import { validationErrorText } from "@/lib/server-validation";
 
 /**
  * Error copy for anything a screen shows the user.
@@ -92,6 +93,11 @@ export function errorText(error: unknown, fallback: string): string {
     default:
       break;
   }
+
+  // The shared 400 contract: rebuild the first field's sentence from its code
+  // in the app's locale (same copy as the inline client-side errors).
+  const contract = validationErrorText(error, t);
+  if (contract) return contract;
 
   // A 4xx with prose from the server — the older handlers' Arabic sentences,
   // a validation detail — is worth more than a generic line. Codes and

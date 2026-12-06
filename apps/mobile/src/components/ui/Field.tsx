@@ -36,6 +36,11 @@ interface FieldProps extends Omit<TextInputProps, "style"> {
    * so it lands at the reading end in both locales.
    */
   adornment?: string;
+  /**
+   * Inline, localised validation message under the box (danger colour, red
+   * border). Announced politely to screen readers; testID `<testID>-error`.
+   */
+  error?: string | null;
 }
 
 /**
@@ -72,7 +77,7 @@ const EYE_ICON = 20;
  * TextInput untouched so the login identifier can select-all on focus (see
  * login.tsx).
  */
-export function Field({ label, secure = false, ltr = false, adornment, ...props }: FieldProps) {
+export function Field({ label, secure = false, ltr = false, adornment, error, ...props }: FieldProps) {
   const [focused, setFocused] = useState(false);
   const [revealed, setRevealed] = useState(false);
   // Subscribe so a live language switch re-renders the alignment.
@@ -84,7 +89,14 @@ export function Field({ label, secure = false, ltr = false, adornment, ...props 
       <Text style={styles.label} testID={props.testID ? `${props.testID}-label` : undefined}>
         {label}
       </Text>
-      <View style={[styles.box, multiline && styles.boxMultiline, focused && styles.boxFocused]}>
+      <View
+        style={[
+          styles.box,
+          multiline && styles.boxMultiline,
+          focused && styles.boxFocused,
+          error ? styles.boxError : null,
+        ]}
+      >
         <TextInput
           {...props}
           secureTextEntry={secure && !revealed}
@@ -127,6 +139,15 @@ export function Field({ label, secure = false, ltr = false, adornment, ...props 
           </Pressable>
         ) : null}
       </View>
+      {error ? (
+        <Text
+          style={styles.error}
+          accessibilityLiveRegion="polite"
+          testID={props.testID ? `${props.testID}-error` : undefined}
+        >
+          {error}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -155,6 +176,8 @@ const styles = StyleSheet.create({
   // start the text at the top.
   boxMultiline: { height: "auto", minHeight: 96, alignItems: "flex-start" },
   boxFocused: { borderColor: colors.accent },
+  boxError: { borderColor: colors.danger },
+  error: { fontFamily: fonts.regular, fontSize: 13, color: colors.danger, ...RTL_TEXT },
   input: {
     flex: 1,
     // Fill the box so a tap anywhere inside the border focuses the field; the

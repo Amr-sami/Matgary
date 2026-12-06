@@ -23,20 +23,12 @@
  * same string on both ends and the query cache keys line up.
  *
  * Mirrors apps/web/lib/validators/egypt.ts#normalizeEgyptPhone for Egyptian
- * mobiles. Imports nothing, so `node --test --experimental-strip-types` loads
- * it directly (see __tests__/customer-phone.test.ts).
+ * mobiles. Digit folding (٠-٩ and ۰-۹) is the shared domain normaliser, the
+ * same one the number parser uses (see __tests__/customer-phone.test.ts).
  */
+import { normalizeDigits } from "@matgary/domain/collections/normalize";
 
 const PERCENT_ESCAPE = /%[0-9a-fA-F]{2}/;
-
-/** Arabic-Indic (٠-٩) and Eastern Arabic-Indic (۰-۹) digits → ASCII. */
-function asciifyDigits(s: string): string {
-  return s.replace(/[٠-٩۰-۹]/g, (ch) => {
-    const code = ch.charCodeAt(0);
-    const base = code >= 0x06f0 ? 0x06f0 : 0x0660;
-    return String(code - base);
-  });
-}
 
 /**
  * Percent-decode a route param until it is stable — at most three rounds, so
@@ -66,7 +58,7 @@ export function decodeRouteParam(raw: string | string[] | undefined | null): str
  */
 export function toE164(raw: string | null | undefined): string | null {
   if (raw == null) return null;
-  const cleaned = asciifyDigits(String(raw))
+  const cleaned = normalizeDigits(String(raw))
     .replace(/^\s+/, "+")
     .replace(/[\s()\-_.]/g, "");
   if (cleaned.length === 0) return null;
