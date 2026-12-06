@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requirePermissionAudited } from "@/lib/api/auth-helpers";
 import { resolveBranchFilter } from "@/lib/api/branch-context";
 import { resolveRange, resolveSinceWindow } from "@/lib/api/list-window";
-import { listReturns, recordReturn } from "@/lib/repo/operations";
+import { listReturns, listSaleRefs, recordReturn } from "@/lib/repo/operations";
 import { fanoutEvent } from "@/lib/notifications/dispatch";
 
 export async function GET(req: NextRequest) {
@@ -24,6 +24,17 @@ export async function GET(req: NextRequest) {
   const data = range
     ? await listReturns(r.ctx.tenantId, filter.branchId, range.since, range.until)
     : await listReturns(r.ctx.tenantId, filter.branchId, resolveSinceWindow(req, { defaultDays: 60 }));
+  // ?withSale=1 (mobile returns screen, audit 2026-12 follow-up M2): attach
+  // the parent line's invoice number and unit price, so the list no longer
+  // needs a separate /api/sales download just to label and price its rows.
+  // Opt-in: the default response is unchanged.
+  if (req.nextUrl.searchParams.get("withSale") === "1") {
+    const refs = await listSaleRefs(r.ctx.tenantId, data.map((x) => x.saleId));
+    return NextResponse.json({
+      data: data.map((x) => ({ ...x, sale: refs.get(x.saleId) ?? null })),
+      branchId: filter.branchId,
+    });
+  }
   return NextResponse.json({ data, branchId: filter.branchId });
 }
 

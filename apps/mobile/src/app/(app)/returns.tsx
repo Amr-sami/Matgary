@@ -37,10 +37,12 @@ import { MIN_TOUCH, colors, elevation, fonts, radius, spacing } from "@/theme/to
  * range is sent as a coarse `days=` window and the exact [from, to] plus the
  * invoice search are applied here. There is nothing to paginate.
  *
- * A return row carries `saleId` but no invoice number or money value; both are
- * joined from /api/sales client-side (the same list the take-return picker
- * shows). Rows whose sale falls outside the sales window degrade to name +
- * qty + date.
+ * A return row carries `saleId` but no invoice number or money value. Audit
+ * 2026-12 follow-up (M2): the list asks the server for both (`withSale=1`)
+ * instead of downloading every sales line of the window + 90 days to join
+ * them here. The sales list itself (the take-return invoice picker) is
+ * fetched only once the picker is needed: the modal is open or a `?saleId=`
+ * preselect is pending — same query, same window, same picker as before.
  *
  * `?saleId=` (from a sales row's "return" action) preselects that line in the
  * take-return modal. If the line is not in the recent list it is fetched by id.
@@ -55,6 +57,9 @@ interface ReturnRow {
   returnedQuantity: number;
   returnDate: string;
   reason: string | null;
+  /** The parent line's invoice and unit price (`?withSale=1`); null when the
+   *  sale is gone. */
+  sale?: { invoiceId?: string; pricePerUnit: number } | null;
 }
 
 /** /api/sales rows carry these on top of SaleLine; the client type omits them. */
@@ -252,12 +257,16 @@ export default function ReturnsScreen() {
   const salesQuery = rangeDays === null ? "all=1" : `days=${Math.min(MAX_DAYS, Math.max(rangeDays, monthDays) + 90)}`;
 
   const q = useQuery({
-    queryKey: ["returns", returnsQuery],
-    queryFn: async () => (await api.request<ListEnvelope<ReturnRow>>(`/api/returns?${returnsQuery}`)).data ?? [],
+    queryKey: ["returns", returnsQuery, "withSale"],
+    queryFn: async () => (await api.request<ListEnvelope<ReturnRow>>(`/api/returns?${returnsQuery}&withSale=1`)).data ?? [],
   });
+  // `open` is declared with the modal state below; hoisted here because the
+  // picker's sales list only loads while the picker can be shown.
+  const [open, setOpen] = useState(false);
   const sales = useQuery({
     queryKey: ["sales", "for-returns", salesQuery],
     queryFn: async () => (await api.request<ListEnvelope<SaleRow>>(`/api/sales?${salesQuery}`)).data ?? [],
+    enabled: open || !!preselectId,
   });
   const saleById = useMemo(() => {
     const m = new Map<string, SaleRow>();
@@ -269,7 +278,7 @@ export default function ReturnsScreen() {
   const all = q.data ?? [];
   const monthRows = all.filter((r) => new Date(r.returnDate) >= monthStart);
   const amountOf = (r: ReturnRow) => {
-    const s = saleById.get(r.saleId);
+    const s = r.sale;
     return s ? r.returnedQuantity * s.pricePerUnit : null;
   };
   const monthTotal = monthRows.reduce((sum, r) => sum + (amountOf(r) ?? 0), 0);
@@ -279,13 +288,12 @@ export default function ReturnsScreen() {
     const d = new Date(r.returnDate);
     if (d < bounds.from || d > bounds.to) return false;
     if (!needle) return true;
-    const inv = saleById.get(r.saleId)?.invoiceId?.toLowerCase() ?? "";
+    const inv = r.sale?.invoiceId?.toLowerCase() ?? "";
     return inv.includes(needle) || r.productName.toLowerCase().includes(needle);
   });
   const rangeTotal = rows.reduce((sum, r) => sum + (amountOf(r) ?? 0), 0);
 
   // ---- take-return modal ---------------------------------------------------
-  const [open, setOpen] = useState(false);
   // The invoice being returned against, and how many of each line (by sale
   // line id) go back. A line missing from `qtys` returns 0.
   const [invoiceId, setInvoiceId] = useState<string | null>(null);
@@ -402,7 +410,7 @@ export default function ReturnsScreen() {
 
   const refresh = () => {
     void q.refetch();
-    void sales.refetch();
+    if (open || preselectId) void sales.refetch();
   };
 
   return (
@@ -467,7 +475,7 @@ export default function ReturnsScreen() {
       ) : (
         <View style={styles.list}>
           {rows.map((r) => {
-            const sale = saleById.get(r.saleId);
+            const sale = r.sale;
             const amount = amountOf(r);
             return (
               <View key={r.id} style={styles.row} testID="returns-row">

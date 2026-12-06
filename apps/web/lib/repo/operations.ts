@@ -2046,6 +2046,33 @@ export async function listReturns(
   });
 }
 
+/**
+ * Invoice number and unit price of the sale lines behind a set of returns —
+ * the two fields the mobile returns list used to join from a 90-day-wider
+ * /api/sales download (audit 2026-12 follow-up, M2). Same conversions as
+ * rowToSale (invoiceId null → absent, pricePerUnit → Number). Tenant-scoped.
+ */
+export async function listSaleRefs(
+  tenantId: string,
+  saleIds: string[],
+): Promise<Map<string, { invoiceId?: string; pricePerUnit: number }>> {
+  const out = new Map<string, { invoiceId?: string; pricePerUnit: number }>();
+  const ids = Array.from(new Set(saleIds));
+  if (ids.length === 0) return out;
+  return withTenant(tenantId, async (tx) => {
+    for (let i = 0; i < ids.length; i += 5000) {
+      const rows = await tx
+        .select({ id: sales.id, invoiceId: sales.invoiceId, pricePerUnit: sales.pricePerUnit })
+        .from(sales)
+        .where(and(eq(sales.tenantId, tenantId), inArray(sales.id, ids.slice(i, i + 5000))));
+      for (const r of rows) {
+        out.set(r.id, { invoiceId: r.invoiceId ?? undefined, pricePerUnit: Number(r.pricePerUnit) });
+      }
+    }
+    return out;
+  });
+}
+
 export interface RecordReturnInput {
   saleId: string;
   productId: string;
