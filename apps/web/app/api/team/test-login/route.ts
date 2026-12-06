@@ -9,6 +9,7 @@ import { rateLimit } from "@/lib/ratelimit";
 import { logActivity } from "@/lib/repo/activity";
 import { canManageMember } from "@/lib/repo/team";
 import type { Permission } from "@/lib/permissions";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 // Owner-only diagnostic: given a login email + password, tell the owner
 // EXACTLY what would happen if the employee tried to log in — distinguishing
@@ -63,7 +64,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
 
   const email = normalize(parsed.data.email);

@@ -115,7 +115,7 @@ export function fieldErrors(error: z.ZodError): FieldError[] {
   return error.issues.map(issueToFieldError);
 }
 
-function localeOf(req?: Request): Locale {
+export function localeOf(req?: Request): Locale {
   const cookie = req?.headers.get("cookie") ?? "";
   const m = new RegExp(`(?:^|;\\s*)${LOCALE_COOKIE}=(ar|en)`).exec(cookie);
   if (m) return m[1] as Locale;

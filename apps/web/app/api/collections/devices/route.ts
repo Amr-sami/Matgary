@@ -75,7 +75,7 @@ export async function POST(req: NextRequest) {
   const rl = await checkTenantRateLimit(r.ctx.tenantId, "write.default");
   if (!rl.ok) return rl.response;
   const parsed = deviceCreateSchema.safeParse(body ?? {});
-  if (!parsed.success) return invalidRequest(parsed.error);
+  if (!parsed.success) return invalidRequest(parsed.error, req);
 
   try {
     const d = parsed.data;

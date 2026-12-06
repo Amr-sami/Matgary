@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePermissionWithBranch } from "@/lib/api/auth-helpers";
 import { addAttributeValue } from "@/lib/repo/catalog-admin";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 const schema = z.object({
   key: z
@@ -23,7 +24,7 @@ export async function POST(
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   const result = await addAttributeValue(r.ctx.tenantId, r.ctx.branchId, id, parsed.data);
   if (!result) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });

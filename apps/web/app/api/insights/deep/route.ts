@@ -15,6 +15,7 @@ import {
   loadProductDrillDown,
   searchDrillableProducts,
 } from "@/lib/repo/insights-deep";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -77,10 +78,7 @@ export async function GET(req: NextRequest) {
     q: req.nextUrl.searchParams.get("q") ?? undefined,
   });
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "invalid query" },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
   const { report, from, to, branchId, productId, q } = parsed.data;
 

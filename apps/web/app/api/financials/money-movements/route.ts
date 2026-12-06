@@ -15,6 +15,7 @@ import {
   isMoneyMovementKind,
   listMoneyMovements,
 } from "@/lib/finance/money-movement-mutations";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 const listQuery = z.object({
   from: z.string().datetime().optional(),
@@ -66,10 +67,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "invalid_body" },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
 
   if (!isMoneyMovementKind(parsed.data.kind)) {

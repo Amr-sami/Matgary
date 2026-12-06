@@ -8,6 +8,7 @@ import {
   type ImportContext,
 } from "@/lib/repo/product-import";
 import { logActivity } from "@/lib/repo/activity";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 export const runtime = "nodejs";
 
@@ -41,10 +42,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "بيانات غير صالحة" },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
 
   const ctx: ImportContext = {

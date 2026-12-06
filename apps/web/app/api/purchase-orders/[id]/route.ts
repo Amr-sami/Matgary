@@ -8,6 +8,7 @@ import {
   updatePurchaseOrderNotes,
 } from "@/lib/repo/purchase-orders";
 import { redactPurchaseOrderItems } from "@/lib/finance/visibility";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 export async function GET(
   _req: NextRequest,
@@ -36,7 +37,7 @@ export async function PATCH(
   const body = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   if (parsed.data.notes !== undefined) {
     await updatePurchaseOrderNotes(r.ctx.tenantId, id, parsed.data.notes);

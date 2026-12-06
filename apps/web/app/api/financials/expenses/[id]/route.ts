@@ -8,6 +8,7 @@ import { requirePermission } from "@/lib/api/auth-helpers";
 import { auditFinancial } from "@/lib/finance/audit";
 import { updateFinanceExpense } from "@/lib/finance/expense-mutations";
 import { uuidShape } from "@/lib/finance/uuid-shape";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 const idSchema = uuidShape;
 
@@ -41,10 +42,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   const body = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "invalid_body" },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
 
   // Empty patch is a client bug — return 400 rather than silently succeeding.

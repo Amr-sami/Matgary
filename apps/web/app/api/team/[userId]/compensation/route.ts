@@ -8,6 +8,7 @@ import {
 } from "@/lib/repo/payroll";
 import { logActivity } from "@/lib/repo/activity";
 import { getManagedMember } from "@/lib/repo/team";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 // SEC-11 / A2-07 — salary data is payroll data: read and write need
 // `manage_payroll` (manage_team alone no longer exposes it), the employee
@@ -82,10 +83,7 @@ export async function POST(
   const body = await req.json().catch(() => null);
   const parsed = postSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0].message },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
   let row: Awaited<ReturnType<typeof createCompensation>>;
   try {

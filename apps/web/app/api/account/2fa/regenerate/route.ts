@@ -6,6 +6,7 @@ import {
   TotpRateLimitedError,
 } from "@/lib/repo/account-security";
 import { logActivity } from "@/lib/repo/activity";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 const schema = z.object({
   password: z.string().min(1).max(128),
@@ -23,10 +24,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0].message },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
   try {
     const recoveryCodes = await regenerateRecoveryCodes(

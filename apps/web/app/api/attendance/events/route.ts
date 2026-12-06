@@ -10,6 +10,7 @@ import { fanoutEvent } from "@/lib/notifications/dispatch";
 import { withTenant } from "@/lib/db";
 import { users as usersTable, tenantMembers } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 const TYPES = ["check_in", "check_out"] as const;
 const SOURCES = ["manual", "geofence", "qr", "manager_attest"] as const;
@@ -32,10 +33,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = postSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0].message },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
   try {
     const event = await recordAttendanceEvent(r.ctx.tenantId, {

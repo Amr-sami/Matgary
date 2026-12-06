@@ -7,6 +7,7 @@ import {
   PurchaseOrderConflictError,
   type PurchaseOrderStatus,
 } from "@/lib/repo/purchase-orders";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 const STATUS_VALUES = ["draft", "received", "cancelled"] as const;
 
@@ -50,7 +51,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   try {
     const result = await createPurchaseOrder(r.ctx.tenantId, {

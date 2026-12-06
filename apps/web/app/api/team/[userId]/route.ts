@@ -16,6 +16,7 @@ import { logActivity } from "@/lib/repo/activity";
 import { bustBranchAllowListCache } from "@/lib/api/branch-context";
 import { withTenant } from "@/lib/db";
 import { branches } from "@/lib/db/schema";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 const patchSchema = z.object({
   displayName: z.string().min(1).max(80).optional(),
@@ -40,7 +41,7 @@ export async function PATCH(
   const body = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   // SEC-11 — only the owner changes permissions; a non-owner manager may
   // only touch members it strictly out-ranks (never itself, never another

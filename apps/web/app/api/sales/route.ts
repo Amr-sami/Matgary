@@ -16,6 +16,7 @@ import { isDomainError, domainErrorBody } from "@/lib/errors";
 import { checkTenantRateLimit } from "@/lib/api/tenant-rate-limit";
 import { seesCost, stripCost } from "@/lib/finance/visibility";
 import { saleAuthorityFor } from "@/lib/sales/exceptions";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 export async function GET(req: NextRequest) {
   const r = await requireTenant();
@@ -111,7 +112,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = recordSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   // Customer phone normalises to canonical +20 form, exactly as
   // /api/sales/cart does, so every reader keyed on customer_phone (the

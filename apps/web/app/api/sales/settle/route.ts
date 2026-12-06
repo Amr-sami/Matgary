@@ -15,6 +15,7 @@ import {
   requestFingerprint,
   validateIdempotencyKey,
 } from "@/lib/api/idempotency";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -67,10 +68,7 @@ export async function POST(req: NextRequest) {
 
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "INVALID" },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
 
   // Normalise the phone the same way recordCartSale does so the lookup

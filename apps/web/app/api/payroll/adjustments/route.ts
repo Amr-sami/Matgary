@@ -20,6 +20,7 @@ import {
 } from "@/lib/repo/payroll-periods";
 import { uuidShape } from "@/lib/finance/uuid-shape";
 import { parseMonthParam } from "../_shared";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 const ADJUSTMENT_KINDS = ["bonus", "deduction", "advance_repayment", "correction"] as const;
 
@@ -74,10 +75,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "invalid_body" },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
   const { employeeId, month, kind, amount, reason } = parsed.data;
 

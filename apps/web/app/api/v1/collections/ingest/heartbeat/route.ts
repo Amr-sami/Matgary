@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
   if (!auth.ok) return auth.response;
   const body = await req.json().catch(() => null);
   const parsed = heartbeatSchema.safeParse(body);
-  if (!parsed.success) return invalidRequest(parsed.error);
+  if (!parsed.success) return invalidRequest(parsed.error, req);
   if (parsed.data.platform !== auth.dev.platform) {
     return errorResponse("INVALID_REQUEST", 400, { path: "platform", message: "not this device's platform" });
   }

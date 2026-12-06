@@ -60,7 +60,7 @@ export async function PATCH(req: NextRequest) {
   const rl = await checkTenantRateLimit(r.ctx.tenantId, "write.default");
   if (!rl.ok) return rl.response;
   const parsed = settingsPatchSchema.safeParse(body);
-  if (!parsed.success) return invalidRequest(parsed.error);
+  if (!parsed.success) return invalidRequest(parsed.error, req);
   const b = await settingsBranch(r.ctx, req.nextUrl.searchParams.get("branchId"));
   if (!b.ok) return b.response;
 

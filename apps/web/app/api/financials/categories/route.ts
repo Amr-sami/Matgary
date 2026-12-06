@@ -13,6 +13,7 @@ import {
   CategorySlugConflictError,
   createCustomCategory,
 } from "@/lib/finance/category-mutations";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 const createSchema = z.object({
   parentId: z.string().uuid(),
@@ -37,10 +38,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "invalid_body" },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
 
   try {

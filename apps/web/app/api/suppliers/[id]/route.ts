@@ -7,6 +7,7 @@ import {
   SupplierConflictError,
   updateSupplier,
 } from "@/lib/repo/suppliers";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 export async function GET(
   _req: NextRequest,
@@ -38,7 +39,7 @@ export async function PATCH(
   const body = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   const patch = { ...parsed.data };
   if (patch.email === "") patch.email = null;

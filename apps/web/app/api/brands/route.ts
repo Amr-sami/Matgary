@@ -9,6 +9,7 @@ import { resolveBranchFilter } from "@/lib/api/branch-context";
 import { CATALOG_CACHE, cacheHeaders } from "@/lib/api/cache-headers";
 import { listBrands } from "@/lib/repo/catalog";
 import { addBrand } from "@/lib/repo/catalog-admin";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 export async function GET(req: NextRequest) {
   const r = await requireTenant();
@@ -39,7 +40,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   const result = await addBrand(r.ctx.tenantId, r.ctx.branchId, {
     name: parsed.data.name,

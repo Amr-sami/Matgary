@@ -19,6 +19,7 @@ import {
   InventoryCountConflictError,
   upsertLine,
 } from "@/lib/repo/inventory-counts";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 const putSchema = z.object({
   countedQty: z.number().int().min(0).max(1_000_000),
@@ -36,7 +37,7 @@ export async function PUT(
   const body = await req.json().catch(() => null);
   const parsed = putSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   try {
     const line = await upsertLine(r.ctx.tenantId, id, productId, {

@@ -7,6 +7,7 @@ import {
   listAllBroadcasts,
 } from "@/lib/admin/broadcasts";
 import { clientIpOrNull } from "@/lib/request-ip";
+import { legacyCodeValidationResponse } from "@/lib/api/validation-response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -57,10 +58,7 @@ export async function POST(req: NextRequest) {
   }
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: zodCodeFor(parsed.error.issues[0]) },
-      { status: 400 },
-    );
+    return legacyCodeValidationResponse(zodCodeFor(parsed.error.issues[0]), parsed.error, req);
   }
   // After mirroring, at least one title must be non-empty.
   if (!parsed.data.titleAr.trim() && !parsed.data.titleEn.trim()) {

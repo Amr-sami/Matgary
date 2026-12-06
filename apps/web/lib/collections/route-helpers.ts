@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import type { ZodError } from "zod";
 import { domainErrorBody, isDomainError } from "@/lib/errors";
 import { isUniqueViolation } from "@/lib/api/idempotency";
+import { fieldErrors, localeOf, validationMessage } from "@/lib/api/validation";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -18,13 +19,19 @@ export function isUuid(v: string | null | undefined): v is string {
 }
 
 /** Zod failure on the new routes: 400 {error:"INVALID_REQUEST", detail:{path, message}}
- *  (UPPER_SNAKE, not the raw zod message the older routes return). */
-export function invalidRequest(err: ZodError): NextResponse {
-  const issue = err.issues[0];
+ *  (UPPER_SNAKE, not the raw zod message the older routes return). Input-
+ *  validation pass: keeps the documented INVALID_REQUEST code and adds the
+ *  shared `message` + `fields` contract; `detail.message` is now the field
+ *  code (never zod's English text). */
+export function invalidRequest(err: ZodError, req?: Request): NextResponse {
+  const fields = fieldErrors(err);
+  const first = fields[0];
   return NextResponse.json(
     {
       error: "INVALID_REQUEST",
-      detail: { path: issue ? issue.path.map(String).join(".") : "", message: issue?.message ?? "invalid" },
+      message: first ? validationMessage(first, localeOf(req)) : "",
+      fields,
+      detail: { path: first?.path ?? "", message: first?.code ?? "INVALID" },
     },
     { status: 400 },
   );

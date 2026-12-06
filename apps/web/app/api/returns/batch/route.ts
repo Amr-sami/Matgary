@@ -10,6 +10,7 @@ import { requirePermissionAudited } from "@/lib/api/auth-helpers";
 import { domainErrorBody, isDomainError } from "@/lib/errors";
 import { fanoutEvent } from "@/lib/notifications/dispatch";
 import { recordReturns } from "@/lib/repo/operations";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,7 +35,7 @@ export async function POST(req: NextRequest) {
   if (!r.ok) return r.response;
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "invalid" }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   try {
     const result = await recordReturns(r.ctx.tenantId, parsed.data.items, parsed.data.reason);

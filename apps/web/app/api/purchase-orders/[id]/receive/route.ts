@@ -5,6 +5,7 @@ import {
   PurchaseOrderConflictError,
   receivePurchaseOrder,
 } from "@/lib/repo/purchase-orders";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 const schema = z.object({
   updateCost: z.boolean().optional(),
@@ -20,7 +21,7 @@ export async function POST(
   const body = await req.json().catch(() => ({}));
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   try {
     await receivePurchaseOrder(r.ctx.tenantId, id, {

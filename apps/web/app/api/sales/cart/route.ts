@@ -19,6 +19,7 @@ import {
   sameCart,
   validateIdempotencyKey,
 } from "@/lib/api/idempotency";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 const lineSchema = z.object({
   productId: z.string().uuid(),
@@ -136,7 +137,7 @@ export async function POST(req: NextRequest) {
 
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   // S7 guard (doc 02 S13): a bare POST with the flag and no Idempotency-Key
   // is refused outright. The key is client-minted, so it grants nothing —

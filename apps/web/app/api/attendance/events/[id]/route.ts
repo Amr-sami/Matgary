@@ -5,6 +5,7 @@ import {
   deleteAttendanceEvent,
   updateAttendanceEvent,
 } from "@/lib/repo/attendance-events";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 const TYPES = ["check_in", "check_out"] as const;
 
@@ -31,10 +32,7 @@ export async function PATCH(
   const body = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0].message },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
   const patch = {
     type: parsed.data.type,

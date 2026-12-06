@@ -7,6 +7,7 @@ import { tenants } from "@/lib/db/schema";
 import { scheduleDeletion } from "@/lib/repo/tenant-deletion";
 import { logActivity } from "@/lib/repo/activity";
 import { rateLimit } from "@/lib/ratelimit";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 const schema = z.object({
   confirmSlug: z.string().min(1).max(80),
@@ -50,10 +51,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0].message },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
   const rl = await rateLimit("account.delete", r.ctx.userId, {
     limit: DELETE_LIMIT,

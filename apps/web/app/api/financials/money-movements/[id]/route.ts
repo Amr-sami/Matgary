@@ -8,6 +8,7 @@ import { z } from "zod";
 import { requirePermission } from "@/lib/api/auth-helpers";
 import { auditFinancial } from "@/lib/finance/audit";
 import { updateMoneyMovement } from "@/lib/finance/money-movement-mutations";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 const idSchema = z.string().uuid();
 const patchSchema = z.object({
@@ -32,10 +33,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   const body = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "invalid_body" },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
   if (Object.keys(parsed.data).length === 0) {
     return NextResponse.json({ error: "empty_patch" }, { status: 400 });

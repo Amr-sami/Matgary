@@ -14,6 +14,7 @@ import {
 } from "@/lib/repo/settings";
 import { logActivity } from "@/lib/repo/activity";
 import { validateGreenApiBaseUrl } from "@/lib/whatsapp/green-api-url";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 // Multi-store: settings are per (tenant, branch). Reads + writes are scoped
 // to the active branch from the cookie context, so each branch shows its
@@ -147,7 +148,7 @@ export async function PATCH(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   // Defence in depth, independent of PERMISSION_ENFORCE_WRITES: in audit
   // mode the gate above logs and lets the request through, and the web

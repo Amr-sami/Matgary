@@ -7,6 +7,7 @@ import {
   patchAdmin,
 } from "@/lib/admin/admins";
 import { clientIpOrNull } from "@/lib/request-ip";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,10 +28,7 @@ export async function PATCH(
   const body = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "INVALID" },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
   try {
     await patchAdmin(r.session.adminId, id, parsed.data, {

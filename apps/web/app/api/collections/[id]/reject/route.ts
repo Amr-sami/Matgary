@@ -56,7 +56,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const rl = await checkTenantRateLimit(r.ctx.tenantId, "write.default");
   if (!rl.ok) return rl.response;
   const parsed = rejectSchema.safeParse(body);
-  if (!parsed.success) return invalidRequest(parsed.error);
+  if (!parsed.success) return invalidRequest(parsed.error, req);
 
   let customerPhone: string | null = null;
   if (parsed.data.customerPhone && parsed.data.customerPhone.trim() !== "") {

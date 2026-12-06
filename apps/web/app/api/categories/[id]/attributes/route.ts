@@ -6,6 +6,7 @@ import {
 } from "@/lib/api/auth-helpers";
 import { listAttributesForCategory } from "@/lib/repo/catalog";
 import { addAttribute } from "@/lib/repo/catalog-admin";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 export async function GET(
   _req: NextRequest,
@@ -39,7 +40,7 @@ export async function POST(
   const body = await req.json().catch(() => null);
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   const result = await addAttribute(r.ctx.tenantId, r.ctx.branchId, {
     categoryId: id,

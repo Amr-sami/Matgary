@@ -19,6 +19,7 @@ import {
 } from "@/lib/db/schema";
 import { requireTenant } from "@/lib/api/auth-helpers";
 import { insertActivityRow } from "@/lib/repo/activity";
+import { legacyCodeValidationResponse } from "@/lib/api/validation-response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -113,10 +114,7 @@ export async function POST(req: Request) {
   }
   const parsed = upsertSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: "INVALID_BODY", issue: parsed.error.issues[0]?.message },
-      { status: 400 },
-    );
+    return legacyCodeValidationResponse("INVALID_BODY", parsed.error, req);
   }
 
   // Verify the target user is a tenant member. No one gets a schedule for a

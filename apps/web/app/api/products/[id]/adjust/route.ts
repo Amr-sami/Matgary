@@ -8,6 +8,7 @@ import { fanoutEvent } from "@/lib/notifications/dispatch";
 import { withTenant } from "@/lib/db";
 import { products as productsTable } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 const schema = z.object({ delta: z.number().int() });
 
@@ -25,7 +26,7 @@ export async function POST(
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   try {
     // Multi-store: products belong to a single branch and carry their qty

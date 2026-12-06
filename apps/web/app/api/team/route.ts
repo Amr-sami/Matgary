@@ -13,6 +13,7 @@ import { ALL_PERMISSIONS, type Permission } from "@/lib/permissions";
 import { logActivity } from "@/lib/repo/activity";
 import { withTenant } from "@/lib/db";
 import { branches } from "@/lib/db/schema";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 export async function GET(req: NextRequest) {
   const r = await requirePermission("manage_team");
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   // SEC-11 — a non-owner manager cannot mint an account more powerful than
   // itself (it would know the password): only permissions it holds, and

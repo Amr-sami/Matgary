@@ -7,6 +7,7 @@ import { requireAdmin } from "@/lib/admin/permissions";
 import { logAuditEvent } from "@/lib/admin/audit";
 import { comparePassword } from "@/lib/admin/auth";
 import { clientIp } from "@/lib/request-ip";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,10 +51,7 @@ export async function PATCH(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "INVALID" },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
 
   const db = getAdminDb();

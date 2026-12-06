@@ -27,6 +27,7 @@ import {
   recordPendingAttempt,
 } from "@/lib/repo/subscriptions";
 import { logActivity } from "@/lib/repo/activity";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 const schema = z.object({
   plan: z.enum(PERIOD_PLAN_KEYS as [PeriodPlanKey, ...PeriodPlanKey[]]),
@@ -50,10 +51,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0].message },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
 
   // EasyKash is preferred when its keys are set; Paymob otherwise.

@@ -4,6 +4,7 @@ import { requireTenant } from "@/lib/api/auth-helpers";
 import { resolveBranchFilter } from "@/lib/api/branch-context";
 import { getInvoiceLines, getSalesHistory } from "@/lib/repo/sales-history";
 import { moneyVisibility, redactSalesHistory, seesCost, stripCost } from "@/lib/finance/visibility";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -79,7 +80,7 @@ export async function POST(req: NextRequest) {
   if (!filter.ok) return NextResponse.json({ error: filter.error }, { status: filter.status });
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "invalid request" }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   const b = parsed.data;
   if (!validTz(b.tz)) return NextResponse.json({ error: "invalid time zone" }, { status: 400 });

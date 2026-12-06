@@ -6,6 +6,7 @@ import { logActivity } from "@/lib/repo/activity";
 import { bustUserContextCache } from "@/lib/auth";
 import { bumpTokenVersion } from "@/lib/repo/account-security";
 import { rateLimit } from "@/lib/ratelimit";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 // 5 password changes / hour / user. Tight because this endpoint takes a
 // plaintext current password and bcrypt-compares — perfect target for
@@ -29,7 +30,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   const limit = await rateLimit("pwd.change", r.ctx.userId, {
     limit: PWD_CHANGE_LIMIT,

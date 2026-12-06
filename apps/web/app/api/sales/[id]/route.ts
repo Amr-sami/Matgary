@@ -5,6 +5,7 @@ import { getSaleById, updateSale, voidSale } from "@/lib/repo/operations";
 import { seesCost, stripCost } from "@/lib/finance/visibility";
 import { domainErrorBody, isDomainError } from "@/lib/errors";
 import { saleAuthorityFor } from "@/lib/sales/exceptions";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 // C20 — an id that cannot exist (not a uuid) and one that does not exist both
 // answer 404 NOT_FOUND. Without the uuid gate Postgres refuses the `id = $2`
@@ -52,7 +53,7 @@ export async function PATCH(
   const body = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   if (!(await getSaleById(r.ctx.tenantId, id))) return notFound();
   // "Sale missing" is pre-empted above. The only other refusals are the typed

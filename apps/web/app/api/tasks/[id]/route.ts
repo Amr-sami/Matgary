@@ -12,6 +12,7 @@ import {
 import { withTenant } from "@/lib/db";
 import { tasks } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 const patchSchema = z
   .object({
@@ -34,7 +35,7 @@ export async function PATCH(
   const body = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
 
   // Status changes are allowed by either the assignee or a manager.

@@ -20,6 +20,7 @@ import { requirePermissionWithBranch } from "@/lib/api/auth-helpers";
 import { rateLimit } from "@/lib/ratelimit";
 import { sendOutboundTemplate } from "@/lib/whatsapp/outbound";
 import { normalizePhone } from "@/lib/settings";
+import { validationBody } from "@/lib/api/validation-response";
 
 export const runtime = "nodejs";
 
@@ -50,7 +51,7 @@ export async function POST(req: Request) {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {
     return NextResponse.json(
-      { ok: false, error: parsed.error.issues[0].message },
+      { ok: false, ...validationBody(parsed.error, req) },
       { status: 400 },
     );
   }

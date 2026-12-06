@@ -5,6 +5,7 @@ import { requirePermissionWithBranch } from "@/lib/api/auth-helpers";
 import { getGreenApiCredentials } from "@/lib/repo/settings";
 import { rateLimit } from "@/lib/ratelimit";
 import { greenApiErrorMessage, greenApiPost } from "@/lib/whatsapp/green-api";
+import { validationBody } from "@/lib/api/validation-response";
 
 export const runtime = "nodejs";
 
@@ -48,7 +49,7 @@ export async function POST(req: Request) {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {
     return NextResponse.json(
-      { ok: false, error: parsed.error.issues[0].message },
+      { ok: false, ...validationBody(parsed.error, req) },
       { status: 400 },
     );
   }

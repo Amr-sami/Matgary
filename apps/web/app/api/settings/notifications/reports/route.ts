@@ -13,6 +13,7 @@ import { withTenant } from "@/lib/db";
 import { tenantReportSettings } from "@/lib/db/schema";
 import { requireTenant } from "@/lib/api/auth-helpers";
 import { logActivity } from "@/lib/repo/activity";
+import { legacyCodeValidationResponse } from "@/lib/api/validation-response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -107,10 +108,7 @@ export async function PATCH(req: Request) {
   }
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: "INVALID_BODY", issue: parsed.error.issues[0]?.message },
-      { status: 400 },
-    );
+    return legacyCodeValidationResponse("INVALID_BODY", parsed.error, req);
   }
 
   const [existing] = await withTenant(r.ctx.tenantId, (tx) =>

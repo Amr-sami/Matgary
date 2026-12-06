@@ -5,6 +5,7 @@ import {
   createStoreLocation,
   listStoreLocations,
 } from "@/lib/repo/attendance";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 export async function GET() {
   const r = await requirePermission("manage_team");
@@ -26,10 +27,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = postSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0].message },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
   const location = await createStoreLocation(r.ctx.tenantId, parsed.data);
   return NextResponse.json({ location }, { status: 201 });

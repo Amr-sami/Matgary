@@ -6,6 +6,7 @@ import {
   upsertAttendanceSettings,
 } from "@/lib/repo/attendance";
 import { logActivity } from "@/lib/repo/activity";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 export async function GET() {
   const r = await requirePermission("manage_team");
@@ -30,10 +31,7 @@ export async function PUT(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = putSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0].message },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
   const settings = await upsertAttendanceSettings(r.ctx.tenantId, parsed.data);
   logActivity({

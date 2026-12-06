@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requirePermission } from "@/lib/admin/permissions";
 import { BroadcastError, patchBroadcast } from "@/lib/admin/broadcasts";
 import { clientIpOrNull } from "@/lib/request-ip";
+import { legacyCodeValidationResponse } from "@/lib/api/validation-response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,10 +44,7 @@ export async function PATCH(
   }
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: zodCodeFor(parsed.error.issues[0]) },
-      { status: 400 },
-    );
+    return legacyCodeValidationResponse(zodCodeFor(parsed.error.issues[0]), parsed.error, req);
   }
   // If both title fields ended up empty after mirroring, that's an explicit
   // wipe — reject it the same way as POST.
