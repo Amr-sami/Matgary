@@ -19,35 +19,10 @@ import Dexie, { type Table } from "dexie";
 // without dropping data unless we explicitly tell it to. Keep changes
 // additive — schema removals require an explicit upgrade fn.
 
-export type OutboxStatus = "pending" | "syncing" | "synced" | "failed";
-
-export interface OutboxRow {
-  id?: number;
-  /** Type of mutation. Today: only "sale". Reserved for "return" /
-   *  "stock_adjust" etc. when those go offline-capable. */
-  type: "sale";
-  /** UUID generated client-side. Server uses it to dedupe replays so a
-   *  flaky sync that retries the same row never creates two charges. */
-  idempotencyKey: string;
-  /** Tenant + branch the row belongs to. Stored so a multi-store cashier
-   *  who switches branches mid-sync doesn't replay the wrong rows. */
-  tenantId: string;
-  branchId: string;
-  /** The exact JSON body the cart endpoint expects. */
-  payload: unknown;
-  status: OutboxStatus;
-  /** Wall-clock time the cashier rang up the sale (browser time). */
-  createdAt: number;
-  /** Best-effort sync attempt count for backoff + UI. */
-  attempts: number;
-  /** Last error message — surfaces on the offline-indicator tooltip. */
-  lastError?: string;
-  /** Server response body when status === "synced" (kept briefly so the UI
-   *  can confirm what landed before the row is purged). */
-  syncedResponse?: unknown;
-  /** Wall-clock time of the last status change. */
-  updatedAt: number;
-}
+// The outbox row shape and every rule about it live in outbox-core.ts
+// (SEC-07: identity binding, retry classification, leases, quarantine).
+import { migrateLegacyRow, type OutboxRow, type OutboxStatus } from "./outbox-core";
+export type { OutboxRow, OutboxStatus };
 
 export interface SnapshotRow {
   /** Composite key: `${tenantId}:${branchId}`. One snapshot per branch. */
@@ -77,6 +52,24 @@ class MatgaryOfflineDb extends Dexie {
       // Primary key on `key`; secondary on (tenantId, branchId) for cleanup.
       snapshot: "&key, [tenantId+branchId]",
     });
+    // v2 (SEC-07): rows are bound to tenant + user + session kind. Rows
+    // queued before that carry no user: they are QUARANTINED (never sent
+    // automatically, never deleted) and surface in the queue UI for an
+    // explicit decision. Stored server responses are dropped (they repeated
+    // the customer's details).
+    this.version(2)
+      .stores({
+        outbox: "++id, status, createdAt, [tenantId+branchId], [tenantId+userId]",
+        snapshot: "&key, [tenantId+branchId]",
+      })
+      .upgrade((tx) =>
+        tx
+          .table("outbox")
+          .toCollection()
+          .modify((row: OutboxRow) => {
+            migrateLegacyRow(row);
+          }),
+      );
   }
 }
 

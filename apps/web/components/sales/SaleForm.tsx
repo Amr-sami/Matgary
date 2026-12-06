@@ -31,7 +31,6 @@ import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency } from "@/lib/i18n/format";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { listRecentlySoldProductIds } from "@/lib/api/sales";
-import { useOffline } from "@/hooks/useOffline";
 import { invalidateAfterDecision, useCollectionsAccess } from "@/hooks/useCollections";
 import { useCollectionAccounts } from "@/hooks/useCollectionAccounts";
 import { TransferPanel } from "@/components/collections/TransferPanel";
@@ -277,12 +276,9 @@ export function SaleForm({
   // Digital collections (doc 15 spec 12 §4.3). With the feature off (or an
   // unknown / old server) the grid is exactly today's four chips.
   const queryClient = useQueryClient();
-  // Drain the offline outbox from the POS itself: its only other caller,
-  // OfflineIndicator, lives in components/layout/Header.tsx, which AppShell
-  // does not render — so a queued (e.g. digital) sale never synced on the
-  // web (doc 15 spec 12 §4.4, acceptance 4). Row claims are atomic, so a
-  // second drainer elsewhere stays safe.
-  useOffline();
+  // The offline outbox is drained (and its queue shown) by OfflineQueue,
+  // which AppShell renders on every page (SEC-07). A drain sends only the
+  // rows of the identity the server reports for this browser's session.
   const collections = useCollectionsAccess();
   const collectionsOn = collections.features.collections;
   const {
@@ -420,7 +416,7 @@ export function SaleForm({
       saleDate = parsed;
     }
 
-    if (!tenantId || !branchId) {
+    if (!tenantId || !branchId || !userId) {
       alert(t.errors.sessionMissing);
       return;
     }
@@ -428,7 +424,14 @@ export function SaleForm({
     setLoading(true);
     try {
       const result = await recordCartSaleOfflineAware(
-        { tenantId, branchId },
+        {
+          tenantId,
+          branchId,
+          userId,
+          // An admin acting as the owner is a different session from the
+          // owner's own: rows it queues never replay under the owner (SEC-07).
+          actor: session?.impersonation?.sessionId ? `imp:${session.impersonation.sessionId}` : "self",
+        },
         lines.map((l) => ({
           productId: l.product.id,
           quantity: l.quantity,

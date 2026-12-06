@@ -1,64 +1,72 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { counts, drainOutbox } from "@/lib/offline/outbox";
-import type { OutboxStatus } from "@/lib/offline/db";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSession } from "next-auth/react";
+import {
+  OUTBOX_CHANGED_EVENT,
+  drainOutbox,
+  readQueue,
+  type QueueView,
+} from "@/lib/offline/outbox";
+import { identityFromSession } from "@/lib/offline/outbox-core";
 
-// Single source of truth for the topbar offline indicator and any other
-// component that needs to show "X sales waiting to sync" or react to
-// connectivity changes.
+// State for the offline queue UI (components/offline/OfflineQueue.tsx, which
+// AppShell renders on every signed-in page — SEC-07).
 //
-// Triggers a drain on:
-//   - mount,
-//   - the browser `online` event,
-//   - tab focus / visibility change (covers the case where the laptop
-//     was suspended during the outage),
-//   - a slow polling tick (every 30s) as belt-and-braces.
+// Drains on mount, on `online`, on tab focus and every 30 s. A drain itself
+// asks the server who is signed in and sends only that identity's rows; the
+// session from useSession here only decides what the panel DISPLAYS.
 
 const SYNC_POLL_MS = 30_000;
 const REFRESH_POLL_MS = 5_000;
 
-function snapshot(): { online: boolean } {
-  return {
-    online: typeof navigator === "undefined" ? true : navigator.onLine,
-  };
-}
+const EMPTY: QueueView = { mine: [], legacy: [], otherAccounts: 0 };
 
 export function useOffline() {
-  const [online, setOnline] = useState<boolean>(snapshot().online);
-  const [outboxCounts, setCounts] = useState<Record<OutboxStatus, number>>({
-    pending: 0,
-    syncing: 0,
-    synced: 0,
-    failed: 0,
-  });
+  const { data: session, status } = useSession();
+  const me = useMemo(() => identityFromSession(session), [session]);
+  const [online, setOnline] = useState<boolean>(() =>
+    typeof navigator === "undefined" ? true : navigator.onLine,
+  );
+  const [queue, setQueue] = useState<QueueView>(EMPTY);
   const [syncing, setSyncing] = useState(false);
+  const syncingRef = useRef(false);
+  const meRef = useRef(me);
+  useEffect(() => {
+    meRef.current = me;
+  }, [me]);
 
-  const refreshCounts = useCallback(async () => {
+  const refresh = useCallback(async () => {
     try {
-      const c = await counts();
-      setCounts(c);
+      setQueue(await readQueue(meRef.current));
     } catch {
-      // IndexedDB unavailable (private mode in some browsers, etc.) —
-      // leave counts at zero and don't blow up.
+      // IndexedDB unavailable (private mode etc.): nothing queued here.
     }
   }, []);
 
   const sync = useCallback(async () => {
-    if (syncing) return;
+    if (syncingRef.current) return;
+    syncingRef.current = true;
     setSyncing(true);
     try {
       await drainOutbox();
-      await refreshCounts();
+    } catch {
+      /* the next tick retries */
     } finally {
+      syncingRef.current = false;
       setSyncing(false);
+      await refresh();
     }
-  }, [refreshCounts, syncing]);
+  }, [refresh]);
+
+  // Re-read when the displayed identity changes (sign-in / account switch).
+  useEffect(() => {
+    void refresh();
+  }, [me, refresh]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-
-    void refreshCounts();
+    if (status !== "authenticated") return;
     void sync();
 
     const onOnline = () => {
@@ -69,33 +77,37 @@ export function useOffline() {
     const onVisibility = () => {
       if (document.visibilityState === "visible") void sync();
     };
+    const onChanged = () => void refresh();
 
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
+    window.addEventListener(OUTBOX_CHANGED_EVENT, onChanged);
     document.addEventListener("visibilitychange", onVisibility);
-
     const syncTick = setInterval(() => void sync(), SYNC_POLL_MS);
-    const refreshTick = setInterval(() => void refreshCounts(), REFRESH_POLL_MS);
-
+    const refreshTick = setInterval(() => void refresh(), REFRESH_POLL_MS);
     return () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
+      window.removeEventListener(OUTBOX_CHANGED_EVENT, onChanged);
       document.removeEventListener("visibilitychange", onVisibility);
       clearInterval(syncTick);
       clearInterval(refreshTick);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [status, sync, refresh]);
 
+  const mineUnsent = queue.mine.filter((r) => r.status !== "synced");
   return {
     online,
     syncing,
-    counts: outboxCounts,
-    /** Pending + syncing — what the badge should show. */
-    queueDepth: outboxCounts.pending + outboxCounts.syncing,
-    /** Failed rows — owner should see + acknowledge. */
-    failedCount: outboxCounts.failed,
-    /** Manually trigger a drain (used by the indicator's "retry now" button). */
+    queue,
+    /** The signed-in user's rows still waiting to be sent. */
+    queueDepth: mineUnsent.filter((r) => r.status === "pending" || r.status === "syncing").length,
+    /** Rows the signed-in user must look at (refused, or flagged). */
+    failedCount: mineUnsent.filter((r) => r.status === "failed").length,
+    attentionCount: mineUnsent.filter((r) => r.status === "pending" && r.attention).length,
+    legacyCount: queue.legacy.length,
+    otherAccounts: queue.otherAccounts,
     sync,
+    refresh,
   };
 }
