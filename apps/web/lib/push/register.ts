@@ -13,67 +13,49 @@
 import { sql } from "drizzle-orm";
 
 import { withTenant } from "@/lib/db";
-import { pushTokens } from "@/lib/db/schema";
 import { logger } from "@/lib/logger";
+
+// SEC-28 (A2-14): every registration goes through push_token_claim
+// (migration 0079), which decides ownership in one statement:
+//   created    — a token nobody had
+//   refreshed  — the caller already owns it (bump last_seen_at, un-disable,
+//                keep the stored label when deviceName is omitted)
+//   reowned    — another user held it and the claim comes from the SAME app
+//                install (shared tablet: staff signed out, owner signed in),
+//                or from a known install for a legacy row with no install yet
+//   refused    — another user / tenant holds it from a different install:
+//                knowing a token no longer lets anyone take it over.
 
 export interface RegisterPushTokenInput {
   token: string;
   platform: "ios" | "android";
   deviceName?: string | null;
+  /** Server-derived (auth_devices.install_id of the caller's device row),
+   *  never taken from the request body. Null for a caller with no device. */
+  installId?: string | null;
 }
 
-/** Returns whether the cross-tenant re-own path was taken. */
+export type PushTokenClaim = "created" | "refreshed" | "reowned" | "refused";
+
 export async function registerPushToken(
   tenantId: string,
   userId: string,
   input: RegisterPushTokenInput,
-): Promise<{ reowned: boolean }> {
+): Promise<{ reowned: boolean; outcome: PushTokenClaim }> {
   const { token, platform } = input;
   const deviceName = input.deviceName ?? null;
-  let reowned = false;
-  try {
-    await withTenant(tenantId, async (tx) => {
-      await tx
-        .insert(pushTokens)
-        .values({
-          tenantId,
-          userId,
-          expoToken: token,
-          platform,
-          deviceName,
-          lastSeenAt: new Date(),
-          disabledAt: null,
-        })
-        .onConflictDoUpdate({
-          target: pushTokens.expoToken,
-          set: {
-            tenantId,
-            userId,
-            platform,
-            deviceName: sql`coalesce(excluded.device_name, ${pushTokens.deviceName})`,
-            lastSeenAt: new Date(),
-            disabledAt: null,
-          },
-        });
-    });
-  } catch (err) {
-    if (!isCrossTenantConflict(err)) throw err;
-    await withTenant(tenantId, async (tx) => {
-      await tx.execute(
-        sql`select push_token_reown(${token}, ${tenantId}::uuid, ${userId}::uuid, ${platform}, ${deviceName})`,
-      );
-    });
-    reowned = true;
+  const installId = input.installId ?? null;
+  const outcome = await withTenant(tenantId, async (tx) => {
+    const rows = (await tx.execute(
+      sql`select push_token_claim(${token}, ${tenantId}::uuid, ${userId}::uuid, ${platform}, ${deviceName}, ${installId}) as outcome`,
+    )) as unknown as Array<{ outcome: PushTokenClaim }>;
+    const list = Array.isArray(rows) ? rows : ((rows as { rows?: Array<{ outcome: PushTokenClaim }> }).rows ?? []);
+    return (list[0]?.outcome ?? "refused") as PushTokenClaim;
+  });
+  if (outcome === "refused") {
+    logger.warn({ event: "push.token_claim_refused", tenantId, userId, platform });
+  } else {
+    logger.info({ event: "push.token_registered", tenantId, userId, platform, outcome });
   }
-  logger.info({ event: "push.token_registered", tenantId, userId, platform, reowned });
-  return { reowned };
-}
-
-/** Postgres surfaces the hidden-row conflict either as a unique violation
- *  (23505 — the index sees the row, the policy does not) or as an RLS
- *  violation (42501) when ON CONFLICT reaches the update path. */
-export function isCrossTenantConflict(err: unknown): boolean {
-  const e = err as { code?: string; cause?: { code?: string } } | null;
-  const code = e?.code ?? e?.cause?.code;
-  return code === "23505" || code === "42501";
+  return { reowned: outcome === "reowned", outcome };
 }

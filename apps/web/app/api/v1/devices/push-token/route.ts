@@ -3,7 +3,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 
 import { withTenant } from "@/lib/db";
-import { pushTokens } from "@/lib/db/schema";
+import { authDevices, pushTokens } from "@/lib/db/schema";
 import { requireTenant } from "@/lib/api/auth-helpers";
 import { EXPO_TOKEN_RE } from "@/lib/push/expo-push";
 import { registerPushToken } from "@/lib/push/register";
@@ -47,7 +47,31 @@ export async function POST(req: Request) {
     );
   }
   const { tenantId, userId } = auth.ctx;
-  await registerPushToken(tenantId, userId, parsed.data);
+  // SEC-28 — the install this caller signed in from, read from ITS OWN live
+  // auth_devices row (the access token's `did`), never from the body.
+  let installId: string | null = null;
+  if (auth.ctx.deviceId) {
+    const [d] = await withTenant(tenantId, (tx) =>
+      tx
+        .select({ installId: authDevices.installId })
+        .from(authDevices)
+        .where(
+          and(
+            eq(authDevices.id, auth.ctx.deviceId!),
+            eq(authDevices.userId, userId),
+            isNull(authDevices.revokedAt),
+          ),
+        )
+        .limit(1),
+    );
+    installId = d?.installId ?? null;
+  }
+  const { outcome } = await registerPushToken(tenantId, userId, { ...parsed.data, installId });
+  if (outcome === "refused") {
+    // Held by another account on a different install. Not an error the app
+    // can fix; it simply does not get this token's pushes.
+    return NextResponse.json({ error: "TOKEN_OWNED_ELSEWHERE" }, { status: 409 });
+  }
   return NextResponse.json({ ok: true });
 }
 
