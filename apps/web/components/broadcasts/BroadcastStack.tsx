@@ -5,6 +5,7 @@ import { useSession } from "next-auth/react";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { AlertCircle, AlertTriangle, Info, X } from "@/lib/icons";
 import { BroadcastModal } from "./BroadcastModal";
+import { setVisibleInterval } from "@/lib/visible-interval";
 
 type Severity = "info" | "warning" | "critical";
 
@@ -133,8 +134,8 @@ export function BroadcastStack() {
   useEffect(() => {
     if (status !== "authenticated") return;
     load();
-    const tid = setInterval(load, POLL_MS);
-    return () => clearInterval(tid);
+    // Visible tabs only (audit 2026-12, W5); refreshes on return.
+    return setVisibleInterval(load, POLL_MS);
   }, [status, load]);
 
   // Bucket: a critical broadcast that hasn't been modal-dismissed yet goes

@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { relativeTime } from "./format";
 import type { ConversationDTO, ConversationFilter } from "./types";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
+import { setVisibleInterval } from "@/lib/visible-interval";
 
 interface Props {
   activeId: string | null;
@@ -80,12 +81,12 @@ export function ConversationList({ activeId, onSelect, refreshSignal }: Props) {
   }, [filter, fetchPage, refreshSignal]);
 
   useEffect(() => {
-    const handle = setInterval(() => {
+    // Visible tabs only (audit 2026-12, W5); refreshes on return.
+    return setVisibleInterval(() => {
       fetchPage({ append: false }).catch(() => {
         // ignore — UI keeps showing the last good list
       });
     }, POLL_MS);
-    return () => clearInterval(handle);
   }, [fetchPage]);
 
   const handleLoadMore = async () => {

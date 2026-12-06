@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useIsFocused } from "expo-router";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -216,8 +217,29 @@ export default function WhatsappScreen() {
 // ---------------------------------------------------------------------------
 // Inbox
 
+/**
+ * Poll only while this screen is focused (audit 2026-12, M4): the screen stays
+ * mounted behind other screens, and its 8–10 s polls kept running there. On
+ * regaining focus, refresh once at once so what the user sees is no staler
+ * than before. (App-in-background is already paused by React Query.)
+ */
+function usePollWhileFocused(ms: number, refetchAll: () => void): number | false {
+  const focused = useIsFocused();
+  const wasFocused = useRef(focused);
+  useEffect(() => {
+    if (focused && !wasFocused.current) refetchAll();
+    wasFocused.current = focused;
+  }, [focused, refetchAll]);
+  return focused ? ms : false;
+}
+
 function InboxView({ onSelect }: { onSelect: (id: string) => void }) {
   const insets = useSafeAreaInsets();
+  const qc = useQueryClient();
+  const listPoll = usePollWhileFocused(
+    LIST_POLL_MS,
+    useMemo(() => () => void qc.invalidateQueries({ queryKey: ["whatsapp", "conversations"] }), [qc]),
+  );
   const [filter, setFilter] = useState<ConversationFilter>("all");
   const [refreshing, setRefreshing] = useState(false);
 
@@ -238,7 +260,7 @@ function InboxView({ onSelect }: { onSelect: (id: string) => void }) {
       return api.request<ConversationsPage>(`/api/whatsapp/conversations?${params.toString()}`);
     },
     getNextPageParam: (last) => last.nextBefore ?? undefined,
-    refetchInterval: LIST_POLL_MS,
+    refetchInterval: listPoll,
   });
 
   const refreshInbox = () => {
@@ -413,6 +435,16 @@ function ThreadView({ conversationId, onBack }: { conversationId: string; onBack
   // covered band so the composer stays above the keys (0 on iOS).
   const keyboardInset = useKeyboardInset(insets.bottom);
   const qc = useQueryClient();
+  const threadPoll = usePollWhileFocused(
+    THREAD_POLL_MS,
+    useMemo(
+      () => () => {
+        void qc.invalidateQueries({ queryKey: ["whatsapp", "conversation", conversationId] });
+        void qc.invalidateQueries({ queryKey: ["whatsapp", "messages", conversationId] });
+      },
+      [qc, conversationId],
+    ),
+  );
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -423,7 +455,7 @@ function ThreadView({ conversationId, onBack }: { conversationId: string; onBack
       api.request<{ ok: boolean; conversation: ConversationDetailDTO }>(
         `/api/whatsapp/conversations/${conversationId}`,
       ),
-    refetchInterval: THREAD_POLL_MS,
+    refetchInterval: threadPoll,
   });
 
   const messages = useInfiniteQuery({
@@ -440,7 +472,7 @@ function ThreadView({ conversationId, onBack }: { conversationId: string; onBack
     getNextPageParam: (last) => last.nextBefore ?? undefined,
     // v5 refetches every loaded page in order; threads are one or two pages
     // of THREAD_PAGE, so this stays cheap and inbound replies land in ≤8s.
-    refetchInterval: THREAD_POLL_MS,
+    refetchInterval: threadPoll,
   });
 
   const refreshThread = () => {

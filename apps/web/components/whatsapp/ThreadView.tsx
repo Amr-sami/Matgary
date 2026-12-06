@@ -15,6 +15,7 @@ import { MessageBubble } from "./MessageBubble";
 import { windowDisplay } from "./format";
 import type { ConversationDetailDTO, MessageDTO } from "./types";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { setVisibleInterval } from "@/lib/visible-interval";
 
 interface Props {
   conversationId: string;
@@ -106,13 +107,13 @@ export const ThreadView = forwardRef<ThreadViewHandle, Props>(
     }, [conversationId, onChanged]);
 
     useEffect(() => {
-      const handle = setInterval(() => {
+      // Visible tabs only (audit 2026-12, W5); refreshes on return.
+      return setVisibleInterval(() => {
         void loadConversation();
         void loadMessages({}).catch(() => {
           // swallow — UI keeps showing the last good page
         });
       }, POLL_MS);
-      return () => clearInterval(handle);
     }, [loadConversation, loadMessages]);
 
     useImperativeHandle(

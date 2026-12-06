@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { setVisibleInterval } from "@/lib/visible-interval";
 
 export type TaskStatus = "open" | "in_progress" | "done" | "cancelled";
 export type TaskPriority = "low" | "normal" | "high";
@@ -67,11 +68,12 @@ export function useTasks() {
 
   useEffect(() => {
     refresh();
-    const t = setInterval(refresh, POLL_INTERVAL_MS);
+    // Visible tabs only (audit 2026-12, W5); the focus refresh is unchanged.
+    const stop = setVisibleInterval(refresh, POLL_INTERVAL_MS);
     const onFocus = () => refresh();
     window.addEventListener("focus", onFocus);
     return () => {
-      clearInterval(t);
+      stop();
       window.removeEventListener("focus", onFocus);
     };
   }, [refresh]);
