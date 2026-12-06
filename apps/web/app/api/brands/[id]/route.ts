@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { domainErrorBody, isDomainError } from "@/lib/errors";
 import { requirePermissionAudited } from "@/lib/api/auth-helpers";
 import { deleteBrand, updateBrand } from "@/lib/repo/catalog-admin";
 import { validationErrorResponse } from "@/lib/api/validation";
@@ -28,7 +29,13 @@ export async function PATCH(
   if (!parsed.success) {
     return validationErrorResponse(parsed.error, req);
   }
-  if (!(await updateBrand(r.ctx.tenantId, id, parsed.data))) return notFound();
+  try {
+    if (!(await updateBrand(r.ctx.tenantId, id, parsed.data))) return notFound();
+  } catch (err) {
+    // L-C2: a foreign / unknown categoryId → 400.
+    if (isDomainError(err)) return NextResponse.json(domainErrorBody(err), { status: err.httpStatus });
+    throw err;
+  }
   return NextResponse.json({ ok: true });
 }
 

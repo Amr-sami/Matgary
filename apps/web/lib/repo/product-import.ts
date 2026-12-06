@@ -11,6 +11,9 @@ import {
 } from "@/lib/db/schema";
 import { bustCatalogCache } from "@/lib/repo/catalog";
 import { INT4_MAX, MONEY_STORAGE_MAX, parseIntegerInput, parseMoneyInput } from "@matgary/domain/validation/number-input";
+import { recordPriceChange } from "@/lib/sales/price-change-audit";
+import { toPiasters } from "@/lib/sales/exceptions";
+import { logActivity } from "@/lib/repo/activity";
 
 // Bulk product import — CSV-only for v1 (Excel users export-as-CSV).
 // Two modes:
@@ -337,6 +340,10 @@ export interface ImportContext {
   branchId: string;
   /** Recorded against product_history rows the import inserts. */
   actorUserId: string | null;
+  /** Second review L-C5 (SEC-09 write side): whether the caller holds
+   *  view_cost. Without it the cost_price column is ignored entirely — a
+   *  create gets no cost and an update keeps the stored one. Omitted = no. */
+  canWriteCost?: boolean;
 }
 
 export async function previewImport(
@@ -452,7 +459,10 @@ export async function previewImport(
       });
     }
 
-    const costPrice = num(raw.cost_price ?? "", true);
+    // L-C5: a caller without view_cost cannot set (or see the effect of)
+    // cost; the column is ignored rather than refused so a shared template
+    // still imports.
+    const costPrice = ctx.canWriteCost ? num(raw.cost_price ?? "", true) : null;
     if (costPrice != null && (!Number.isFinite(costPrice) || costPrice < 0)) {
       errs.push({
         row: rowNum,
@@ -567,6 +577,7 @@ export async function commitImport(
   let created = 0;
   let updated = 0;
   let failed = 0;
+  const priceChanges: Array<{ productId: string; name: string; from: number; to: number }> = [];
 
   await withTenant(ctx.tenantId, async (tx) => {
     for (const plan of preview.plans) {
@@ -579,13 +590,26 @@ export async function commitImport(
         if (r.productId) {
           // UPDATE existing product. Touch only the columns the import
           // set; null/undefined leaves them alone.
+          const [prior] = await tx
+            .select({ price: products.price })
+            .from(products)
+            .where(
+              and(
+                eq(products.tenantId, ctx.tenantId),
+                eq(products.id, r.productId),
+              ),
+            );
           await tx
             .update(products)
             .set({
               name: r.name,
               brand: r.brand,
               price: String(r.price),
-              costPrice: r.costPrice != null ? String(r.costPrice) : null,
+              // L-C5: an empty cost cell (or a caller without view_cost)
+              // keeps the stored cost — it is never wiped by an import.
+              ...(ctx.canWriteCost && r.costPrice != null
+                ? { costPrice: String(r.costPrice) }
+                : {}),
               quantity: r.quantity,
               lowStockThreshold: r.lowStockThreshold,
               supplier: r.supplier,
@@ -600,6 +624,24 @@ export async function commitImport(
               ),
             );
           updated += 1;
+          // M-2: list-price trail + restore-side check.
+          if (prior) {
+            await recordPriceChange(tx, {
+              tenantId: ctx.tenantId,
+              productId: r.productId,
+              oldPrice: prior.price,
+              newPrice: r.price,
+              audit: { actorUserId: ctx.actorUserId, source: "csv_import" },
+            });
+            if (toPiasters(prior.price) !== toPiasters(r.price)) {
+              priceChanges.push({
+                productId: r.productId,
+                name: r.name,
+                from: Number(prior.price),
+                to: Number(r.price),
+              });
+            }
+          }
           await tx.insert(productHistory).values({
             tenantId: ctx.tenantId,
             productId: r.productId,
@@ -617,7 +659,8 @@ export async function commitImport(
               brand: r.brand,
               quantity: r.quantity,
               price: String(r.price),
-              costPrice: r.costPrice != null ? String(r.costPrice) : null,
+              costPrice:
+                ctx.canWriteCost && r.costPrice != null ? String(r.costPrice) : null,
               lowStockThreshold: r.lowStockThreshold,
               sku: r.sku,
               tags: r.tags,
@@ -665,6 +708,20 @@ export async function commitImport(
   });
 
   await bustCatalogCache(ctx.tenantId);
+  // M-2: one activity row per list-price change, old → new (no cost here).
+  for (const c of priceChanges) {
+    logActivity({
+      tenantId: ctx.tenantId,
+      actorUserId: ctx.actorUserId,
+      action: "product.price_change",
+      category: "product",
+      entityType: "product",
+      entityId: c.productId,
+      entityLabel: c.name,
+      branchId: ctx.branchId,
+      metadata: { price: { from: c.from, to: c.to }, source: "csv_import" },
+    });
+  }
 
   return { ...preview, created, updated, failed };
 }

@@ -18,6 +18,7 @@ import type {
   ProcessedRow,
 } from "./adapters/types";
 import { parseBuffer, type ParsedSheet } from "./parse";
+import { CLOSED_IMPORT_STATUSES } from "./binding";
 
 /**
  * F10.1 — Import session service.
@@ -263,8 +264,33 @@ export async function replaceRows(opts: {
   tenantId: string;
   sessionId: string;
   rows: ProcessedRow[];
-}): Promise<void> {
-  await withTenant(opts.tenantId, async (tx) => {
+  /** The executor putting back a session IT claimed (status `importing`)
+   *  after an IMPORT_CHANGED refusal. Every other caller may only edit an
+   *  open session. */
+  releaseClaim?: boolean;
+}): Promise<boolean> {
+  // L-C1 (second review): the callers checked the status, then this reset it
+  // unconditionally in separate transactions, so an edit racing a confirm
+  // could reopen a claimed / completed session. The status check, the row
+  // swap and the status reset are now one transaction under a row lock on
+  // the session; claimImportSession's conditional UPDATE takes the same lock,
+  // so the two serialise. The HMAC rowsHash binding is unchanged: a confirm
+  // that claims after an edit still fails IMPORT_CHANGED.
+  const counts = summarise(opts.rows);
+  return withTenant(opts.tenantId, async (tx) => {
+    const [session] = await tx
+      .select({ status: aiImportSessions.status })
+      .from(aiImportSessions)
+      .where(
+        and(
+          eq(aiImportSessions.id, opts.sessionId),
+          eq(aiImportSessions.tenantId, opts.tenantId),
+        ),
+      )
+      .for("update");
+    if (!session) return false;
+    const closed = CLOSED_IMPORT_STATUSES.has(session.status);
+    if (closed && !(opts.releaseClaim && session.status === "importing")) return false;
     await tx
       .delete(aiImportRows)
       .where(
@@ -289,13 +315,24 @@ export async function replaceRows(opts: {
         })),
       );
     }
-  });
-  const counts = summarise(opts.rows);
-  await updateSessionStatus({
-    tenantId: opts.tenantId,
-    sessionId: opts.sessionId,
-    status: computeStatus(counts),
-    counts,
+    await tx
+      .update(aiImportSessions)
+      .set({
+        status: computeStatus(counts),
+        updatedAt: new Date(),
+        rowCount: counts.rowCount,
+        validCount: counts.valid,
+        invalidCount: counts.invalid,
+        ambiguousCount: counts.ambiguous,
+        missingCount: counts.missing,
+      })
+      .where(
+        and(
+          eq(aiImportSessions.id, opts.sessionId),
+          eq(aiImportSessions.tenantId, opts.tenantId),
+        ),
+      );
+    return true;
   });
 }
 

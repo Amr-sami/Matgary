@@ -7,6 +7,7 @@
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { receiptInvoiceSchema } from "@/lib/whatsapp/receipt-invoice";
 import { type PdfInvoiceData } from "@/lib/pdfReceipt";
 import { requirePermissionWithBranch } from "@/lib/api/auth-helpers";
 import { rateLimit } from "@/lib/ratelimit";
@@ -22,7 +23,8 @@ const WA_WINDOW_SEC = 60;
 const schema = z.object({
   phone: zText(40, 1),
   caption: zText(2000).optional().default(""),
-  invoice: z.unknown(),
+  // Malformed receipt → 400 (was a 500 from the PDF renderer).
+  invoice: receiptInvoiceSchema,
 });
 
 export async function POST(req: Request) {

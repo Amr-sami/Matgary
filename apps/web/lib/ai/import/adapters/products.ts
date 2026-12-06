@@ -597,7 +597,7 @@ async function executeRow(opts: {
     if (affected.length === 0) {
       return { ok: false, reason: "no_update_fields" };
     }
-    const ok = await updateProduct(ctx.tenantId, id, patch);
+    const ok = await updateProduct(ctx.tenantId, id, patch, { actorUserId: ctx.userId, source: "ai_import" });
     if (!ok) return { ok: false, reason: "update_failed" };
     // Post-verify with the same scope and shape as listProducts (one row).
     const [after] = await getProductsByIds(ctx.tenantId, null, [id]);

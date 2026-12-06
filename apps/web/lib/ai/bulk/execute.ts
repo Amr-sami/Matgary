@@ -100,7 +100,12 @@ export async function executeBulkPriceUpdate(
       continue;
     }
     try {
-      const ok = await updateProduct(pendingRow.tenantId, change.productId, { price: after });
+      const ok = await updateProduct(
+        pendingRow.tenantId,
+        change.productId,
+        { price: after },
+        { actorUserId: pendingRow.userId, source: "ai_bulk_price" },
+      );
       if (!ok) {
         failedN++;
         reasons.push({ productId: change.productId, code: "WRITE_FAILED", message: "update returned false" });

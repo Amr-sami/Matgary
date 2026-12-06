@@ -64,6 +64,10 @@ import { saveShopSettings } from "@/lib/repo/settings";
 
 const INTERNAL_BODY = "INTERNAL-ONLY-BODY-7f3a";
 
+// A well-formed receipt body (the routes validate its shape since the
+// second-review PoC sweep; the renderer itself is mocked here).
+const RECEIPT = { invoiceId: "INV-1", saleDate: "2026-01-01", lines: [{ productName: "x", quantity: 1, pricePerUnit: 1, subtotal: 1, lineDiscountAmount: 0 }], cartSubtotal: 1, orderDiscountAmount: 0, totalPrice: 1, shopName: "S", shopPhone: "0" };
+
 describe("validateGreenApiBaseUrl", () => {
   it.each([
     ["", "https://api.green-api.com"],
@@ -301,7 +305,7 @@ describe("routes", () => {
   it("send-pdf: multipart upload to the vetted host; 500 body not reflected", async () => {
     creds.value.url = "https://7105.api.greenapi.com";
     transport.mockResolvedValue({ status: 500, body: INTERNAL_BODY });
-    const res = await post(sendPdfPOST, { phone: "01000000000", invoice: { invoiceId: "INV-1", saleDate: "2026-01-01" } });
+    const res = await post(sendPdfPOST, { phone: "01000000000", invoice: RECEIPT });
     const text = await res.text();
     expect(res.status).toBe(502);
     expect(text).not.toContain(INTERNAL_BODY);
@@ -313,7 +317,7 @@ describe("routes", () => {
   it("send-pdf: a redirecting upstream is refused", async () => {
     creds.value.url = "https://api.green-api.com";
     transport.mockResolvedValue({ status: 307, body: "" });
-    const res = await post(sendPdfPOST, { phone: "01000000000", invoice: { invoiceId: "INV-1" } });
+    const res = await post(sendPdfPOST, { phone: "01000000000", invoice: RECEIPT });
     expect(await res.json()).toMatchObject({ ok: false, code: "UPSTREAM_REDIRECT" });
   });
 

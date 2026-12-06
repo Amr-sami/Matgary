@@ -38,7 +38,10 @@ export async function PATCH(req: NextRequest) {
   if (parsed.data.patch.costPrice !== undefined && !seesCost(r.ctx)) {
     return NextResponse.json({ error: "COST_FORBIDDEN" }, { status: 403 });
   }
-  await bulkUpdateProducts(r.ctx.tenantId, parsed.data.ids, parsed.data.patch);
+  await bulkUpdateProducts(r.ctx.tenantId, parsed.data.ids, parsed.data.patch, {
+    actorUserId: r.ctx.userId,
+    source: "product_bulk",
+  });
   return NextResponse.json({ ok: true });
 }
 

@@ -82,12 +82,14 @@ export const ACTION_LABELS: Record<string, string> = {
   "product.update": "تعديل منتج",
   "product.delete": "حذف منتج",
   "product.adjust": "تعديل مخزون",
+  "product.price_change": "تغيير سعر بيع منتج",
   "inventory_count.create": "بدء جرد مخزون",
   "inventory_count.confirm": "اعتماد جرد مخزون",
   "inventory_count.cancel": "إلغاء جرد مخزون",
   "sale.create": "تسجيل فاتورة",
   "sale.update": "تعديل فاتورة",
   "sale.void": "إلغاء فاتورة",
+  "sale.replay_held": "فاتورة أوفلاين محجوزة للمراجعة",
   "sale.mark_paid": "تأكيد دفع فاتورة",
   "expense.create": "تسجيل مصروف",
   "expense.delete": "حذف مصروف",
@@ -179,6 +181,10 @@ const FIELD_LABELS_AR: Record<string, string> = {
   latitude: "خط العرض",
   longitude: "خط الطول",
   accuracyM: "دقة الموقع (متر)",
+  listPrice: "سعر البيع",
+  costChange: "سعر التكلفة",
+  changeSource: "طريقة التعديل",
+  refusalCode: "السبب",
 };
 
 const FIELD_NAME_LABELS_AR: Record<string, string> = {
@@ -430,6 +436,31 @@ export function formatActivityDetails(
         out.push({ label: f.initialQuantity, value: formatNumber(m.quantity) });
       if (typeof m.price === "number")
         out.push({ label: f.price, value: formatNumber(m.price) });
+      return out;
+    }
+    // M-2 (second review): old → new list price on every price-change path.
+    // `costPrice` is only present for viewers with view_cost — GET
+    // /api/activity strips the key for everyone else.
+    case "product.price_change": {
+      const fromTo = (v: unknown): string | null => {
+        if (!v || typeof v !== "object") return null;
+        const o = v as { from?: unknown; to?: unknown };
+        const a = o.from == null ? "—" : formatNumber(o.from);
+        const b = o.to == null ? "—" : formatNumber(o.to);
+        return `${a} → ${b}`;
+      };
+      const price = fromTo(m.price);
+      if (price) out.push({ label: f.listPrice ?? f.price, value: price });
+      const cost = fromTo(m.costPrice);
+      if (cost) out.push({ label: f.costChange ?? "cost", value: cost });
+      if (m.source) out.push({ label: f.changeSource ?? f.source, value: String(m.source) });
+      return out;
+    }
+    // M-4: an offline replay the server refused for a missing permission.
+    case "sale.replay_held": {
+      if (m.invoiceId) out.push({ label: f.invoiceId, value: String(m.invoiceId) });
+      if (m.code) out.push({ label: f.refusalCode ?? "code", value: String(m.code) });
+      if (typeof m.total === "number") out.push({ label: f.total, value: formatNumber(m.total) });
       return out;
     }
     case "product.adjust": {

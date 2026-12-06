@@ -1,4 +1,5 @@
-import { ownsAttribute } from "./tenant-refs";
+import { ownsAttribute, ownsCategory } from "./tenant-refs";
+import { DomainError } from "@/lib/errors";
 import { and, asc, count, eq } from "drizzle-orm";
 import { withTenant } from "@/lib/db";
 import {
@@ -328,6 +329,11 @@ export async function addBrand(
   input: AddBrandInput,
 ): Promise<{ id: string }> {
   const result = await withTenant(tenantId, async (tx) => {
+    // L-C2 (second review): same foreign-key ownership rule as products —
+    // a foreign tenant's category id is refused (400), never stored.
+    if (input.categoryId && !(await ownsCategory(tx, tenantId, input.categoryId))) {
+      throw new DomainError("CATEGORY_NOT_FOUND", 400);
+    }
     const [created] = await tx
       .insert(brands)
       .values({
@@ -364,6 +370,10 @@ export async function updateBrand(
     const set: Record<string, unknown> = {};
     if (patch.name !== undefined) set.name = patch.name;
     if (patch.categoryId !== undefined) set.categoryId = patch.categoryId;
+    // L-C2: see addBrand.
+    if (patch.categoryId && !(await ownsCategory(tx, tenantId, patch.categoryId))) {
+      throw new DomainError("CATEGORY_NOT_FOUND", 400);
+    }
     const where = and(eq(brands.tenantId, tenantId), eq(brands.id, id));
     if (Object.keys(set).length === 0) {
       const [row] = await tx.select({ id: brands.id }).from(brands).where(where).limit(1);

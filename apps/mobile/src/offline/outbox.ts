@@ -597,6 +597,13 @@ async function runDrain(reason: DrainReason): Promise<DrainResult> {
             store.set({ paused: "auth", pausedAt: Date.now(), pausedCode: code, lastError: message ?? code });
             publish();
             return result;
+          case "held-for-review":
+            // M-4: kept (status failed, server code + text) for a person who
+            // holds the permission to re-send, or for an explicit discard.
+            markFailed(row.id, attempts, outcome.code, outcome.message || message, false);
+            result.failed += 1;
+            store.set({ lastError: outcome.message || message });
+            break;
           case "terminal-failure":
             markFailed(row.id, attempts, outcome.code ?? code, outcome.message || message, outcome.actionable);
             result.failed += 1;

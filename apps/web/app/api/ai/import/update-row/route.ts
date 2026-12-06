@@ -148,11 +148,19 @@ export async function POST(req: NextRequest) {
       ctx: adapterCtx,
       rowIndexes: new Set([rowIndex]),
     });
-    await replaceRows({
+    // L-C1: replaceRows re-checks the status under a row lock; a session
+    // claimed or closed since the check above is refused, not reopened.
+    const replaced = await replaceRows({
       tenantId: r.ctx.tenantId,
       sessionId,
       rows: revalidated,
     });
+    if (!replaced) {
+      return NextResponse.json(
+        { error: "SESSION_CLOSED", requestId },
+        { status: 409 },
+      );
+    }
 
     // Build a fresh editable block over the WHOLE session — the client uses
     // it to reconcile counts + status chips. Cheaper than refetching from

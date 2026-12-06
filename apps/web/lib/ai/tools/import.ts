@@ -238,7 +238,10 @@ export const applyImportCorrection: Tool = {
             rowIndexes: touchedIndexes,
           })
         : mutated;
-    await replaceRows({ tenantId: ctx.tenantId, sessionId, rows: revalidated });
+    // L-C1: the status re-check happens atomically inside replaceRows.
+    if (!(await replaceRows({ tenantId: ctx.tenantId, sessionId, rows: revalidated }))) {
+      return { ok: false, error: "SESSION_CLOSED" };
+    }
     return {
       ok: true,
       data: {

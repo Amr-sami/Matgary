@@ -95,6 +95,14 @@ const schema = z.object({
     .optional(),
 });
 
+/** M-4: refusals an offline replay is held for (see apps/mobile
+ *  src/offline/classify.ts PERMISSION_HOLD_CODES). */
+const REPLAY_HOLD_CODES: ReadonlySet<string> = new Set([
+  "PRICE_OVERRIDE_FORBIDDEN",
+  "BACKDATE_FORBIDDEN",
+  "OVERSELL_FORBIDDEN",
+]);
+
 export async function POST(req: NextRequest) {
   const r = await requirePermissionWithBranch("record_sales");
   if (!r.ok) return r.response;
@@ -251,6 +259,33 @@ export async function POST(req: NextRequest) {
     // confirms the sell-anyway sheet) — a cached 400 would answer that
     // corrected retry with the stale refusal for 24h.
     if (isDomainError(err)) {
+      // Second review M-4: an offline sale (goods already gone) refused for a
+      // permission the cashier lacks is held on the device for review; tell
+      // the owner too, so it never sits unnoticed in one till's queue.
+      if (
+        req.headers.get("X-Outbox-Replay") === "1" &&
+        REPLAY_HOLD_CODES.has(err.code)
+      ) {
+        logActivity({
+          tenantId: r.ctx.tenantId,
+          actorUserId: r.ctx.userId,
+          action: "sale.replay_held",
+          category: "sale",
+          entityType: "sale",
+          entityLabel: parsed.data.options?.invoiceId ?? null,
+          branchId: r.ctx.branchId,
+          metadata: {
+            code: err.code,
+            invoiceId: parsed.data.options?.invoiceId ?? null,
+            lineCount: parsed.data.lines.length,
+            total: Math.round(
+              parsed.data.lines.reduce((s, l) => s + l.quantity * l.pricePerUnit, 0) * 100,
+            ) / 100,
+            customDate: parsed.data.options?.customDate ?? null,
+            detail: err.detail ?? null,
+          },
+        });
+      }
       return NextResponse.json(domainErrorBody(err), { status: err.httpStatus });
     }
     // Truly unexpected — log and 500. Sentry breadcrumb already captured

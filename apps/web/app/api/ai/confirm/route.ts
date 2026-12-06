@@ -57,6 +57,7 @@ const ACTION_PERMISSION: Record<
   | "manage_expense_categories"
   | "manage_recurring_expenses"
   | "view_settings"
+  | "manage_whatsapp"
   | "manage_tasks"
   | "manage_payroll"
   | "manage_purchases"
@@ -84,9 +85,10 @@ const ACTION_PERMISSION: Record<
   create_finance_category: "manage_expense_categories",
   archive_finance_category: "manage_expense_categories",
   generate_recurring: "manage_recurring_expenses",
-  // Phase 12 — receipt settings staged update (owner-oriented; allow
-  // view_settings holders in addition to the owner bypass).
-  update_receipt_settings: "view_settings",
+  // Phase 12 — receipt settings staged update. L-C7 (second review): same
+  // permission as the REST write, PATCH /api/settings (manage_whatsapp);
+  // view_settings is read-only.
+  update_receipt_settings: "manage_whatsapp",
   // Tasks — mirror lib/repo/tasks.ts call sites (/api/tasks requires
   // manage_tasks for create / update / delete).
   create_task: "manage_tasks",

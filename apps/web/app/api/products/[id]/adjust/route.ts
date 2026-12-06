@@ -1,5 +1,6 @@
 import { publicErrorMessage } from "@/lib/api/safe-error";
 import { NextRequest, NextResponse } from "next/server";
+import { fieldErrorResponse } from "@/lib/api/validation-response";
 import { z } from "zod";
 import { requirePermissionWithBranch } from "@/lib/api/auth-helpers";
 import { adjustProductQuantity } from "@/lib/repo/catalog";
@@ -27,6 +28,11 @@ export async function POST(
   const r = await requirePermissionWithBranch("manage_inventory");
   if (!r.ok) return r.response;
   const { id } = await params;
+  // C20 class (second-review PoC): a non-uuid id made Postgres refuse the
+  // cast → 500. A malformed id is a 400 under the shared contract.
+  if (!z.string().uuid().safeParse(id).success) {
+    return fieldErrorResponse([{ path: "id", code: "INVALID_VALUE" }], req);
+  }
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {

@@ -20,6 +20,7 @@ import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { money, shortDate } from "@/lib/format";
 import { drainNow, retry, retryAllFailed, useOffline, useOutbox, type DrainResult, type OutboxItem } from "@/offline";
+import { PERMISSION_HOLD_CODES } from "@/offline/classify";
 import { isBranchMismatchRow } from "@/offline/branch-mismatch";
 import { useDevOffline } from "@/offline/dev-offline";
 import {
@@ -662,6 +663,8 @@ function errorCopy(item: OutboxItem): string | null {
     case "credentials":
       return t("mobile.sync.error.session");
   }
+  // M-4: "held for review" — names the permission and who can re-send it.
+  if (PERMISSION_HOLD_CODES.has(code)) return t(`mobile.sync.error.${code}`);
   if (KIND_CODES.has(code)) return t(`mobile.sync.error.${code}`);
   if (item.lastErrorText && /[؀-ۿ]/.test(item.lastErrorText)) return item.lastErrorText;
   return t("mobile.sync.error.unknown");
