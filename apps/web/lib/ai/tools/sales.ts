@@ -14,6 +14,8 @@ import { redactProfitOnRow, redactProfitOnRows, seesProfit } from "./_profit";
  *  or an explicit `from`/`to` ISO day pair (custom wins when both passed). */
 export const getSalesOverview: Tool = {
   name: "get_sales_overview",
+  // SEC-20: store revenue / mix — same gate as /api/insights/*.
+  requiredPermission: "view_insights",
   description:
     "Dashboard headline for the shop over a period — revenue, growth vs previous period, net profit, discounts, sales count, returns. Also returns the top 5 selling products of the window. Pass a `period` preset OR an explicit `from`+`to` ISO day pair (yyyy-mm-dd) for arbitrary ranges like 'from 1 October to 15 October'.",
   parameters: {
@@ -65,6 +67,8 @@ export const getSalesOverview: Tool = {
 /** Day-by-day revenue + sales count for a period. */
 export const getSalesTrend: Tool = {
   name: "get_sales_trend",
+  // SEC-20: store revenue / mix — same gate as /api/insights/*.
+  requiredPermission: "view_insights",
   description:
     "Day-by-day revenue + sales count for a period so you can describe whether the shop is trending up, flat or down. Pass a `period` preset OR an explicit `from`+`to` ISO day pair for arbitrary ranges.",
   parameters: {

@@ -11,6 +11,7 @@ import { logActivity } from "@/lib/repo/activity";
 import { fanoutEvent } from "@/lib/notifications/dispatch";
 import { checkTenantRateLimit } from "@/lib/api/tenant-rate-limit";
 import { jsonWithEtag } from "@/lib/api/etag";
+import { seesCost, stripCost } from "@/lib/finance/visibility";
 
 export async function GET(req: NextRequest) {
   const r = await requireTenant();
@@ -24,7 +25,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: filter.error }, { status: filter.status });
   }
 
-  const data = await listProducts(r.ctx.tenantId, filter.branchId);
+  const all = await listProducts(r.ctx.tenantId, filter.branchId);
+  // SEC-09: costPrice only for view_cost holders (owner implicit).
+  const data = seesCost(r.ctx) ? all : stripCost(all);
   // Intentionally NOT cached: product.quantity decrements on every sale
   // so any browser-side cache would show stale stock numbers across the
   // app within seconds of a sale being recorded. The ETag only lets a

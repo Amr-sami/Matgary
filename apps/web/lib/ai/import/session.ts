@@ -89,6 +89,12 @@ export async function ingestFile(input: IngestInput): Promise<IngestResult> {
   }
 
   // 2. Hash the file bytes for dedupe.
+  // SEC-20 — validate the parsed contents independently of the parser's own
+  // caps (lib/ai/import/parse.ts belongs to the dependency work): bounded
+  // rows, columns and cell length, so a crafted file cannot stage an
+  // oversized session or smuggle megabyte cells into ai_import_rows.
+  assertSheetWithinLimits(sheet);
+
   const fileHash = sha256(input.buffer);
 
   // 3. Classify. For F10.1 we only have a product adapter — the hint is
@@ -423,6 +429,40 @@ function computeStatus(counts: IngestResult["counts"]): AiImportSessionRow["stat
   }
   if (counts.valid === 0) return "needs_input";
   return "ready_for_preview";
+}
+
+export const IMPORT_MAX_ROWS = 5_000;
+export const IMPORT_MAX_COLUMNS = 60;
+export const IMPORT_MAX_CELL_CHARS = 1_000;
+export const IMPORT_MAX_HEADER_CHARS = 120;
+
+export function assertSheetWithinLimits(sheet: ParsedSheet): void {
+  if (sheet.rows.length === 0) {
+    throw new ImportError("EMPTY_SHEET", "The file has no data rows");
+  }
+  if (sheet.rows.length > IMPORT_MAX_ROWS) {
+    throw new ImportError("TOO_MANY_ROWS", `More than ${IMPORT_MAX_ROWS} rows`);
+  }
+  if (sheet.columns.length > IMPORT_MAX_COLUMNS) {
+    throw new ImportError("TOO_MANY_COLUMNS", `More than ${IMPORT_MAX_COLUMNS} columns`);
+  }
+  for (const c of sheet.columns) {
+    if (c.length > IMPORT_MAX_HEADER_CHARS) {
+      throw new ImportError("HEADER_TOO_LONG", `A column header exceeds ${IMPORT_MAX_HEADER_CHARS} characters`);
+    }
+  }
+  for (const row of sheet.rows) {
+    const keys = Object.keys(row);
+    if (keys.length > IMPORT_MAX_COLUMNS) {
+      throw new ImportError("TOO_MANY_COLUMNS", `More than ${IMPORT_MAX_COLUMNS} columns`);
+    }
+    for (const k of keys) {
+      const v = row[k];
+      if (typeof v === "string" && v.length > IMPORT_MAX_CELL_CHARS) {
+        throw new ImportError("CELL_TOO_LONG", `A cell exceeds ${IMPORT_MAX_CELL_CHARS} characters`);
+      }
+    }
+  }
 }
 
 function sha256(b: Buffer): string {

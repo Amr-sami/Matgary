@@ -70,32 +70,37 @@ describe("executeTool — permission gates", () => {
 });
 
 describe("tool registry invariants", () => {
-  it("every data tool has a required permission or opts in explicitly", () => {
-    // We don't force the invariant yet (sales/brands/payments are open to
-    // anyone with view_insights, which the route already gates on). What we
-    // DO want is to be sure no tool silently relies on the LLM's good
-    // behaviour for authorisation — the registry metadata is the audit trail.
+  it("every data tool declares a required permission (SEC-20: no exemptions)", () => {
+    // The five formerly route-gated read tools (sales overview/trend/
+    // comparison, top brands, payment mix) now declare view_insights: the
+    // chat route only checks use_ai_agent, so a custom set holding
+    // use_ai_agent without view_insights must not read store revenue.
     for (const t of DATA_TOOLS) {
-      // Known-open tools (gated by route-level view_insights permission only).
-      const ROUTE_GATED = new Set([
-        "get_sales_overview",
-        "get_sales_trend",
-        "get_top_brands",
-        "get_payment_mix",
-        // Phase B P1 W1.2 — same shape/sensitivity as get_sales_overview
-        // (period-vs-prior rollup). Gated by view_insights at the chat route.
-        "get_sales_comparison",
-      ]);
-      if (ROUTE_GATED.has(t.name)) continue;
       expect(t.requiredPermission, `${t.name} must declare a permission`).toBeDefined();
     }
+    const gated = Object.fromEntries(DATA_TOOLS.map((t) => [t.name, t.requiredPermission]));
+    for (const n of [
+      "get_sales_overview",
+      "get_sales_trend",
+      "get_top_brands",
+      "get_payment_mix",
+      "get_sales_comparison",
+    ]) {
+      expect(gated[n], n).toBe("view_insights");
+    }
+    expect(gated.get_payroll_summary).toBe("manage_payroll");
   });
 
-  it("render_* meta-tools do NOT require a permission (they do no I/O)", () => {
+  it("render_* meta-tools need no permission unless they read data server-side", () => {
     const renders = ALL_TOOLS.filter((t) => t.name.startsWith("render_"));
     expect(renders.length).toBeGreaterThan(0);
+    // These two build their numbers from the DB, not from model args.
+    const SERVER_BUILT: Record<string, string> = {
+      render_inventory_summary: "view_inventory",
+      render_sales_summary: "view_insights",
+    };
     for (const t of renders) {
-      expect(t.requiredPermission).toBeUndefined();
+      expect(t.requiredPermission, t.name).toBe(SERVER_BUILT[t.name]);
     }
   });
 

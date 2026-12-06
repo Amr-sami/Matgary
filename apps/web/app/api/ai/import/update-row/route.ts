@@ -14,6 +14,7 @@ import {
   loadSession,
   replaceRows,
 } from "@/lib/ai/import/session";
+import { CLOSED_IMPORT_STATUSES } from "@/lib/ai/import/binding";
 import { detectLocale } from "@/lib/ai/language";
 import { newRequestId, redactError } from "@/lib/ai/telemetry";
 
@@ -38,8 +39,11 @@ import { newRequestId, redactError } from "@/lib/ai/telemetry";
  *     only carries sessionId, rowIndex, and the fields to update.
  *   • Session status is NOT progressed here; execution still requires
  *     preview_import to stage the HMAC pending action and the user to
- *     confirm. Edits made after staging are picked up at execute time
- *     because executeImport re-loads the rows.
+ *     confirm. SEC-20: the pending action is bound to a hash of the
+ *     previewed rows, and replaceRows resets an `awaiting_confirmation`
+ *     session — so an edit after staging INVALIDATES the outstanding
+ *     confirmation (executeImport refuses it) and a new preview is needed.
+ *     The response says so via `previewInvalidated`.
  *   • Field values are DATA. Nothing in the submitted payload is executed
  *     as an instruction.
  */
@@ -51,7 +55,13 @@ const bodySchema = z.object({
   sessionId: z.string().uuid(),
   rowIndex: z.number().int().positive(),
   /** Cell values keyed by canonical field name. Server coerces + validates. */
-  fields: z.record(z.string(), z.unknown()),
+  // SEC-20: bounded keys and scalar values only (same caps as an upload).
+  fields: z
+    .record(
+      z.string().max(120),
+      z.union([z.string().max(1000), z.number().finite(), z.boolean(), z.null()]),
+    )
+    .refine((f) => Object.keys(f).length <= 60, "too many fields"),
 });
 
 export async function POST(req: NextRequest) {
@@ -93,12 +103,7 @@ export async function POST(req: NextRequest) {
       );
     }
     // Reject edits on a session that's already been executed.
-    if (
-      session.status === "completed" ||
-      session.status === "partially_completed" ||
-      session.status === "failed" ||
-      session.status === "importing"
-    ) {
+    if (CLOSED_IMPORT_STATUSES.has(session.status)) {
       return NextResponse.json(
         { error: "SESSION_CLOSED", status: session.status, requestId },
         { status: 409 },
@@ -184,6 +189,8 @@ export async function POST(req: NextRequest) {
     const res = NextResponse.json({
       block,
       updatedRowIndex: rowIndex,
+      // SEC-20: true when this edit voided a staged confirmation.
+      previewInvalidated: session.status === "awaiting_confirmation",
       requestId,
     });
     res.headers.set("X-Ai-Request-Id", requestId);

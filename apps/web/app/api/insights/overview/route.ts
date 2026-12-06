@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { moneyVisibility, redactMoney } from "@/lib/finance/visibility";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { requirePermission } from "@/lib/api/auth-helpers";
@@ -114,7 +115,13 @@ export async function GET(req: NextRequest) {
       window,
       branchFilter,
     );
-    return NextResponse.json({ ...data, branchId: branchFilter });
+    // SEC-10: profit + COGS need view_profit (lib/finance/visibility.ts).
+    const vis = moneyVisibility(r.ctx);
+    return NextResponse.json({
+      ...redactMoney(data, vis),
+      seesProfit: vis.profit,
+      branchId: branchFilter,
+    });
   } catch (err) {
     // Don't leak internal errors to the client; log for ops.
     console.error("[insights/overview] load failed:", err);

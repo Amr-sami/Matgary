@@ -10,6 +10,7 @@ import { StatCard } from "@/components/ui/StatCard";
 import { money } from "@/lib/format";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing } from "@/theme/tokens";
+import { moneyOrDash } from "@/lib/money-visibility";
 
 /**
  * Structured report body — matches the home-dashboard rhythm (2×2 StatCard
@@ -82,9 +83,9 @@ export function ReportBody({ overview }: { overview: ReportOverview }) {
         <View style={styles.gridRow}>
           <StatCard
             title={t("mobile.reports.kpi.netProfit")}
-            value={money(m.netProfit)}
+            value={moneyOrDash(m.netProfit)}
             icon={Coins}
-            color={m.netProfit >= 0 ? "success" : "danger"}
+            color={(m.netProfit ?? 0) >= 0 ? "success" : "danger"}
           />
           <StatCard
             title={t("mobile.reports.kpi.returns")}
@@ -177,10 +178,10 @@ export function ReportBody({ overview }: { overview: ReportOverview }) {
       {/* Comparison */}
       <Card title={t("mobile.reports.sections.comparison")}>
         <ComparisonRow label={t("mobile.reports.kpi.lastPeriod")} value={money(m.lastRevenue)} />
-        <ComparisonRow label={t("mobile.reports.kpi.grossProfit")} value={money(m.grossProfit)} />
+        <ComparisonRow label={t("mobile.reports.kpi.grossProfit")} value={moneyOrDash(m.grossProfit)} />
         <ComparisonRow
           label={t("mobile.reports.kpi.cogs")}
-          value={money(m.totalCostOfGoods)}
+          value={moneyOrDash(m.totalCostOfGoods)}
           last
         />
       </Card>

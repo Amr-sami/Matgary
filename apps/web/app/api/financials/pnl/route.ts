@@ -15,7 +15,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { requirePermission } from "@/lib/api/auth-helpers";
-import { can } from "@/lib/permissions";
+import { moneyVisibility, nullProfit } from "@/lib/finance/visibility";
 import {
   DEFAULT_REPORTING_TZ,
   isDatePresetKey,
@@ -62,21 +62,13 @@ export async function GET(req: NextRequest) {
   const source = await fetchPnLSource(r.ctx.tenantId, period);
   const pnl = computePnLFromSource(source);
 
-  const seesProfit = can(r.ctx, "view_profit");
+  const seesProfit = moneyVisibility(r.ctx).profit;
 
   // If the caller may not see profit, redact the derived profit/margin
-  // figures but keep revenue + expenses visible. The breakdown rows
-  // themselves don't reveal margin (they are category amounts).
-  const payload = seesProfit
-    ? pnl
-    : {
-        ...pnl,
-        grossProfit: null,
-        operatingProfit: null,
-        netProfit: null,
-        grossMargin: null,
-        netMargin: null,
-      };
+  // figures (and COGS, which is netSales − grossProfit) but keep revenue +
+  // expenses visible. The breakdown rows themselves don't reveal margin
+  // (they are category amounts). Central rule: lib/finance/visibility.ts.
+  const payload = seesProfit ? pnl : nullProfit(pnl);
 
   return NextResponse.json({
     data: payload,

@@ -19,10 +19,15 @@
 // `seesProfit: false` sibling tells the model it was redacted so it can tell
 // the user "your permission doesn't include profit" instead of inventing one.
 
+import { seesProfit as seesProfitCentral } from "@/lib/finance/visibility";
+
 import type { ToolContext } from "../context";
 
+// The rule itself lives in lib/finance/visibility.ts (SEC-10); this wrapper
+// keeps the tools' existing import. tools/_visibility.ts applies the same
+// rules again centrally to every read tool result.
 export function seesProfit(ctx: ToolContext): boolean {
-  return ctx.role === "owner" || ctx.permissions.includes("view_profit");
+  return seesProfitCentral(ctx);
 }
 
 /** Null out every profit-ish key on a plain object. Mutates in place; returns

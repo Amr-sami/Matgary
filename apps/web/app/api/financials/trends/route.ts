@@ -6,7 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { requirePermission } from "@/lib/api/auth-helpers";
-import { can } from "@/lib/permissions";
+import { moneyVisibility, nullProfit } from "@/lib/finance/visibility";
 import {
   DEFAULT_REPORTING_TZ,
   isDatePresetKey,
@@ -45,17 +45,10 @@ export async function GET(req: NextRequest) {
   });
 
   const { bucket, data } = await computeTrend(r.ctx.tenantId, period, q.bucket);
-  const seesProfit = can(r.ctx, "view_profit");
+  const seesProfit = moneyVisibility(r.ctx).profit;
 
-  const safeData = seesProfit
-    ? data
-    : data.map((p) => ({
-        ...p,
-        cogs: null,
-        grossProfit: null,
-        operatingProfit: null,
-        netProfit: null,
-      }));
+  // Central rule: lib/finance/visibility.ts (aggregate profit + COGS).
+  const safeData = seesProfit ? data : nullProfit(data);
 
   return NextResponse.json({
     bucket,

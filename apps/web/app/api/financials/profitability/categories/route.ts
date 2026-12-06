@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { requirePermission } from "@/lib/api/auth-helpers";
-import { can } from "@/lib/permissions";
+import { moneyVisibility, nullProfit } from "@/lib/finance/visibility";
 import {
   DEFAULT_REPORTING_TZ,
   isDatePresetKey,
@@ -42,14 +42,16 @@ export async function GET(req: NextRequest) {
     customTo: q.to,
   });
 
+  const seesProfit = moneyVisibility(r.ctx).profit;
+  // Ranking by a redacted figure would still leak it — fall back to revenue.
+  const sort =
+    !seesProfit && (q.sort === "grossProfit" || q.sort === "margin") ? "revenue" : q.sort;
   const rows = await computeCategoryProfitability(r.ctx.tenantId, period, {
-    sort: q.sort,
+    sort,
   });
 
-  const seesProfit = can(r.ctx, "view_profit");
-  const safeRows = seesProfit
-    ? rows
-    : rows.map((row) => ({ ...row, cogs: null, grossProfit: null, margin: null }));
+  // Category totals are aggregates (rule 1, lib/finance/visibility.ts).
+  const safeRows = seesProfit ? rows : nullProfit(rows);
 
   return NextResponse.json({
     data: safeRows,

@@ -7,6 +7,7 @@ import {
   PurchaseOrderConflictError,
   updatePurchaseOrderNotes,
 } from "@/lib/repo/purchase-orders";
+import { redactPurchaseOrderItems } from "@/lib/finance/visibility";
 
 export async function GET(
   _req: NextRequest,
@@ -17,7 +18,8 @@ export async function GET(
   const { id } = await params;
   const data = await getPurchaseOrder(r.ctx.tenantId, id);
   if (!data) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  return NextResponse.json({ data });
+  // SEC-09: line unit costs need view_cost or manage_purchases.
+  return NextResponse.json({ data: redactPurchaseOrderItems(data, r.ctx) });
 }
 
 const patchSchema = z.object({

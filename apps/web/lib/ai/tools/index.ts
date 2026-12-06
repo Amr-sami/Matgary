@@ -1,6 +1,7 @@
 import type { AgentContext } from "../context";
 import { toToolContext } from "../context";
 import type { AiBlock } from "../responses";
+import { redactToolResult, toolCostGateRefusal } from "./_visibility";
 
 import { getTopBrands } from "./brands";
 import { findCustomer, getCustomerDetails, getTopCustomers } from "./customers";
@@ -314,6 +315,10 @@ export async function executeTool(
       reason: `Missing permission: ${tool.requiredPermission}`,
     };
   }
+  // SEC-20: tools whose whole answer is cost (inventory valuation at cost,
+  // supplier price history) need the cost permission as well.
+  const costRefusal = toolCostGateRefusal(ctx, name);
+  if (costRefusal) return costRefusal;
 
   let args: Record<string, unknown>;
   try {
@@ -323,7 +328,10 @@ export async function executeTool(
   }
 
   try {
-    return await tool.handler(toToolContext(ctx), args);
+    // SEC-20: one central money-visibility pass over every read tool's
+    // answer (lib/finance/visibility.ts rules), so a tool that forgets its
+    // own redaction still cannot hand the model cost or profit.
+    return redactToolResult(ctx, name, await tool.handler(toToolContext(ctx), args));
   } catch (err) {
     console.error(`[ai/tools] ${name} failed`, err);
     return {

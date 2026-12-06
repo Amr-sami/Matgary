@@ -19,6 +19,8 @@ import {
  */
 export const getSalesComparison: Tool = {
   name: "get_sales_comparison",
+  // SEC-20: store revenue / mix — same gate as /api/insights/*.
+  requiredPermission: "view_insights",
   description:
     "Compare sales in a target period against the matching prior period of the same length. Use for 'this month vs last month', 'this week vs last week', 'did sales improve'. Pass `period` preset OR explicit `from`+`to`. Returns current total, previous total, growth %, and a day-aligned series. The prior window is auto-computed — do NOT pass it.",
   parameters: {

@@ -12,6 +12,7 @@ import { compact, countLabel, dayMonth, money } from "@/lib/format";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, MIN_TOUCH, radius, spacing } from "@/theme/tokens";
 import { t, useLocale } from "@/i18n";
+import { moneyOrDash } from "@/lib/money-visibility";
 
 /**
  * Port of apps/web/components/insights/deep/DeepDive.tsx — the "تحليل معمّق"
@@ -673,8 +674,8 @@ function ProductDetail({ data }: { data: ProductData }) {
         <Metric label={t("app.insights.deep.product.metric.units")} value={String(totals.unitsSold)} />
         <Metric label={t("app.insights.deep.product.metric.transactions")} value={String(totals.transactions)} />
         <Metric label={t("app.insights.deep.product.metric.aov")} value={money(totals.aov)} />
-        <Metric label={t("app.insights.deep.product.metric.gross")} value={money(totals.grossProfit)} />
-        <Metric label={t("app.insights.deep.product.metric.margin")} value={percent(totals.margin)} />
+        <Metric label={t("app.insights.deep.product.metric.gross")} value={moneyOrDash(totals.grossProfit)} />
+        <Metric label={t("app.insights.deep.product.metric.margin")} value={totals.margin == null ? "—" : percent(totals.margin)} />
       </View>
       {daily.length === 0 ? (
         <Text style={styles.muted}>{t("app.insights.deep.product.emptyDaily")}</Text>

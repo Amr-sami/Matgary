@@ -167,7 +167,10 @@ export function ProductTableRow({
           <span className="text-text-secondary">-</span>
         )}
       </td>
-      <td className={cn(cellPad, "text-sm")}>{formatCurrency(stockValue, locale)}</td>
+      <td className={cn(cellPad, "text-sm")}>
+        {/* SEC-09: no costPrice for callers without view_cost → "—", not 0. */}
+        {product.costPrice === undefined ? "—" : formatCurrency(stockValue, locale)}
+      </td>
       <td className={cn(cellPad, "text-xs text-text-secondary whitespace-nowrap")}>
         {updatedAtLabel}
       </td>

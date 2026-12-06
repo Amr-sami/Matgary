@@ -285,7 +285,7 @@ function ReportBody({ overview, locale, t, from }: { overview: ReportOverview; l
           title={t.kpi.netProfit}
           value={money(m.netProfit)}
           icon={TrendingUp}
-          color={m.netProfit >= 0 ? "success" : "danger"}
+          color={(m.netProfit ?? 0) >= 0 ? "success" : "danger"}
         />
         <StatCard title={t.kpi.returns} value={String(m.totalReturns)} icon={RotateCcw} color="danger" />
         <StatCard title={t.kpi.expenses} value={money(m.totalExpenses)} icon={Wallet} color="danger" />

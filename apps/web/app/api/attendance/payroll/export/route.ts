@@ -4,7 +4,8 @@ import { computePeriodGross } from "@/lib/repo/payroll";
 import { listTeamMembers } from "@/lib/repo/team";
 
 export async function GET(req: NextRequest) {
-  const r = await requirePermission("manage_team");
+  // Per-employee gross pay: manage_payroll, like /api/payroll/* (audit B6).
+  const r = await requirePermission("manage_payroll");
   if (!r.ok) return r.response;
 
   const url = new URL(req.url);

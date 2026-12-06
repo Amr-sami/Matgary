@@ -10,7 +10,15 @@ function escapeCsv(value: unknown): string {
   return s;
 }
 
-export function productsToCsv(products: Product[]): string {
+/**
+ * `includeCost` (SEC-09): false drops the cost, unit-profit and margin
+ * columns — callers without view_cost receive no costPrice from the API, and
+ * a 0 cost would export a fake 100 % margin.
+ */
+export function productsToCsv(products: Product[], includeCost = true): string {
+  const COST_COLS = new Set([6, 7, 8]);
+  const keep = <T,>(cols: T[]): T[] =>
+    includeCost ? cols : cols.filter((_, i) => !COST_COLS.has(i));
   const headers = [
     "الاسم",
     "الصنف",
@@ -33,7 +41,7 @@ export function productsToCsv(products: Product[]): string {
     const cost = p.costPrice || 0;
     const profit = p.price - cost;
     const margin = p.price > 0 ? (profit / p.price) * 100 : 0;
-    return [
+    return keep([
       p.name,
       CATEGORY_LABELS[p.category],
       GENDER_LABELS[p.gender],
@@ -50,9 +58,9 @@ export function productsToCsv(products: Product[]): string {
       p.location || "",
       p.createdAt.toISOString(),
       p.updatedAt.toISOString(),
-    ].map(escapeCsv).join(",");
+    ]).map(escapeCsv).join(",");
   });
-  return "﻿" + [headers.join(","), ...rows].join("\n");
+  return "﻿" + [keep(headers).join(","), ...rows].join("\n");
 }
 
 export function salesToCsv(sales: Sale[]): string {

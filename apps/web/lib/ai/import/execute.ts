@@ -15,7 +15,8 @@ import type { AiBlock, ImportResultBlock } from "../responses";
 
 import { getAdapter } from "./adapters/products";
 import type { ProcessedRow } from "./adapters/types";
-import { loadRows, loadSession, updateSessionStatus } from "./session";
+import { claimImportSession, importRowsHash } from "./binding";
+import { loadRows, loadSession, replaceRows, updateSessionStatus } from "./session";
 
 /**
  * F10.1 — Import execution.
@@ -71,7 +72,30 @@ export async function executeImport(input: ExecuteImportInput): Promise<ExecuteI
     return failed("OWNERSHIP_MISMATCH", pendingRow);
   }
 
+  // SEC-20 — the HMAC-covered params carry the hash of the rows the user
+  // previewed; a pending row without one predates the binding and is refused.
+  const expectedHash = (pendingRow.params as Record<string, unknown>).rowsHash;
+  if (typeof expectedHash !== "string" || expectedHash.length !== 64) {
+    return failed("IMPORT_NOT_BOUND", pendingRow);
+  }
+  // Single execution: atomically move awaiting_confirmation → importing.
+  // A replayed / second token, or a confirm after an edit (which resets the
+  // status), claims nothing.
+  const claimed = await claimImportSession({
+    tenantId: pendingRow.tenantId,
+    sessionId,
+    userId: pendingRow.userId,
+  });
+  if (!claimed) return failed("IMPORT_NOT_CONFIRMABLE", pendingRow);
+
   const rows = await loadRows({ tenantId: pendingRow.tenantId, sessionId });
+  if (importRowsHash(rows) !== expectedHash) {
+    // Rows changed between preview and confirm (an edit racing the claim).
+    // Put the session back to its row-derived status so a fresh preview can
+    // be staged; nothing was written.
+    await replaceRows({ tenantId: pendingRow.tenantId, sessionId, rows });
+    return failed("IMPORT_CHANGED", pendingRow);
+  }
   const adapter = getAdapter(session.entityType);
   const execRows = rows.filter((r) => r.action === "create" || r.action === "update");
 
@@ -288,7 +312,11 @@ function failed(reason: string, row: AiPendingActionRow): ExecuteImportResult {
         text:
           reason === "SESSION_NOT_FOUND"
             ? tr("import.sessionMissing", locale)
-            : reason,
+            : reason === "IMPORT_CHANGED" ||
+                reason === "IMPORT_NOT_CONFIRMABLE" ||
+                reason === "IMPORT_NOT_BOUND"
+              ? tr("import.changedAfterPreview", locale)
+              : reason,
       },
     ],
     debug: { reason },

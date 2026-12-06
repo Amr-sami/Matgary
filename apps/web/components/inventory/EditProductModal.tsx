@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useMoneyVisibility } from "@/lib/finance/use-money-visibility";
 import { Modal } from "../ui/Modal";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
@@ -37,6 +38,9 @@ export function EditProductModal({
   const [quantity, setQuantity] = useState(0);
   const [price, setPrice] = useState(0);
   const [costPrice, setCostPrice] = useState(0);
+  // SEC-09: callers without view_cost never get costPrice — hide the field
+  // and never send it (the server would drop it anyway; cost is kept).
+  const showCost = useMoneyVisibility().cost;
   const [lowStockThreshold, setLowStockThreshold] = useState(3);
   const [sku, setSku] = useState("");
   const [tags, setTags] = useState("");
@@ -84,7 +88,7 @@ export function EditProductModal({
         brand: brand.trim(),
         quantity: Number(quantity),
         price: Number(price),
-        costPrice: Number(costPrice),
+        ...(showCost ? { costPrice: Number(costPrice) } : {}),
         lowStockThreshold: Number(lowStockThreshold),
         sku: sku.trim(),
         // When a supplier is linked, clear the legacy free-text field so it
@@ -160,13 +164,15 @@ export function EditProductModal({
           min={0}
         />
 
-        <Input
-          label={t.fields.costPrice}
-          type="number"
-          value={costPrice}
-          onChange={(e) => setCostPrice(Number(e.target.value))}
-          min={0}
-        />
+        {showCost && (
+          <Input
+            label={t.fields.costPrice}
+            type="number"
+            value={costPrice}
+            onChange={(e) => setCostPrice(Number(e.target.value))}
+            min={0}
+          />
+        )}
 
         <Input
           label={t.fields.lowStockThreshold}

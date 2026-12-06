@@ -175,7 +175,7 @@ export function BranchComparisonReport({
                     r.margin >= 0 ? "" : "text-danger"
                   }`}
                 >
-                  {r.margin.toFixed(1)}%
+                  {r.margin == null ? "—" : `${r.margin.toFixed(1)}%`}
                 </td>
                 <td className="px-3 py-2 text-end tabular-nums text-text-secondary">
                   {formatCurrency(r.discounts, locale)}

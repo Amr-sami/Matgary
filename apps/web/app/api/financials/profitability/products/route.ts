@@ -1,12 +1,14 @@
 // GET /api/financials/profitability/products — product profitability.
-// Requires view_financials AND view_profit (profit numbers are redacted
-// otherwise). Uses historical costPriceAtSale snapshot.
+// Requires view_financials; per-product COGS / profit / margin also need
+// view_profit AND view_cost (they reveal unit cost — rule 3 in
+// lib/finance/visibility.ts) and are nulled otherwise. Uses historical
+// costPriceAtSale snapshot.
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { requirePermission } from "@/lib/api/auth-helpers";
-import { can } from "@/lib/permissions";
+import { moneyVisibility, redactUnitMoney } from "@/lib/finance/visibility";
 import {
   DEFAULT_REPORTING_TZ,
   isDatePresetKey,
@@ -47,25 +49,22 @@ export async function GET(req: NextRequest) {
     customTo: q.to,
   });
 
+  const vis = moneyVisibility(r.ctx);
+  // Ranking by a redacted figure would still leak it — fall back to revenue.
+  const sort =
+    !vis.unitProfit && (q.sort === "grossProfit" || q.sort === "margin") ? "revenue" : q.sort;
   const { rows, total } = await computeProductProfitability(r.ctx.tenantId, period, {
     search: q.search,
-    sort: q.sort,
+    sort,
     limit: q.limit,
     offset: q.offset,
   });
 
-  // view_profit redaction: hide cogs/grossProfit/margin from callers that
-  // only hold view_financials. Revenue + units sold remain visible so a
+  // Redaction: hide cogs/grossProfit/margin unless the caller holds
+  // view_profit AND view_cost. Revenue + units sold remain visible so a
   // store manager who tracks spend but not margin is still useful.
-  const seesProfit = can(r.ctx, "view_profit");
-  const safeRows = seesProfit
-    ? rows
-    : rows.map((row) => ({
-        ...row,
-        cogs: null,
-        grossProfit: null,
-        margin: null,
-      }));
+  const seesProfit = vis.unitProfit;
+  const safeRows = redactUnitMoney(rows, vis);
 
   return NextResponse.json({
     data: safeRows,

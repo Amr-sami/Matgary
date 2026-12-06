@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { moneyVisibility, redactMoney, redactUnitMoney } from "@/lib/finance/visibility";
 import { requirePermission } from "@/lib/api/auth-helpers";
 import {
   getAccessibleBranches,
@@ -112,6 +113,11 @@ export async function GET(req: NextRequest) {
     branchFilter = active?.branchId ?? null;
   }
 
+  // SEC-10: brand / branch totals are aggregates (view_profit); the product
+  // drill-down is per-product (view_profit AND view_cost). Central rule:
+  // lib/finance/visibility.ts.
+  const vis = moneyVisibility(r.ctx);
+
   try {
     switch (report) {
       case "compare": {
@@ -149,7 +155,7 @@ export async function GET(req: NextRequest) {
           );
         }
         const data = await loadBranchComparison(r.ctx.tenantId, window);
-        return NextResponse.json({ report, ...data });
+        return NextResponse.json({ report, ...redactMoney(data, vis), seesProfit: vis.profit });
       }
       case "brands": {
         const data = await loadBrandBreakdown(
@@ -157,7 +163,7 @@ export async function GET(req: NextRequest) {
           window,
           branchFilter,
         );
-        return NextResponse.json({ report, ...data });
+        return NextResponse.json({ report, ...redactMoney(data, vis), seesProfit: vis.profit });
       }
       case "product": {
         const data = await loadProductDrillDown(
@@ -169,7 +175,11 @@ export async function GET(req: NextRequest) {
         if (!data) {
           return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
         }
-        return NextResponse.json({ report, ...data });
+        return NextResponse.json({
+          report,
+          ...redactUnitMoney(data, vis),
+          seesProfit: vis.unitProfit,
+        });
       }
       case "product-search": {
         const data = await searchDrillableProducts(

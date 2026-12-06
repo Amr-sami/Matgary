@@ -10,6 +10,8 @@ import {
 
 export const getPaymentMix: Tool = {
   name: "get_payment_mix",
+  // SEC-20: store revenue / mix — same gate as /api/insights/*.
+  requiredPermission: "view_insights",
   description:
     "Totals per payment method (cash, instapay, wallet, card, deferred) over a period. Use when the user asks about payment preferences, cash share, deferred/credit sales. Pass a `period` preset OR an explicit `from`+`to` ISO day pair.",
   parameters: {

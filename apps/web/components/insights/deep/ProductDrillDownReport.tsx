@@ -122,12 +122,13 @@ export function ProductDrillDownReport({
       {
         label: t.metric.gross,
         value: formatCurrency(totals.grossProfit, locale),
-        tone: totals.grossProfit >= 0 ? "success" : "danger",
+        tone: (totals.grossProfit ?? 0) >= 0 ? "success" : "danger",
       },
       {
         label: t.metric.margin,
-        value: `${totals.margin.toFixed(1)}%`,
-        tone: totals.margin >= 0 ? undefined : "danger",
+        // SEC-10: null when the caller lacks view_profit + view_cost.
+        value: totals.margin == null ? "—" : `${totals.margin.toFixed(1)}%`,
+        tone: (totals.margin ?? 0) >= 0 ? undefined : "danger",
       },
     ] as Array<{
       label: string;

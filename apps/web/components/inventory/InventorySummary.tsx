@@ -4,6 +4,7 @@ import type { Product } from "@/lib/types";
 import { AlertTriangle, Package, PackageX, Wallet } from "@/lib/icons";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency } from "@/lib/i18n/format";
+import { useMoneyVisibility } from "@/lib/finance/use-money-visibility";
 
 interface InventorySummaryProps {
   products: Product[];
@@ -15,6 +16,8 @@ export function InventorySummary({ products, onFilterLow, onFilterOut }: Invento
   const dict = useDictionary();
   const locale = useLocale();
   const t = dict.app.inventory.summary;
+  // SEC-09: stock value is at cost — "—" for callers without view_cost.
+  const showCost = useMoneyVisibility().cost;
   const total = products.length;
   const outOfStock = products.filter((p) => p.quantity === 0).length;
   const lowStock = products.filter(
@@ -59,7 +62,7 @@ export function InventorySummary({ products, onFilterLow, onFilterOut }: Invento
       <Card
         icon={<Wallet className="w-5 h-5" />}
         label={t.stockValue}
-        value={formatCurrency(stockValue, locale)}
+        value={showCost ? formatCurrency(stockValue, locale) : "—"}
       />
     </div>
   );

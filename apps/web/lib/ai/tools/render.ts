@@ -480,6 +480,8 @@ export const renderComparison: Tool = {
  */
 export const renderInventorySummary: Tool = {
   name: "render_inventory_summary",
+  // SEC-20: reads the live catalogue — same gate as the inventory read tools.
+  requiredPermission: "view_inventory",
   description:
     "Show an inventory headline (total products, low-stock count, out-of-stock count, retail stock value, and up to a few urgent items). The server computes every number from the live catalog — you only ask for the block. Use for 'how's my stock', 'inventory summary', 'ملخص المخزون'.",
   parameters: {
@@ -516,6 +518,8 @@ export const renderInventorySummary: Tool = {
  */
 export const renderSalesSummary: Tool = {
   name: "render_sales_summary",
+  // SEC-20: store revenue — same gate as /api/insights/overview.
+  requiredPermission: "view_insights",
   description:
     "Show a sales headline (revenue, orders, AOV, trend vs previous period, top product) for the requested period. The server computes every number from the sales repo — you only pick the period. Use for 'how are sales today', 'مبيعات الأسبوع', 'شهر ازاي'.",
   parameters: {

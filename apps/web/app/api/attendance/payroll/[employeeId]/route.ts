@@ -6,7 +6,8 @@ export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ employeeId: string }> },
 ) {
-  const r = await requirePermission("manage_team");
+  // Per-employee gross pay: manage_payroll, like /api/payroll/* (audit B6).
+  const r = await requirePermission("manage_payroll");
   if (!r.ok) return r.response;
   const { employeeId } = await params;
   const url = new URL(req.url);
