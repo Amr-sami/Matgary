@@ -5,6 +5,7 @@ import { requirePermission } from "@/lib/api/auth-helpers";
 import { resolveBranchFilter } from "@/lib/api/branch-context";
 import {
   addTeamMember,
+  canGrantPermissions,
   listTeamMembers,
   TeamConflictError,
 } from "@/lib/repo/team";
@@ -49,6 +50,12 @@ export async function POST(req: NextRequest) {
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+  }
+  // SEC-11 — a non-owner manager cannot mint an account more powerful than
+  // itself (it would know the password): only permissions it holds, and
+  // never manage_team / manage_payroll / owner-granted keys.
+  if (!canGrantPermissions({ ...r.ctx }, parsed.data.permissions)) {
+    return NextResponse.json({ error: "CANNOT_GRANT_PERMISSIONS" }, { status: 403 });
   }
   // Multi-store: each staff member is locked to one branch. Validate the
   // branch exists in this tenant before insert — without this an attacker

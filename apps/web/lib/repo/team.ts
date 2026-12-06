@@ -3,8 +3,13 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { finishDeviceRevocations, revokeDevicesCreatedBy } from "@/lib/repo/collection-devices";
 import { users, tenantMembers, tenants } from "@/lib/db/schema";
-import type { Permission } from "@/lib/permissions";
-import { ALL_PERMISSIONS } from "@/lib/permissions";
+import type { Permission, PermissionPrincipal } from "@/lib/permissions";
+import { ALL_PERMISSIONS, OWNER_GRANTED_PERMISSIONS } from "@/lib/permissions";
+import {
+  bustUserContextCache,
+  finishUserRevocation,
+  revokeUserSessions,
+} from "@/lib/session-revocation";
 import { deleteTenantUpload } from "@/lib/uploads";
 import { normalizeEgyptPhone } from "@/lib/validators/egypt";
 
@@ -12,6 +17,127 @@ export class TeamConflictError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "TeamConflictError";
+  }
+}
+
+/** SEC-11 — the actor is not allowed to do this to this member. 403. */
+export class TeamForbiddenError extends Error {
+  code: string;
+  constructor(code: string) {
+    super(code);
+    this.name = "TeamForbiddenError";
+    this.code = code;
+  }
+}
+
+// ─── SEC-11: who may manage whom ─────────────────────────────────────────
+//
+// `manage_team` used to be a master key: its holder could grant itself any
+// permission, mint full-permission accounts, reset an admin-level peer's
+// password and log in as them. The rules now (documented choice — owner-only
+// for everything that changes what an account can DO or who can log in as
+// it; a store manager keeps day-to-day staff admin):
+//
+//   * Only the OWNER changes an existing member's permissions.
+//   * Only the OWNER resets another member's password.
+//   * A non-owner with `manage_team` may still add staff, edit profile
+//     fields, and remove staff — but only for members it strictly
+//     out-ranks: never itself, never another `manage_team` holder, and never
+//     anyone holding a permission the actor does not hold ("admin-level"
+//     accounts are protected).
+//   * A non-owner may create staff only with permissions it holds itself,
+//     and never `manage_team`, `manage_payroll` or an owner-granted key.
+//   * Compensation (salary) needs `manage_payroll` (route-level), and nobody
+//     but the owner edits their own.
+
+/** Keys only the owner may hand out. */
+export const OWNER_ONLY_GRANTS: readonly Permission[] = [
+  "manage_team",
+  "manage_payroll",
+  ...OWNER_GRANTED_PERMISSIONS,
+];
+
+export interface TeamActor extends PermissionPrincipal {
+  userId: string;
+}
+
+export interface ManagedMember {
+  userId: string;
+  role: string;
+  permissions: Permission[];
+}
+
+/** Read a member's role + permissions for an authorization decision. */
+export async function getManagedMember(
+  tenantId: string,
+  userId: string,
+): Promise<ManagedMember | null> {
+  const [m] = await db
+    .select({ role: tenantMembers.role, permissions: tenantMembers.permissions })
+    .from(tenantMembers)
+    .where(and(eq(tenantMembers.tenantId, tenantId), eq(tenantMembers.userId, userId)))
+    .limit(1);
+  if (!m) return null;
+  return { userId, role: m.role, permissions: (m.permissions ?? []) as Permission[] };
+}
+
+/** Pure: may `actor` edit / remove / test-login `target`? */
+export function canManageMember(actor: TeamActor, target: ManagedMember): boolean {
+  if (target.role === "owner") return false; // nobody manages the owner here
+  if (actor.role === "owner") return true;
+  if (target.userId === actor.userId) return false;
+  if (target.permissions.includes("manage_team")) return false;
+  return target.permissions.every((p) => actor.permissions.includes(p));
+}
+
+/** Pure: may `actor` grant exactly `perms` (on create)? */
+export function canGrantPermissions(actor: TeamActor, perms: readonly Permission[]): boolean {
+  if (actor.role === "owner") return true;
+  return perms.every((p) => !OWNER_ONLY_GRANTS.includes(p) && actor.permissions.includes(p));
+}
+
+/** A2-17 — a staff photo path must be one /api/uploads/team minted for THIS
+ *  tenant (`<tenantId>/<uuid>.<jpg|png|webp>`), never an arbitrary file in
+ *  the tenant's folder (product images live under `<tenantId>/products/`). */
+export function isTeamUploadPath(tenantId: string, p: string): boolean {
+  const re = /^([0-9a-f-]{36})\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$/i;
+  const m = re.exec(p);
+  return !!m && m[1].toLowerCase() === tenantId.toLowerCase();
+}
+
+function assertPhotoPaths(
+  tenantId: string,
+  input: { profilePhotoPath?: string | null; idPhotoPath?: string | null },
+): void {
+  for (const v of [input.profilePhotoPath, input.idPhotoPath]) {
+    if (v != null && v !== "" && !isTeamUploadPath(tenantId, v)) {
+      throw new TeamConflictError("مسار الصورة غير صالح");
+    }
+  }
+}
+
+function samePermissionSet(a: readonly string[], b: readonly string[]): boolean {
+  const sa = new Set(a);
+  const sb = new Set(b);
+  return sa.size === sb.size && [...sa].every((x) => sb.has(x));
+}
+
+/**
+ * Throw TeamForbiddenError unless `actor` may apply `patch` to `target`.
+ * A permissions field equal to the member's current set is not a change
+ * (clients resend it with profile edits).
+ */
+export function assertMayUpdateMember(
+  actor: TeamActor,
+  target: ManagedMember,
+  patch: { permissions?: Permission[] },
+): void {
+  if (!canManageMember(actor, target)) throw new TeamForbiddenError("CANNOT_MANAGE_MEMBER");
+  if (patch.permissions !== undefined && actor.role !== "owner") {
+    const clean = patch.permissions.filter((p) => ALL_PERMISSIONS.includes(p));
+    if (!samePermissionSet(clean, target.permissions)) {
+      throw new TeamForbiddenError("OWNER_ONLY_PERMISSIONS");
+    }
   }
 }
 
@@ -136,6 +262,7 @@ export async function addTeamMember(
 
   // Sanitize permissions to known keys only — defense against client tampering.
   const cleanPerms = input.permissions.filter((p) => ALL_PERMISSIONS.includes(p));
+  assertPhotoPaths(tenantId, input);
 
   const [tenant] = await db
     .select({ slug: tenants.slug })
@@ -222,6 +349,7 @@ export async function updateMemberPermissions(
   const [member] = await db
     .select({
       role: tenantMembers.role,
+      permissions: tenantMembers.permissions,
       profilePhotoPath: tenantMembers.profilePhotoPath,
       idPhotoPath: tenantMembers.idPhotoPath,
     })
@@ -237,6 +365,8 @@ export async function updateMemberPermissions(
   if (member.role === "owner") {
     throw new TeamConflictError("لا يمكن تعديل صلاحيات المالك");
   }
+  const before = (member.permissions ?? []) as Permission[];
+  assertPhotoPaths(tenantId, patch);
 
   const cleanPerms = patch.permissions
     ? patch.permissions.filter((p) => ALL_PERMISSIONS.includes(p))
@@ -282,6 +412,15 @@ export async function updateMemberPermissions(
       .update(users)
       .set({ name: patch.displayName.trim() })
       .where(eq(users.id, userId));
+  }
+
+  // SEC-14 — a permission taken away must stop working on every live
+  // session NOW: revoke them all (both transports). A pure grant only needs
+  // the cached context dropped (the next request reads the new set).
+  if (cleanPerms && before.some((p) => !cleanPerms.includes(p))) {
+    await revokeUserSessions(userId, "permissions_reduced");
+  } else {
+    await bustUserContextCache(userId);
   }
 
   // Best-effort cleanup of replaced/cleared photo files.
@@ -340,6 +479,10 @@ export async function removeTeamMember(
   });
   // After the commit: drop the cached tokens, purge their raw messages.
   await finishDeviceRevocations(tenantId, revokedDevices);
+  // SEC-14 — every session of the removed account dies now: the cached
+  // context (which still names the tenant) is busted and live native access
+  // tokens are marked revoked. (auth_devices rows went with the user row.)
+  await finishUserRevocation(userId, "member_removed");
 
   // Best-effort photo cleanup outside the transaction (filesystem is not txnal).
   if (member.profilePhotoPath) {
@@ -376,6 +519,10 @@ export async function resetMemberPassword(
     .update(users)
     .set({ passwordHash, mustChangePassword: true })
     .where(eq(users.id, userId));
+  // SEC-14 / F-02 — the reset exists because a device or session is
+  // suspected compromised: kill every session (web cookie, native access and
+  // refresh tokens) of that account.
+  await revokeUserSessions(userId, "owner_password_reset");
 }
 
 /**

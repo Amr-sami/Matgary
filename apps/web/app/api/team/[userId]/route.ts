@@ -3,13 +3,16 @@ import { z } from "zod";
 import { eq, and } from "drizzle-orm";
 import { requirePermission } from "@/lib/api/auth-helpers";
 import {
+  assertMayUpdateMember,
+  canManageMember,
+  getManagedMember,
   removeTeamMember,
   TeamConflictError,
+  TeamForbiddenError,
   updateMemberPermissions,
 } from "@/lib/repo/team";
 import { ALL_PERMISSIONS, type Permission } from "@/lib/permissions";
 import { logActivity } from "@/lib/repo/activity";
-import { bustUserContextCache } from "@/lib/auth";
 import { bustBranchAllowListCache } from "@/lib/api/branch-context";
 import { withTenant } from "@/lib/db";
 import { branches } from "@/lib/db/schema";
@@ -39,6 +42,21 @@ export async function PATCH(
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
   }
+  // SEC-11 — only the owner changes permissions; a non-owner manager may
+  // only touch members it strictly out-ranks (never itself, never another
+  // manage_team holder, never an "admin-level" account).
+  const target = await getManagedMember(r.ctx.tenantId, userId);
+  if (!target) {
+    return NextResponse.json({ error: "الموظف غير موجود" }, { status: 409 });
+  }
+  try {
+    assertMayUpdateMember({ ...r.ctx }, target, parsed.data);
+  } catch (err) {
+    if (err instanceof TeamForbiddenError) {
+      return NextResponse.json({ error: err.code }, { status: 403 });
+    }
+    throw err;
+  }
   // Multi-store: if the staff member is being moved to a different branch,
   // validate that branch belongs to this tenant — without this an attacker
   // who knows another tenant's branch UUID could attach their staff to it.
@@ -61,8 +79,9 @@ export async function PATCH(
   }
 
   try {
+    // Revokes the member's sessions itself when a permission is removed
+    // (SEC-14), otherwise busts the cached context.
     await updateMemberPermissions(r.ctx.tenantId, userId, parsed.data);
-    await bustUserContextCache(userId);
     if (parsed.data.branchId !== undefined) {
       await bustBranchAllowListCache(r.ctx.tenantId, userId);
     }
@@ -92,9 +111,13 @@ export async function DELETE(
   const r = await requirePermission("manage_team");
   if (!r.ok) return r.response;
   const { userId } = await params;
+  const target = await getManagedMember(r.ctx.tenantId, userId);
+  if (target && !canManageMember({ ...r.ctx }, target)) {
+    return NextResponse.json({ error: "CANNOT_MANAGE_MEMBER" }, { status: 403 });
+  }
   try {
+    // Revokes every session of the removed account itself (SEC-14).
     await removeTeamMember(r.ctx.tenantId, userId);
-    await bustUserContextCache(userId);
     logActivity({
       tenantId: r.ctx.tenantId,
       actorUserId: r.ctx.userId,

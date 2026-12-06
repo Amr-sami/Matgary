@@ -3,7 +3,6 @@ import { z } from "zod";
 import { requirePermission } from "@/lib/api/auth-helpers";
 import { resetMemberPassword, TeamConflictError } from "@/lib/repo/team";
 import { logActivity } from "@/lib/repo/activity";
-import { bustUserContextCache } from "@/lib/auth";
 import { rateLimit } from "@/lib/ratelimit";
 
 // Manager flow — looser than self-change but still bounded so a compromised
@@ -19,6 +18,11 @@ export async function POST(
 ) {
   const r = await requirePermission("manage_team");
   if (!r.ok) return r.response;
+  // SEC-11 — resetting someone's password is taking over their account:
+  // owner only.
+  if (r.ctx.role !== "owner") {
+    return NextResponse.json({ error: "OWNER_ONLY" }, { status: 403 });
+  }
   const { userId } = await params;
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
@@ -28,6 +32,7 @@ export async function POST(
   const limit = await rateLimit("pwd.reset", r.ctx.userId, {
     limit: PWD_RESET_LIMIT,
     windowSec: PWD_RESET_WINDOW_SEC,
+    failClosed: true,
   });
   if (!limit.ok) {
     return NextResponse.json(
@@ -36,8 +41,8 @@ export async function POST(
     );
   }
   try {
+    // Revokes every session of that account on both transports (SEC-14).
     await resetMemberPassword(r.ctx.tenantId, userId, parsed.data.newPassword);
-    await bustUserContextCache(userId);
     logActivity({
       tenantId: r.ctx.tenantId,
       actorUserId: r.ctx.userId,
