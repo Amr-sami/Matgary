@@ -6,6 +6,8 @@ import { redactProfitOnRow, redactProfitOnRows, seesProfit } from "./_profit";
 
 export const getTopBrands: Tool = {
   name: "get_top_brands",
+  // SEC-20: store revenue / mix — same gate as /api/insights/*.
+  requiredPermission: "view_insights",
   description:
     "Brand-level breakdown over a period: revenue, cost, gross profit, margin, units, transactions, AOV, discounts, and store/online channel split per brand. Use for 'top brand', 'which brand sells best', 'brand P&L'.",
   parameters: {

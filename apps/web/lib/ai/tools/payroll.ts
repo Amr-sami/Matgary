@@ -27,7 +27,8 @@ export const getPayrollSummary: Tool = {
   name: "get_payroll_summary",
   description:
     "Read-only payroll snapshot for a period. Separates FINALIZED payroll (contributes to operating expenses — matches what P&L sees) from DRAFT payroll (NOT in P&L). Returns per-row {employee, periodEnd, grossAmount, adjustmentsAmount, status, total} and roll-up totals. Requires view_financials because payroll totals are financial.",
-  requiredPermission: "view_financials",
+  // SEC-20: per-employee pay (names + gross) — same gate as /api/payroll/*.
+  requiredPermission: "manage_payroll",
   parameters: {
     type: "object",
     properties: {

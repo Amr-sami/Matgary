@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 
 import { withTenant } from "@/lib/db";
+import { seesCost } from "@/lib/finance/visibility";
 import { branches } from "@/lib/db/schema";
 import { listBrands, listCategories, listProducts } from "@/lib/repo/catalog";
 
@@ -286,6 +287,11 @@ export const previewUpdateProduct: Tool = {
     const costArg = num(args.cost_price);
     if (costArg !== null) {
       if (costArg < 0) return { ok: false, error: "INVALID_COST" };
+      // SEC-09: overwriting a cost needs view_cost (same as REST PATCH,
+      // which drops costPrice for callers without it).
+      if (!seesCost(ctx)) {
+        return { ok: false, error: "FORBIDDEN", reason: "Missing permission: view_cost" };
+      }
       patch.costPrice = costArg;
     }
     const thresholdArg = int(args.low_stock_threshold);

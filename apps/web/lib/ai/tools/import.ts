@@ -1,4 +1,5 @@
 import { listCategories } from "@/lib/repo/catalog";
+import { CLOSED_IMPORT_STATUSES, importRowsHash } from "../import/binding";
 import { tr } from "../i18n";
 import {
   applyCorrectionToRows,
@@ -191,6 +192,12 @@ export const applyImportCorrection: Tool = {
     if (!session || session.userId !== ctx.userId) {
       return { ok: false, error: "SESSION_NOT_FOUND" };
     }
+    // SEC-20 — rows of an import that ran (or is running) are final. An edit
+    // on a previewed session is allowed but resets it (replaceRows recomputes
+    // the status), which invalidates the outstanding confirmation.
+    if (CLOSED_IMPORT_STATUSES.has(session.status)) {
+      return { ok: false, error: "SESSION_CLOSED", reason: session.status };
+    }
     const correction: Correction = {
       kind: raw.kind as Correction["kind"],
       payload: raw.payload,
@@ -265,6 +272,11 @@ export const previewImport: Tool = {
     if (!session || session.userId !== ctx.userId) {
       return { ok: false, error: "SESSION_NOT_FOUND" };
     }
+    // SEC-20 — a session that ran (or is running) can never be previewed
+    // again: that is what made a second execution possible.
+    if (CLOSED_IMPORT_STATUSES.has(session.status)) {
+      return { ok: false, error: "SESSION_CLOSED", reason: session.status };
+    }
     const rowsWithIds = await loadRowsWithIds({ tenantId: ctx.tenantId, sessionId });
     const rows: ProcessedRow[] = rowsWithIds.map(({ id: _id, ...rest }) => rest);
     const adapter = getAdapter(session.entityType);
@@ -291,7 +303,9 @@ export const previewImport: Tool = {
       userId: ctx.userId,
       branchId: session.branchId,
       action: "import",
-      params: { importSessionId: sessionId },
+      // SEC-20 — rowsHash is inside the HMAC-signed params, so the token is
+      // valid only for these exact rows (executeImport re-hashes).
+      params: { importSessionId: sessionId, rowsHash: importRowsHash(rows) },
       preview: {
         locale: ctx.locale,
         entityType: session.entityType,
@@ -305,8 +319,9 @@ export const previewImport: Tool = {
     });
 
     // Full editable preview + confirmation. The user sees every row and the
-    // confirmation token in one turn; the confirmation's HMAC covers only the
-    // session_id, so edits applied afterwards are picked up at execute time.
+    // confirmation token in one turn. The token's HMAC covers the hash of
+    // these rows (SEC-20): an edit afterwards invalidates it and needs a new
+    // preview_import before anything executes.
     const title = tr("import.preview.title", ctx.locale, { file: session.fileName });
     if (rowsWithIds.length <= EDITABLE_PREVIEW_ROW_LIMIT) {
       const categoryLabels = (

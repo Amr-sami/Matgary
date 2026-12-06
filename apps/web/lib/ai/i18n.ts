@@ -1048,6 +1048,14 @@ const MESSAGES: Record<string, Dict> = {
     fr: "Session d'import introuvable.",
     es: "No se encontró la sesión de importación.",
   },
+  // SEC-20 — the confirmation no longer matches the staged rows.
+  "import.changedAfterPreview": {
+    en: "The import changed after its preview (or already ran). Ask for a new preview and confirm again.",
+    ar: "الاستيراد اتغيّر بعد المعاينة (أو اتنفّذ قبل كده). اطلب معاينة جديدة وأكّد تاني.",
+    pt: "A importação mudou depois da pré-visualização (ou já foi executada). Peça uma nova pré-visualização e confirme de novo.",
+    fr: "L'import a changé après l'aperçu (ou a déjà été exécuté). Demandez un nouvel aperçu et confirmez à nouveau.",
+    es: "La importación cambió después de la vista previa (o ya se ejecutó). Pide una nueva vista previa y confirma de nuevo.",
+  },
 
   "operation.recordFailed.title": {
     en: "Undo unavailable for this change",
