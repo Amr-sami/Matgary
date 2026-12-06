@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
 
-import { db, withTenant } from "@/lib/db";
+import { withTenant } from "@/lib/db";
 import { aiImportSessions, products } from "@/lib/db/schema";
 import { executeTool } from "@/lib/ai/tools";
 import type { AgentContext } from "@/lib/ai/context";
@@ -207,7 +207,7 @@ describe("SEC-20 import: bound to the previewed rows, single execution", () => {
     expect(s.status).toBe("ready_for_preview");
     const preview = await executeTool(owner(), "preview_import", JSON.stringify({ session_id: s.sessionId }));
     const token = tokenOf(preview);
-    const [row] = await db.execute(sql`select params from ai_pending_actions where id = ${token.split(".")[0]}`) as unknown as Array<{ params: Record<string, unknown> }>;
+    const [row] = (await withTenant(T.tenantId, (tx) => tx.execute(sql`select params from ai_pending_actions where id = ${token.split(".")[0]}`))) as unknown as Array<{ params: Record<string, unknown> }>;
     const rows = await loadRows({ tenantId: T.tenantId, sessionId: s.sessionId });
     expect(row!.params.rowsHash).toBe(importRowsHash(rows));
     expect(row!.params.importSessionId).toBe(s.sessionId);

@@ -173,7 +173,7 @@ describe.skipIf(!hasTestDb)("SEC-01 wa_webhook_events quarantine", () => {
 
   it("platform admin with it.read lists the unassigned quarantine; ops_admin gets 404", async () => {
     const [root] = await whatsappSystemDb().select({ id: admins.id }).from(admins).limit(1);
-    adminSession.value = { sessionId: "s", adminId: root!.id, adminEmail: "root@x", adminRole: "it_admin", mustRotate: false, displayName: null, expiresAt: new Date(Date.now() + 60_000) };
+    adminSession.value = { sessionId: "s", adminId: root!.id, adminEmail: "root@x", adminRole: "it_admin", mustRotate: false, mfaVerified: true, displayName: null, expiresAt: new Date(Date.now() + 60_000) };
     const res = await adminList.GET(new NextRequest("http://localhost/api/admin/whatsapp/quarantine?status=all&limit=200"));
     expect(res.status).toBe(200);
     const body = (await res.json()) as { events: Array<{ id: string; tenantId: string | null }> };
@@ -191,7 +191,7 @@ describe.skipIf(!hasTestDb)("SEC-01 wa_webhook_events quarantine", () => {
 
   it("platform admin replay (it.manage) re-resolves an unassigned event; still unrouted without a connection", async () => {
     const [root] = await whatsappSystemDb().select({ id: admins.id }).from(admins).limit(1);
-    adminSession.value = { sessionId: "s", adminId: root!.id, adminEmail: "root@x", adminRole: "it_admin", mustRotate: false, displayName: null, expiresAt: new Date(Date.now() + 60_000) };
+    adminSession.value = { sessionId: "s", adminId: root!.id, adminEmail: "root@x", adminRole: "it_admin", mustRotate: false, mfaVerified: true, displayName: null, expiresAt: new Date(Date.now() + 60_000) };
     const res = await adminReplay.POST(new Request("http://localhost"), { params: Promise.resolve({ id: evNull }) });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: false, reason: "still_unrouted" });
