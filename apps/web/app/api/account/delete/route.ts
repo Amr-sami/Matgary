@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
-import { requireTenant } from "@/lib/api/auth-helpers";
+import { forbidDuringImpersonation, requireTenant } from "@/lib/api/auth-helpers";
 import { db } from "@/lib/db";
 import { tenants } from "@/lib/db/schema";
 import { scheduleDeletion } from "@/lib/repo/tenant-deletion";
@@ -18,6 +18,9 @@ const schema = z.object({
 export async function GET() {
   const r = await requireTenant({ allowSubscriptionRequired: true });
   if (!r.ok) return r.response;
+  // SEC-21 — never from an impersonation session.
+  const imp = await forbidDuringImpersonation();
+  if (imp) return imp;
   if (r.ctx.role !== "owner") return NextResponse.json({ scheduledAt: null });
   const [t] = await db
     .select({ at: tenants.deletionScheduledAt })
@@ -38,6 +41,9 @@ export async function POST(req: NextRequest) {
   // even when the store is inactive (App Store 5.1.1(v), Play account deletion).
   const r = await requireTenant({ allowSubscriptionRequired: true });
   if (!r.ok) return r.response;
+  // SEC-21 — never from an impersonation session.
+  const imp = await forbidDuringImpersonation();
+  if (imp) return imp;
   if (r.ctx.role !== "owner") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }

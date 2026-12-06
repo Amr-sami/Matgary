@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
-import { requireTenant } from "@/lib/api/auth-helpers";
+import { forbidDuringImpersonation, requireTenant } from "@/lib/api/auth-helpers";
 import { withTenant } from "@/lib/db";
 import { logActivity } from "@/lib/repo/activity";
 import { rateLimit } from "@/lib/ratelimit";
@@ -75,6 +75,9 @@ const EXPLICIT_TENANT_FILTER: Partial<Record<(typeof TABLES)[number], string>> =
 export async function POST() {
   const r = await requireTenant();
   if (!r.ok) return r.response;
+  // SEC-21 — never from an impersonation session.
+  const imp = await forbidDuringImpersonation();
+  if (imp) return imp;
   if (r.ctx.role !== "owner") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }

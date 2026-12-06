@@ -44,3 +44,25 @@ export function safeNext(raw: string | null | undefined, fallback = "/"): string
   if (raw.length > 1 && (raw[1] === "/" || raw[1] === "\\")) return fallback;
   return raw;
 }
+
+/**
+ * SEC-28 / A1-10 — CSRF guard for state-changing cookie endpoints that a
+ * plain form can reach (/api/demo/exit). True when the request comes from this
+ * origin: `Sec-Fetch-Site` when the browser
+ * sends it, else an `Origin` (or, failing that, `Referer`) whose origin
+ * matches the app's.
+ */
+export function isSameOriginPost(req: { headers: Headers; url: string }): boolean {
+  const site = req.headers.get("sec-fetch-site");
+  if (site) return site === "same-origin";
+  const expected = appOrigin(req);
+  const origin = req.headers.get("origin");
+  if (origin) return origin === expected;
+  const referer = req.headers.get("referer");
+  if (!referer) return false;
+  try {
+    return new URL(referer).origin === expected;
+  } catch {
+    return false;
+  }
+}

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { markUserRevoked, requireTenant } from "@/lib/api/auth-helpers";
+import { forbidDuringImpersonation, markUserRevoked, requireTenant } from "@/lib/api/auth-helpers";
 import { bumpTokenVersion } from "@/lib/repo/account-security";
 import { logActivity } from "@/lib/repo/activity";
 
@@ -10,6 +10,9 @@ import { logActivity } from "@/lib/repo/activity";
 export async function POST() {
   const r = await requireTenant();
   if (!r.ok) return r.response;
+  // SEC-21 — never from an impersonation session.
+  const imp = await forbidDuringImpersonation();
+  if (imp) return imp;
   await bumpTokenVersion(r.ctx.userId);
   // H4 — access tokens already in native hands die now, not at expiry.
   await markUserRevoked(r.ctx.userId);

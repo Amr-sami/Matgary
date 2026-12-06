@@ -1,8 +1,8 @@
 // Admin session helpers — token generation, cookie I/O, server-side session
 // lookup. Separate from tenant NextAuth so a cookie collision is impossible.
 
-import { randomBytes } from "node:crypto";
-import { and, eq, gt } from "drizzle-orm";
+import { createHash, randomBytes } from "node:crypto";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { cookies, headers } from "next/headers";
 import { adminSessions, admins } from "@/lib/db/schema";
 import { getAdminDb } from "./db";
@@ -24,11 +24,22 @@ export interface ResolvedAdminSession {
   mustRotate: boolean;
   displayName: string | null;
   expiresAt: Date;
+  /** SEC-22 — a TOTP code was verified for this session. When false, only
+   *  the MFA enrolment endpoints answer (requireAdmin). */
+  mfaVerified: boolean;
+  /** Whether the admin has an authenticator enrolled at all. */
+  mfaEnrolled: boolean;
 }
 
-/** 32 raw bytes → base64url. The `session_token` column carries this. */
+/** 32 raw bytes → base64url. This goes in the cookie; the `session_token`
+ *  column carries only its SHA-256 (SEC-22, migration 0080). */
 export function generateSessionToken(): string {
   return randomBytes(32).toString("base64url");
+}
+
+/** SHA-256 hex of a raw session token — what admin_sessions stores. */
+export function hashSessionToken(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("hex");
 }
 
 /** Create a new admin_sessions row and return the token to put in a cookie. */
@@ -36,16 +47,19 @@ export async function createSession(args: {
   adminId: string;
   ip: string | null;
   userAgent: string | null;
+  /** True when the login verified a TOTP code. */
+  mfaVerified?: boolean;
 }): Promise<{ token: string; expiresAt: Date }> {
   const db = getAdminDb();
   const token = generateSessionToken();
   const expiresAt = new Date(Date.now() + SESSION_ABS_TTL_MS);
   await db.insert(adminSessions).values({
     adminId: args.adminId,
-    sessionToken: token,
+    sessionToken: hashSessionToken(token),
     ip: args.ip,
     userAgent: args.userAgent,
     expiresAt,
+    mfaVerifiedAt: args.mfaVerified ? new Date() : null,
   });
   return { token, expiresAt };
 }
@@ -78,12 +92,14 @@ export async function resolveSession(
       disabledAt: admins.disabledAt,
       expiresAt: adminSessions.expiresAt,
       lastSeenAt: adminSessions.lastSeenAt,
+      mfaVerifiedAt: adminSessions.mfaVerifiedAt,
+      totpEnabledAt: admins.totpEnabledAt,
     })
     .from(adminSessions)
     .innerJoin(admins, eq(admins.id, adminSessions.adminId))
     .where(
       and(
-        eq(adminSessions.sessionToken, token),
+        eq(adminSessions.sessionToken, hashSessionToken(token)),
         gt(adminSessions.expiresAt, now),
       ),
     )
@@ -110,7 +126,21 @@ export async function resolveSession(
     mustRotate: row.mustRotate,
     displayName: row.displayName,
     expiresAt: row.expiresAt,
+    // Verified only if the session proved a code AND the admin still has an
+    // authenticator (a reset by a super admin clears it).
+    mfaVerified: !!row.mfaVerifiedAt && !!row.totpEnabledAt,
+    mfaEnrolled: !!row.totpEnabledAt,
   };
+}
+
+/** SEC-22 — mark this session as having proved a TOTP code (right after the
+ *  admin enrolled one in it). */
+export async function markSessionMfaVerified(sessionId: string): Promise<void> {
+  const db = getAdminDb();
+  await db
+    .update(adminSessions)
+    .set({ mfaVerifiedAt: sql`now()` })
+    .where(eq(adminSessions.id, sessionId));
 }
 
 /** Revoke a single session (current sign-out). */

@@ -28,7 +28,7 @@ function getKey(): Buffer {
  * key is HKDF-SHA256 of the existing SECRET_KEY, so a leak of one purpose key
  * reveals neither the base key nor another purpose's.
  */
-export type KeyPurpose = "collections.raw" | "collections.phone";
+export type KeyPurpose = "collections.raw" | "collections.phone" | "auth.totp";
 
 const HKDF_SALT = "matgary.crypto.v1";
 const derivedKeys = new Map<string, Buffer>();

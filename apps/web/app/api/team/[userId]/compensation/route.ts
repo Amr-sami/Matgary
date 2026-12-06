@@ -6,6 +6,12 @@ import {
   listCompensationHistory,
 } from "@/lib/repo/payroll";
 import { logActivity } from "@/lib/repo/activity";
+import { getManagedMember } from "@/lib/repo/team";
+
+// SEC-11 / A2-07 — salary data is payroll data: read and write need
+// `manage_payroll` (manage_team alone no longer exposes it), the employee
+// must be a member of the caller's tenant, and only the owner sets their
+// own compensation.
 
 export async function GET(
   _req: NextRequest,
@@ -15,6 +21,9 @@ export async function GET(
   const r = await requirePermission("manage_payroll");
   if (!r.ok) return r.response;
   const { userId } = await params;
+  if (!(await getManagedMember(r.ctx.tenantId, userId))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   const history = await listCompensationHistory(r.ctx.tenantId, userId);
   return NextResponse.json({ history });
 }
@@ -63,6 +72,12 @@ export async function POST(
   const r = await requirePermission("manage_payroll");
   if (!r.ok) return r.response;
   const { userId } = await params;
+  if (!(await getManagedMember(r.ctx.tenantId, userId))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+  if (userId === r.ctx.userId && r.ctx.role !== "owner") {
+    return NextResponse.json({ error: "CANNOT_SET_OWN_COMPENSATION" }, { status: 403 });
+  }
   const body = await req.json().catch(() => null);
   const parsed = postSchema.safeParse(body);
   if (!parsed.success) {

@@ -1,16 +1,19 @@
 import NextAuth, { type DefaultSession } from "next-auth";
+import type { JWT } from "@auth/core/jwt";
 import Credentials from "next-auth/providers/credentials";
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
 import bcrypt from "bcryptjs";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, withTenant } from "./db";
 import { users, tenantMembers, shopSettings, tenants, branches } from "./db/schema";
 import { authConfig } from "./auth.config";
 import type { Permission } from "./permissions";
 import { logActivity } from "./repo/activity";
-import { cacheDel, cacheRemember, globalKey } from "./cache";
-import { rateLimit, rateLimitConsume } from "./ratelimit";
+import { cacheRemember } from "./cache";
+import { bustUserContextCache, userContextKey } from "./session-revocation";
+import { reserveLoginAttempt, reserveTotpAttempt } from "./auth-throttle";
+import { isLegacyTotpSecret, openTotpSecret, sealTotpSecret } from "./totp-secret";
 import { findRecoveryCodeIndex, verifyTotp } from "./totp";
 import { logger } from "./logger";
 import { UNKNOWN_IP, clientIp } from "@/lib/request-ip";
@@ -19,12 +22,10 @@ import { UNKNOWN_IP, clientIp } from "@/lib/request-ip";
 // a single host; the email guard slows targeted attacks. Numbers are tight
 // enough to bite a real attacker but loose enough that a frustrated user
 // fat-fingering on their phone never sees a wall.
+// Per-account and second-factor buckets live in lib/auth-throttle.ts.
 const LOGIN_IP_LIMIT = 10;
-const LOGIN_IP_WINDOW_SEC = 15 * 60;
-const LOGIN_EMAIL_LIMIT = 5;
-const LOGIN_EMAIL_WINDOW_SEC = 15 * 60;
-const TOTP_LIMIT = 5;
-const TOTP_WINDOW_SEC = 15 * 60;
+/** bcrypt hash of no real password — compared for unknown identifiers. */
+const DUMMY_BCRYPT_HASH = "$2a$12$abcdefghijklmnopqrstuvwxyz012345678901234567890123456";
 
 // H03 — 2FA signalling. We DON'T throw custom CredentialsSignin subclasses
 // here because Auth.js v5 beta's custom-error-code propagation is flaky; the
@@ -44,15 +45,9 @@ function clientIpFromRequest(req: Request | undefined): string {
 // any active session. Mutations that change membership/permissions/onboarding
 // MUST call bustUserContextCache(userId) so the next request re-reads.
 const USER_CONTEXT_TTL_SEC = 60;
-const userContextKey = (userId: string) =>
-  globalKey("userctx", userId);
-
-/** Drop the cached membership/perm bundle for a user. Call from any mutation
- *  that changes role, permission grants, tenant membership, or onboarding. */
-export async function bustUserContextCache(userId: string): Promise<void> {
-  // Exact key — a direct DEL, not a SCAN over the whole keyspace (audit 2026-12, A7).
-  await cacheDel(userContextKey(userId));
-}
+// Key + bust live in lib/session-revocation.ts (no next-auth dependency, so
+// repositories can call them); re-exported here for existing imports.
+export { bustUserContextCache };
 
 declare module "next-auth" {
   interface Session {
@@ -314,6 +309,81 @@ async function ensureSubscriptionInline(tenantId: string) {
   return mod.ensureSubscription(tenantId);
 }
 
+/** Logged-out shape: the session callback (lib/auth.config.ts) turns an
+ *  empty `id` into a null session. */
+function clearJwtClaims(token: JWT): JWT {
+  token.id = "";
+  token.tenantId = null;
+  token.tenantSlug = null;
+  token.role = null;
+  token.permissions = [];
+  token.onboardingComplete = false;
+  token.mustChangePassword = false;
+  token.subscriptionAccessActive = true;
+  token.subscriptionStatus = null;
+  token.tenantSuspendedAt = null;
+  token.tenantSuspendedReason = null;
+  token.isDemo = false;
+  return token;
+}
+
+/**
+ * Re-derive every authorization claim of an EXISTING cookie session from the
+ * authoritative state (SEC-02 / SEC-14). Runs on every Node-side `auth()` —
+ * route handlers (requireTenant), server components, server actions — so a
+ * claim frozen in the cookie never grants anything on the server:
+ *
+ *   - users.token_version ≠ the token's `tv`  → logged out (password change,
+ *     reset, owner/admin reset, demotion, revoke-all, 2FA toggle);
+ *   - no membership any more                  → tenantId null → 401;
+ *   - role / permissions / suspension / must-change-password / subscription
+ *     are copied from the DB view, never kept from the cookie;
+ *   - an impersonation session whose server-side record is gone (admin
+ *     exit, expiry) or whose cap has passed   → logged out (SEC-21).
+ *
+ * The context is cached ≤ USER_CONTEXT_TTL_SEC (60 s) in Redis and every
+ * revocation path busts it, so the effective window is ~0; 60 s is the
+ * documented worst case (e.g. a request that read the DB just before the
+ * bust and re-filled the cache). Exported for tests.
+ */
+export async function refreshJwtClaims(token: JWT): Promise<JWT> {
+  if (typeof token.id !== "string" || !token.id) return clearJwtClaims(token);
+
+  if (token.impersonationSessionId) {
+    const expires = token.impersonationExpiresAt;
+    if (typeof expires !== "number" || Date.now() >= expires) return clearJwtClaims(token);
+    let live = false;
+    try {
+      const mod = await import("./admin/impersonation");
+      live = (await mod.getImpersonationSession(token.impersonationSessionId)) != null;
+    } catch {
+      live = false; // fail closed: an impersonation must be provably live
+    }
+    if (!live) return clearJwtClaims(token);
+  }
+
+  const ctx = await resolveTenantContext(token.id);
+  // H09 — token_version mismatch means the user (or an admin) has revoked
+  // this session since it was issued.
+  if (typeof token.tv !== "number" || token.tv !== ctx.tokenVersion) {
+    return clearJwtClaims(token);
+  }
+  token.tenantId = ctx.tenantId;
+  token.tenantSlug = ctx.tenantSlug;
+  token.role = ctx.role;
+  token.permissions = ctx.permissions;
+  token.onboardingComplete = ctx.onboardingComplete;
+  token.mustChangePassword = ctx.mustChangePassword;
+  token.subscriptionAccessActive = ctx.subscriptionAccessActive;
+  token.subscriptionStatus = ctx.subscriptionStatus;
+  token.tv = ctx.tokenVersion;
+  token.locale = ctx.locale;
+  token.tenantSuspendedAt = ctx.tenantSuspendedAt?.toISOString() ?? null;
+  token.tenantSuspendedReason = ctx.tenantSuspendedReason;
+  token.isDemo = ctx.isDemo;
+  return token;
+}
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
   adapter: DrizzleAdapter(db),
@@ -367,17 +437,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!parsed.success) return null;
 
         const ip = clientIpFromRequest(req as Request | undefined);
-        const ipPeek = await rateLimit("login.ip", ip, {
-          limit: LOGIN_IP_LIMIT,
-          windowSec: LOGIN_IP_WINDOW_SEC,
-          commit: false,
-        });
-        const emailPeek = await rateLimit("login.email", parsed.data.email, {
-          limit: LOGIN_EMAIL_LIMIT,
-          windowSec: LOGIN_EMAIL_WINDOW_SEC,
-          commit: false,
-        });
-        if (!ipPeek.ok || !emailPeek.ok) {
+        // SEC-15 — the attempt is counted atomically BEFORE bcrypt
+        // (lib/auth-throttle.ts) and released only on success, so a parallel
+        // burst cannot get more than the limit evaluated. Fails closed when
+        // Redis errors (SEC-23).
+        const attempt = await reserveLoginAttempt(parsed.data.email, ip, LOGIN_IP_LIMIT);
+        if (!attempt.ok) {
           // Returning null surfaces as CredentialsSignin to the client. We
           // intentionally don't tell the user they're rate-limited — that
           // would help an attacker tune their cadence.
@@ -390,66 +455,56 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           .where(eq(users.email, parsed.data.email))
           .limit(1);
 
-        const matched = !!(user && user.passwordHash);
-        const ok =
-          matched
-            ? await bcrypt.compare(parsed.data.password, user!.passwordHash!)
-            : false;
-
-        if (!ok) {
-          await Promise.all([
-            rateLimitConsume("login.ip", ip, {
-              limit: LOGIN_IP_LIMIT,
-              windowSec: LOGIN_IP_WINDOW_SEC,
-            }),
-            rateLimitConsume("login.email", parsed.data.email, {
-              limit: LOGIN_EMAIL_LIMIT,
-              windowSec: LOGIN_EMAIL_WINDOW_SEC,
-            }),
-          ]);
-          return null;
-        }
+        // Compare against a dummy hash for an unknown identifier so both
+        // paths take comparable time (F-08 timing enumeration).
+        const ok = await bcrypt.compare(
+          parsed.data.password,
+          user?.passwordHash ?? DUMMY_BCRYPT_HASH,
+        );
+        if (!user || !user.passwordHash || !ok) return null;
 
         // ── 2FA gate ──────────────────────────────────────────────────
         // If the user has TOTP enrolled, the password is necessary but not
         // sufficient. The login form pre-checks via /api/auth/2fa-needed and
         // submits the code on the same credentials POST — a missing or wrong
         // code returns null (treated as a credential failure by the UI).
-        if (user!.totpEnabledAt && user!.totpSecret) {
+        if (user.totpEnabledAt && user.totpSecret) {
           const supplied = parsed.data.totp?.replace(/\s+/g, "");
           if (!supplied) return null;
-          const totpRl = await rateLimit("auth.totp", user!.id, {
-            limit: TOTP_LIMIT,
-            windowSec: TOTP_WINDOW_SEC,
-            commit: false,
-          });
-          if (!totpRl.ok) return null;
-          const passed = verifyTotp(supplied, user!.totpSecret);
+          // Per-user second-factor budget, reserved before the check.
+          const totpAttempt = await reserveTotpAttempt(user.id);
+          if (!totpAttempt.ok) return null;
+          const passed = verifyTotp(supplied, openTotpSecret(user.totpSecret));
           if (!passed) {
             // Could be a recovery code; try that path.
-            const hashes = (user!.recoveryCodesHash ?? []) as string[];
+            const hashes = (user.recoveryCodesHash ?? []) as string[];
             const idx = await findRecoveryCodeIndex(supplied, hashes);
-            if (idx < 0) {
-              await rateLimitConsume("auth.totp", user!.id, {
-                limit: TOTP_LIMIT,
-                windowSec: TOTP_WINDOW_SEC,
-              });
-              return null;
-            }
-            // Recovery code consumed — splice the matched hash out.
-            const next = hashes.filter((_, i) => i !== idx);
+            if (idx < 0) return null;
+            // Recovery code consumed — remove exactly that hash, and only if
+            // it is still present: a concurrent login with the same code
+            // loses the race and is refused (single use).
+            const used = hashes[idx];
+            const consumed = await db
+              .update(users)
+              .set({ recoveryCodesHash: sql`array_remove(${users.recoveryCodesHash}, ${used})` })
+              .where(and(eq(users.id, user.id), sql`${used} = ANY(${users.recoveryCodesHash})`))
+              .returning({ id: users.id });
+            if (consumed.length === 0) return null;
+          } else if (isLegacyTotpSecret(user.totpSecret)) {
             await db
               .update(users)
-              .set({ recoveryCodesHash: next })
-              .where(eq(users.id, user!.id));
+              .set({ totpSecret: sealTotpSecret(user.totpSecret) })
+              .where(eq(users.id, user.id));
           }
+          await totpAttempt.release();
         }
 
+        await attempt.release();
         return {
-          id: user!.id,
-          email: user!.email,
-          name: user!.name,
-          image: user!.image,
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          image: user.image,
         };
       },
     }),
@@ -500,39 +555,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           });
         }
       } else if ((trigger === "update" || token.id) && typeof token.id === "string") {
-        const ctx = await resolveTenantContext(token.id);
-        // H09 — token_version mismatch means the user (or an admin) has
-        // revoked this session since it was issued. Clear the identifying
-        // claims so the session callback yields a logged-out shape; the
-        // middleware then redirects to /login on the next navigation.
-        if (typeof token.tv === "number" && token.tv !== ctx.tokenVersion) {
-          token.id = "";
-          token.tenantId = null;
-          token.tenantSlug = null;
-          token.role = null;
-          token.permissions = [];
-          token.onboardingComplete = false;
-          token.mustChangePassword = false;
-          token.subscriptionAccessActive = true;
-          token.subscriptionStatus = null;
-          token.tenantSuspendedAt = null;
-          token.tenantSuspendedReason = null;
-          token.isDemo = false;
-          return token;
-        }
-        token.tenantId = ctx.tenantId;
-        token.tenantSlug = ctx.tenantSlug;
-        token.role = ctx.role;
-        token.permissions = ctx.permissions;
-        token.onboardingComplete = ctx.onboardingComplete;
-        token.mustChangePassword = ctx.mustChangePassword;
-        token.subscriptionAccessActive = ctx.subscriptionAccessActive;
-        token.subscriptionStatus = ctx.subscriptionStatus;
-        token.tv = ctx.tokenVersion;
-        token.locale = ctx.locale;
-        token.tenantSuspendedAt = ctx.tenantSuspendedAt?.toISOString() ?? null;
-        token.tenantSuspendedReason = ctx.tenantSuspendedReason;
-        token.isDemo = ctx.isDemo;
+        await refreshJwtClaims(token);
       }
       return token;
     },

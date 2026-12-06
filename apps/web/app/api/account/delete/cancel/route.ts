@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireTenant } from "@/lib/api/auth-helpers";
+import { forbidDuringImpersonation, requireTenant } from "@/lib/api/auth-helpers";
 import { cancelDeletion } from "@/lib/repo/tenant-deletion";
 import { logActivity } from "@/lib/repo/activity";
 
@@ -10,6 +10,9 @@ export async function POST() {
   // even when the store is inactive (App Store 5.1.1(v), Play account deletion).
   const r = await requireTenant({ allowSubscriptionRequired: true });
   if (!r.ok) return r.response;
+  // SEC-21 — never from an impersonation session.
+  const imp = await forbidDuringImpersonation();
+  if (imp) return imp;
   if (r.ctx.role !== "owner") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }

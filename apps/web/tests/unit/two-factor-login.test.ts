@@ -63,13 +63,17 @@ const state = vi.hoisted(() => ({
  */
 vi.mock("@/lib/db", () => {
   const chain: Record<string, unknown> = {};
-  for (const m of ["select", "from", "where", "limit", "update"]) {
+  for (const m of ["select", "from", "where", "limit", "update", "returning"]) {
     chain[m] = () => chain;
   }
   chain.set = (values: Record<string, unknown>) => {
     state.updates.push(values);
     if (state.user && "recoveryCodesHash" in values) {
-      state.user.recoveryCodesHash = values.recoveryCodesHash as string[];
+      // The route removes the matched hash with array_remove(); the fixture
+      // holds exactly one recovery code, so that leaves an empty list.
+      state.user.recoveryCodesHash = Array.isArray(values.recoveryCodesHash)
+        ? (values.recoveryCodesHash as string[])
+        : [];
     }
     return chain;
   };
@@ -103,6 +107,7 @@ vi.mock("@/lib/redis", () => ({ redis: null, isCacheEnabled: () => true }));
 vi.mock("@/lib/ratelimit", () => ({
   rateLimit: vi.fn(async () => ({ ok: true, count: 0, resetAt: 0 })),
   rateLimitConsume: vi.fn(async () => undefined),
+  rateLimitReserve: vi.fn(async () => ({ ok: true, count: 0, resetAt: 0, release: async () => {} })),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -324,7 +329,10 @@ describe("POST /api/v1/auth/2fa/verify", () => {
     const r = await verifyWith(token, C.RECOVERY.toUpperCase());
     expect(r.status).toBe(200);
     expect(state.user!.recoveryCodesHash).toEqual([]);
-    expect(state.updates).toEqual([{ recoveryCodesHash: [] }]);
+    // One write, touching only the recovery list — done atomically in SQL
+    // (array_remove of that hash, only while it is still present).
+    expect(state.updates).toHaveLength(1);
+    expect(Object.keys(state.updates[0]!)).toEqual(["recoveryCodesHash"]);
     // Single-use: the same code on a fresh challenge is now just a wrong code.
     const second = await verifyWith(await challenge(), C.RECOVERY);
     expect(second.json).toMatchObject({ error: "INVALID_CODE" });

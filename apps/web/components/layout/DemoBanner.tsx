@@ -5,10 +5,11 @@ import { useSession } from "next-auth/react";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
 import { Zap, X } from "@/lib/icons";
 
-// Persistent banner shown only on demo sessions. The exit button just
-// hard-navigates to /api/demo/exit, which deletes the ephemeral tenant
-// and 302-redirects to /login with the session cookie cleared — one
-// round-trip, no CSRF dance, no client-side signOut.
+// Persistent banner shown only on demo sessions. The exit button submits a
+// same-origin form POST to /api/demo/exit (a full navigation), which deletes
+// the ephemeral tenant and 303-redirects to /login with the session cookie
+// cleared — one round-trip, no client-side signOut. POST + same-origin check
+// so a cross-site link can no longer log anyone out (SEC-28).
 export function DemoBanner() {
   const { data: session } = useSession();
   const { auth } = useDictionary();
@@ -19,7 +20,11 @@ export function DemoBanner() {
 
   const onExit = () => {
     setPending(true);
-    window.location.href = "/api/demo/exit";
+    const form = document.createElement("form");
+    form.method = "POST";
+    form.action = "/api/demo/exit";
+    document.body.appendChild(form);
+    form.submit();
   };
 
   return (

@@ -16,6 +16,9 @@ export default async function AdminPasswordPage({
 }) {
   const session = await resolveSessionFromCookies();
   if (!session) redirect("/admin/login");
+  // SEC-22 — no admin page renders before this session proved an
+  // authenticator code (or enrolled one).
+  if (!session.mfaVerified) redirect("/admin/account/mfa");
   const params = await searchParams;
   const required = params.required === "1" || session.mustRotate;
 

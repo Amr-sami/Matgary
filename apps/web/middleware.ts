@@ -216,6 +216,9 @@ export default auth((req) => {
   // (requireTenant: an expired store may still READ from the app). Always
   // overwritten here, so a client cannot spoof it.
   requestHeaders.set("x-matgary-method", req.method.toUpperCase());
+  // The request path, for server-side audit lines (impersonation blocks).
+  // Always overwritten, so a client cannot spoof it.
+  requestHeaders.set("x-matgary-path", pathname);
   requestHeaders.set("x-nonce", nonce);
 
   // Request id: prefer an upstream-supplied one (load balancer / proxy)

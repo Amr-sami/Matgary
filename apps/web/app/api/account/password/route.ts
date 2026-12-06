@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { markUserRevoked, requireTenant } from "@/lib/api/auth-helpers";
+import { forbidDuringImpersonation, markUserRevoked, requireTenant } from "@/lib/api/auth-helpers";
 import { changeOwnPassword, TeamConflictError } from "@/lib/repo/team";
 import { logActivity } from "@/lib/repo/activity";
 import { bustUserContextCache } from "@/lib/auth";
@@ -21,8 +21,11 @@ const schema = z.object({
 export async function POST(req: NextRequest) {
   // A bearer with the must-change-password claim is otherwise 403 everywhere;
   // this is the one route it has to reach (middleware.ts does the same for cookies).
-  const r = await requireTenant({ allowPasswordChangeRequired: true });
+  const r = await requireTenant({ allowPasswordChangeRequired: true, allowSubscriptionRequired: true });
   if (!r.ok) return r.response;
+  // SEC-21 — never from an impersonation session.
+  const imp = await forbidDuringImpersonation();
+  if (imp) return imp;
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
@@ -31,6 +34,7 @@ export async function POST(req: NextRequest) {
   const limit = await rateLimit("pwd.change", r.ctx.userId, {
     limit: PWD_CHANGE_LIMIT,
     windowSec: PWD_CHANGE_WINDOW_SEC,
+    failClosed: true,
   });
   if (!limit.ok) {
     return NextResponse.json(

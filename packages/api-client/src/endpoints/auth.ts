@@ -277,13 +277,16 @@ export interface CompleteOnboardingInput {
 /**
  * Error codes the route answers with (`ApiError.code`), same set as the web's
  * completeOnboardingAction. 400 for the three input codes, 409 for
- * PRIMARY_BRANCH_MISSING, 500 INTERNAL.
+ * PRIMARY_BRANCH_MISSING and ALREADY_COMPLETED, 403 FORBIDDEN (only the owner
+ * completes onboarding), 500 INTERNAL.
  */
 export type OnboardingErrorCode =
   | "SHOP_NAME_REQUIRED"
   | "INVALID_PHONE"
   | "INVALID_INPUT"
   | "PRIMARY_BRANCH_MISSING"
+  | "FORBIDDEN"
+  | "ALREADY_COMPLETED"
   | "INTERNAL";
 
 /**

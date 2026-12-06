@@ -328,13 +328,15 @@ export default function SecurityScreen() {
     mutationFn: () =>
       api.request<{ recoveryCodes?: string[] }>("/api/account/2fa/enable", {
         method: "POST",
-        body: { secret: preview?.secret, code },
+        // SEC-21 — enrolment re-authenticates with the current password.
+        body: { secret: preview?.secret, code, password },
       }),
     onSuccess: (body) => {
       setError(null);
       setRecoveryCodes(body.recoveryCodes ?? []);
       setStatus("showingCodes");
       setCode("");
+      setPassword("");
     },
     onError: (e) => setError(errorText(e, t("app.accountSecurity.errors.enableFailed"))),
   });
@@ -571,6 +573,12 @@ export default function SecurityScreen() {
               maxLength={6}
               keyboardType="number-pad"
             />
+            <Field
+              label={t("app.accountSecurity.currentPasswordPlaceholder")}
+              value={password}
+              onChangeText={setPassword}
+              secure
+            />
             <View style={styles.row}>
               <Button
                 label={t("app.accountSecurity.cancel")}
@@ -579,13 +587,14 @@ export default function SecurityScreen() {
                   setStatus("off");
                   setPreview(null);
                   setCode("");
+                  setPassword("");
                 }}
                 style={styles.flex1}
               />
               <Button
                 label={t("app.accountSecurity.confirmEnroll")}
                 onPress={() => confirmEnroll.mutate()}
-                disabled={code.length !== 6}
+                disabled={code.length !== 6 || !password}
                 loading={confirmEnroll.isPending}
                 style={styles.flex1}
               />

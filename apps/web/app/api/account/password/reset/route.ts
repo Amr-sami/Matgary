@@ -35,6 +35,7 @@ export async function POST(req: NextRequest) {
   const rl = await rateLimit("pwd.reset.token", ip, {
     limit: RESET_LIMIT,
     windowSec: RESET_WINDOW_SEC,
+    failClosed: true,
   });
   if (!rl.ok) {
     return NextResponse.json(

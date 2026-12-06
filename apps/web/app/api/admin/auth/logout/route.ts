@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST() {
   // Signing out must always work, rotation pending or not.
-  const r = await requireAdmin({ allowMustRotate: true });
+  const r = await requireAdmin({ allowMustRotate: true, allowMfaPending: true });
   if (!r.ok) return r.response;
 
   await revokeSession(r.session.sessionId);

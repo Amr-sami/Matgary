@@ -11,6 +11,9 @@ export const dynamic = "force-dynamic";
 export default async function AdminHomePage() {
   const session = await resolveSessionFromCookies();
   if (!session) redirect("/admin/login");
+  // SEC-22 — no admin page renders before this session proved an
+  // authenticator code (or enrolled one).
+  if (!session.mfaVerified) redirect("/admin/account/mfa");
   if (session.mustRotate) redirect("/admin/account/password?required=1");
   // IT admins only have the IT dashboard (migration 0076).
   if (session.adminRole === "it_admin") redirect("/admin/it");

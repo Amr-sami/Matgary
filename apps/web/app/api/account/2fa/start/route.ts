@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireTenant } from "@/lib/api/auth-helpers";
+import { forbidDuringImpersonation, requireTenant } from "@/lib/api/auth-helpers";
 import { auth } from "@/lib/auth";
 import { startEnrollment } from "@/lib/repo/account-security";
 
@@ -10,6 +10,9 @@ import { startEnrollment } from "@/lib/repo/account-security";
 export async function POST() {
   const r = await requireTenant();
   if (!r.ok) return r.response;
+  // SEC-21 — never from an impersonation session.
+  const imp = await forbidDuringImpersonation();
+  if (imp) return imp;
   if (r.ctx.role !== "owner") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }

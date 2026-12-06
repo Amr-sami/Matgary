@@ -549,6 +549,20 @@
       "breakpoints": true
     },
     {
+      "idx": 79,
+      "version": "7",
+      "when": 1796520000000,
+      "tag": "0079_push_token_install_binding",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1796530000000,
+      "tag": "0080_admin_session_hash_mfa",
+      "breakpoints": true
+    },
+    {
       "idx": 81,
       "version": "7",
       "when": 1796550000000,

@@ -412,6 +412,11 @@ export async function resetAdminPassword(
       // Clear lock + failed-attempt counters so the admin can log in.
       failedAttempts: 0,
       lockedUntil: null,
+      // SEC-22 recovery path: an admin who lost their authenticator is reset
+      // by a super admin — the reset also clears the enrolment, and the
+      // admin must enrol a new one before any admin API answers again.
+      totpSecret: null,
+      totpEnabledAt: null,
       updatedAt: new Date(),
     })
     .where(eq(admins.id, targetId));

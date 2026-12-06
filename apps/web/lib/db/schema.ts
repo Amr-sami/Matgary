@@ -1719,6 +1719,10 @@ export const pushTokens = pgTable(
       .default(sql`now()`),
     /** Non-null means "do not send". */
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
+    /** SEC-28 (migration 0079): the app install (auth_devices.install_id)
+     *  the token was registered from. Re-ownership by another user requires
+     *  the same install — see push_token_claim. */
+    installId: text("install_id"),
   },
   (t) => [
     index("push_tokens_tenant_user_live_idx")
@@ -2472,6 +2476,8 @@ export const adminSessions = pgTable(
     adminId: uuid("admin_id")
       .notNull()
       .references(() => admins.id, { onDelete: "cascade" }),
+    /** SEC-22 (migration 0080): SHA-256 hex of the cookie value — the raw
+     *  token is never stored. */
     sessionToken: text("session_token").notNull().unique(),
     ip: text("ip"),
     userAgent: text("user_agent"),
@@ -2485,6 +2491,9 @@ export const adminSessions = pgTable(
       .notNull()
       .default(sql`now()`),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    /** SEC-22 (migration 0080): set when a TOTP code was verified for this
+     *  session. NULL = only the MFA enrolment endpoints answer. */
+    mfaVerifiedAt: timestamp("mfa_verified_at", { withTimezone: true }),
   },
   (t) => [
     index("admin_sessions_admin_idx").on(t.adminId),

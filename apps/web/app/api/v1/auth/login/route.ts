@@ -7,7 +7,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { normalizeIdentifier, resolveTenantContext } from "@/lib/auth";
-import { rateLimit, rateLimitConsume } from "@/lib/ratelimit";
+import { reserveLoginAttempt } from "@/lib/auth-throttle";
 import { issueTwoFactorChallenge } from "@/lib/api/native-login";
 import { mintNativeSession } from "@/lib/api/native-session";
 import { clientIp } from "@/lib/request-ip";
@@ -40,32 +40,18 @@ const bodySchema = z.object({
   installId: z.string().max(120).optional(),
 });
 
-// Login rate-limit shape (doc 14 §10 M4 + D11). Same window as the web
-// authorize(); the IP bucket is wider than the web's 10 because one shop NAT
-// fronts every till and phone.
+// Login rate-limit shape (doc 14 §10 M4 + D11, SEC-15). The per-IP bucket is
+// wider than the web's 10 because one shop NAT fronts every till and phone;
+// the per-account buckets are shared with the web login
+// (lib/auth-throttle.ts) so a native client cannot be used to sidestep them.
 const LOGIN_IP_LIMIT = 30;
-const LOGIN_EMAIL_LIMIT = 5;
-const LOGIN_WINDOW_SEC = 15 * 60;
+
+/** bcrypt hash of no real password — compared when the user is absent. */
+const DUMMY = "$2a$12$abcdefghijklmnopqrstuvwxyz012345678901234567890123456";
 
 export async function POST(req: Request) {
   const h = await headers();
   const ip = clientIp(h);
-
-  // Same buckets as the web login (lib/auth.ts authorize) so a native client
-  // cannot be used to sidestep them — and the same discipline: PEEK here,
-  // consume only after a failed password (M4). Counting successful logins
-  // let five honest sign-ins in 15 minutes lock the account, and let anyone
-  // who knew an email lock its owner out by logging in correctly on their
-  // behalf. D11: the per-IP bucket is 30/15 min — a shop's shared NAT is one
-  // address for every till and phone behind it.
-  const byIp = await rateLimit("login.ip", ip, {
-    limit: LOGIN_IP_LIMIT,
-    windowSec: LOGIN_WINDOW_SEC,
-    commit: false,
-  });
-  if (!byIp.ok) {
-    return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429 });
-  }
 
   let body: z.infer<typeof bodySchema>;
   try {
@@ -75,12 +61,12 @@ export async function POST(req: Request) {
   }
 
   const identifier = normalizeIdentifier(body.identifier);
-  const byIdentifier = await rateLimit("login.email", identifier, {
-    limit: LOGIN_EMAIL_LIMIT,
-    windowSec: LOGIN_WINDOW_SEC,
-    commit: false,
-  });
-  if (!byIdentifier.ok) {
+  // SEC-15 — RESERVE the attempt atomically before bcrypt (INCR-then-check
+  // in one Lua call), so a parallel burst gets at most the limit evaluated;
+  // a successful password releases the slots again (M4: honest sign-ins
+  // never spend the budget). Fails closed on a Redis error (SEC-23).
+  const attempt = await reserveLoginAttempt(identifier, ip, LOGIN_IP_LIMIT);
+  if (!attempt.ok) {
     return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429 });
   }
 
@@ -99,19 +85,12 @@ export async function POST(req: Request) {
   // One generic failure for "no such user" and "wrong password" alike, and a
   // bcrypt comparison against a dummy hash when the user is absent so the two
   // paths take comparable time.
-  const DUMMY = "$2a$12$abcdefghijklmnopqrstuvwxyz012345678901234567890123456";
   const ok = await bcrypt.compare(body.password, user?.passwordHash ?? DUMMY);
   if (!user || !ok) {
-    // Only a FAILED password spends the buckets (M4) — mirrors lib/auth.ts.
-    await Promise.all([
-      rateLimitConsume("login.ip", ip, { limit: LOGIN_IP_LIMIT, windowSec: LOGIN_WINDOW_SEC }),
-      rateLimitConsume("login.email", identifier, {
-        limit: LOGIN_EMAIL_LIMIT,
-        windowSec: LOGIN_WINDOW_SEC,
-      }),
-    ]);
+    // The reserved slots stay spent — this was a failed guess.
     return NextResponse.json({ error: "INVALID_CREDENTIALS" }, { status: 401 });
   }
+  await attempt.release();
 
   // 2FA is enforced by the web flow inside authorize(). Rather than silently
   // skipping it for native — which would make the phone a way around it — the

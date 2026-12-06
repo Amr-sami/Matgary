@@ -11,6 +11,7 @@ import {
   validatePasswordShape,
 } from "@/lib/admin/auth";
 import { revokeAllSessionsForAdmin, ADMIN_SESSION_COOKIE, createSession } from "@/lib/admin/session";
+import { rateLimitReserve } from "@/lib/ratelimit";
 import { requireAdmin } from "@/lib/admin/permissions";
 import { logAuditEvent } from "@/lib/admin/audit";
 import { clientIp } from "@/lib/request-ip";
@@ -53,10 +54,22 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "INVALID" }, { status: 400 });
   }
 
+  // SEC-15 sweep — the current-password check is a guessable comparison:
+  // reserve the attempt atomically first (fails closed on a Redis error),
+  // give it back only when the password was right.
+  const attempt = await rateLimitReserve("admin.pwd.rotate", me.id, {
+    limit: 5,
+    windowSec: 15 * 60,
+    failClosed: true,
+  });
+  if (!attempt.ok) {
+    return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429 });
+  }
   const currentMatches = await comparePassword(currentPassword, me.passwordHash);
   if (!currentMatches) {
     return NextResponse.json({ error: "WRONG_CURRENT" }, { status: 400 });
   }
+  await attempt.release();
 
   if (await isPasswordReused(me.id, newPassword)) {
     return NextResponse.json({ error: "PASSWORD_REUSED" }, { status: 400 });
@@ -75,10 +88,13 @@ export async function POST(req: NextRequest) {
   await revokeAllSessionsForAdmin(me.id);
 
   // Issue a fresh session for the rotator so they aren't kicked back to /login.
+  // The rotating session already proved MFA (requireAdmin's wall), so the
+  // replacement inherits that.
   const session = await createSession({
     adminId: me.id,
     ip,
     userAgent: ua,
+    mfaVerified: r.session.mfaVerified,
   });
 
   await logAuditEvent({

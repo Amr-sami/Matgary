@@ -7,6 +7,8 @@ import { users, tenantMembers } from "@/lib/db/schema";
 import { requirePermission } from "@/lib/api/auth-helpers";
 import { rateLimit } from "@/lib/ratelimit";
 import { logActivity } from "@/lib/repo/activity";
+import { canManageMember } from "@/lib/repo/team";
+import type { Permission } from "@/lib/permissions";
 
 // Owner-only diagnostic: given a login email + password, tell the owner
 // EXACTLY what would happen if the employee tried to log in — distinguishing
@@ -45,6 +47,7 @@ export async function POST(req: NextRequest) {
   const rl = await rateLimit("team.test_login", r.ctx.userId, {
     limit: TEST_LOGIN_LIMIT,
     windowSec: TEST_LOGIN_WINDOW_SEC,
+    failClosed: true,
   });
   if (!rl.ok) {
     return NextResponse.json(
@@ -104,12 +107,26 @@ export async function POST(req: NextRequest) {
 
   // Confirm the owner is testing a member of their own tenant.
   const [member] = await db
-    .select({ tenantId: tenantMembers.tenantId, role: tenantMembers.role })
+    .select({
+      tenantId: tenantMembers.tenantId,
+      role: tenantMembers.role,
+      permissions: tenantMembers.permissions,
+    })
     .from(tenantMembers)
     .where(eq(tenantMembers.userId, user.id))
     .limit(1);
 
-  if (!member || member.tenantId !== r.ctx.tenantId) {
+  // SEC-11 — not a password oracle against the owner or against accounts
+  // the caller does not out-rank: those answer exactly like "no such
+  // employee".
+  if (
+    !member ||
+    member.tenantId !== r.ctx.tenantId ||
+    !canManageMember(
+      { ...r.ctx },
+      { userId: user.id, role: member.role, permissions: (member.permissions ?? []) as Permission[] },
+    )
+  ) {
     recordReject("no_such_employee", user.id);
     // Same shape as user-not-found — no platform-wide enumeration leak.
     return NextResponse.json({

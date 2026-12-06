@@ -9,15 +9,16 @@
 // in-flight XHR (SessionProvider polling, RSC fetches), so there's no
 // race that could re-rotate the cookie back into existence.
 //
-// Demo is not a real auth surface — we don't owe the visitor a CSRF token
-// or a NextAuth-managed sign-out. Delete the tenant, expire the cookies,
-// redirect. Done.
+// POST-only and same-origin-checked (SEC-28): it clears the session cookie
+// of WHOEVER calls it, so a cross-site link or image must not be able to.
+// No NextAuth-managed sign-out needed: delete the tenant, expire the
+// cookies, redirect.
 
 import { NextRequest, NextResponse } from "next/server";
 
 import { auth } from "@/lib/auth";
 import { deleteDemoClone } from "@/lib/demo/clone-tenant";
-import { appOrigin } from "@/lib/url-safe";
+import { appOrigin, isSameOriginPost } from "@/lib/url-safe";
 
 const AUTH_COOKIE_NAMES = [
   "authjs.session-token",
@@ -40,7 +41,8 @@ async function exitDemo(req: NextRequest): Promise<NextResponse> {
   // `from=demo` lets the login page show the "Start your store" conversion
   // card above the form — the prospect just finished the trial.
   const redirect = new URL(`/${locale}/login?from=demo`, appOrigin(req));
-  const res = NextResponse.redirect(redirect);
+  // 303: the browser follows a form POST with a GET of the login page.
+  const res = NextResponse.redirect(redirect, 303);
   for (const name of AUTH_COOKIE_NAMES) {
     res.cookies.set({
       name,
@@ -55,13 +57,11 @@ async function exitDemo(req: NextRequest): Promise<NextResponse> {
   return res;
 }
 
-// GET so the DemoBanner can just window.location.href the URL — no fetch,
-// no React state, no transition.
-export async function GET(req: NextRequest) {
-  return exitDemo(req);
-}
-
-// POST kept for any existing form callers.
+// POST only, from this origin. The DemoBanner submits a same-origin form
+// (a full navigation, so in-flight XHRs die with the page — see above).
 export async function POST(req: NextRequest) {
+  if (!isSameOriginPost(req)) {
+    return NextResponse.json({ error: "CROSS_SITE_REQUEST" }, { status: 403 });
+  }
   return exitDemo(req);
 }

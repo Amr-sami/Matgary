@@ -1,8 +1,9 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
+import { db } from "@/lib/db";
 import { z } from "zod";
 
 import { withTenant } from "@/lib/db";
-import { shopSettings, branches } from "@/lib/db/schema";
+import { shopSettings, branches, tenantMembers } from "@/lib/db/schema";
 import { bustUserContextCache } from "@/lib/auth";
 import { cacheDel, tenantKey } from "@/lib/cache";
 import { bustCatalogCache } from "@/lib/repo/catalog";
@@ -42,6 +43,11 @@ export type OnboardingErrorCode =
   | "INVALID_PHONE"
   | "INVALID_INPUT"
   | "PRIMARY_BRANCH_MISSING"
+  /** SEC-13 — only the store owner completes onboarding. */
+  | "FORBIDDEN"
+  /** SEC-13 — onboarding is already done; shop identity is edited in
+   *  Settings (manage_whatsapp), not by replaying the wizard. */
+  | "ALREADY_COMPLETED"
   | "INTERNAL";
 
 export type OnboardingResult =
@@ -89,6 +95,16 @@ export async function completeOnboarding(
     }
   }
 
+  // SEC-13 — owner only, decided from the membership row (authoritative),
+  // not from a session claim. Shared by the web server action and the
+  // native route, so neither transport can skip it.
+  const [member] = await db
+    .select({ role: tenantMembers.role })
+    .from(tenantMembers)
+    .where(and(eq(tenantMembers.tenantId, tenantId), eq(tenantMembers.userId, userId)))
+    .limit(1);
+  if (member?.role !== "owner") return { ok: false, code: "FORBIDDEN" };
+
   let primaryBranchId: string | null = null;
   try {
     await withTenant(tenantId, async (tx) => {
@@ -112,7 +128,10 @@ export async function completeOnboarding(
       }
       primaryBranchId = primary.id;
 
-      await tx
+      // SEC-13 — only while onboarding is actually incomplete: the UPDATE is
+      // conditional, so a replay (or a race of two submits) after the wizard
+      // finished changes nothing and answers ALREADY_COMPLETED.
+      const updated = await tx
         .update(shopSettings)
         .set({
           shopName,
@@ -124,8 +143,14 @@ export async function completeOnboarding(
           and(
             eq(shopSettings.tenantId, tenantId),
             eq(shopSettings.branchId, primary.id),
+            sql`${shopSettings.onboardingCompletedAt} IS NULL`,
+            sql`coalesce(${shopSettings.shopName}, '') = ''`,
           ),
-        );
+        )
+        .returning({ tenantId: shopSettings.tenantId });
+      if (updated.length === 0) {
+        throw Object.assign(new Error("ALREADY_COMPLETED"), { code: "ALREADY_COMPLETED" });
+      }
 
       if (input.preset === "cornerstore") {
         // Idempotent: skips when the tenant already has any category.
@@ -144,6 +169,9 @@ export async function completeOnboarding(
       primaryBranchId ? cacheDel(tenantKey(tenantId, "settings", primaryBranchId)) : null,
     ]);
   } catch (err) {
+    if ((err as { code?: string } | null)?.code === "ALREADY_COMPLETED") {
+      return { ok: false, code: "ALREADY_COMPLETED" };
+    }
     console.error("[onboarding] failed", { tenantId, userId, locale, preset: input.preset }, err);
     if ((err as { code?: string } | null)?.code === "PRIMARY_BRANCH_MISSING") {
       return { ok: false, code: "PRIMARY_BRANCH_MISSING" };
