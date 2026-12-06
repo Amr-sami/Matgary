@@ -1,5 +1,6 @@
 "use client";
 
+import { apiErrorMessage } from "@/lib/forms/api-error";
 import { useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
 import {
@@ -147,7 +148,7 @@ export function TasksTab({ onToast, onUnreadChange }: Props) {
     });
     if (!res.ok) {
       const json = await res.json().catch(() => ({}));
-      onToast({ type: "error", message: json.error || t.toast.statusFailed });
+      onToast({ type: "error", message: apiErrorMessage(json, t.toast.statusFailed) });
       return;
     }
     onToast({ type: "success", message: t.toast.statusSuccess });
@@ -162,7 +163,7 @@ export function TasksTab({ onToast, onUnreadChange }: Props) {
       const res = await fetch(`/api/tasks/${deleteTarget.id}`, { method: "DELETE" });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
-        onToast({ type: "error", message: json.error || t.toast.deleteFailed });
+        onToast({ type: "error", message: apiErrorMessage(json, t.toast.deleteFailed) });
         return;
       }
       onToast({ type: "success", message: t.toast.deleted });

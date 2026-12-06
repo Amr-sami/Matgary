@@ -7,7 +7,8 @@ import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatDateTime } from "@/lib/i18n/format";
 import { newIdempotencyKey } from "@/lib/api/collections";
 import { useCollectionDecision } from "@/hooks/useCollections";
-import { errorCode, errorCopy } from "./copy";
+import { errorCode, errorCopy, serverMessageOf } from "./copy";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
 import { reopenUntil } from "./rules";
 import type { DecisionDialogProps } from "./ConfirmDialog";
 
@@ -26,7 +27,10 @@ function ReopenDialogBody({ collection, open, onClose, onDone, onStale }: Decisi
   const [error, setError] = useState<string | null>(null);
 
   const until = reopenUntil(collection);
-  const submit = async () => {
+  // Double-click guard (the Idempotency-Key also dedupes server-side).
+  const lock = useSubmitLock();
+  const submit = () => lock.run(doSubmit);
+  const doSubmit = async () => {
     setError(null);
     try {
       await reopen.mutateAsync({ id: collection.id, key });
@@ -34,7 +38,7 @@ function ReopenDialogBody({ collection, open, onClose, onDone, onStale }: Decisi
     } catch (e) {
       const code = errorCode(e);
       if (code === "COLLECTION_NOT_REOPENABLE" || code === "REOPEN_WINDOW_CLOSED") onStale?.();
-      setError(errorCopy(code, [dict.app.collections.errors as Record<string, string>], t.actionFailed));
+      setError(errorCopy(code, [dict.app.collections.errors as Record<string, string>], t.actionFailed, serverMessageOf(e)));
     }
   };
 
@@ -56,7 +60,7 @@ function ReopenDialogBody({ collection, open, onClose, onDone, onStale }: Decisi
           <Button variant="ghost" onClick={onClose} disabled={reopen.isPending}>
             {dict.app.collectionsSettings.form.cancel}
           </Button>
-          <Button className="min-h-11" data-testid="collection-reopen-submit" onClick={submit} loading={reopen.isPending} disabled={!key}>
+          <Button className="min-h-11" data-testid="collection-reopen-submit" onClick={submit} loading={reopen.isPending || lock.pending} disabled={!key}>
             {t.reopenSheet.submit}
           </Button>
         </div>

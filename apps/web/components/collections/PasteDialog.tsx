@@ -7,7 +7,7 @@ import { useDictionary } from "@/components/i18n/DictionaryProvider";
 import { newIdempotencyKey } from "@/lib/api/collections";
 import { useCreditActions } from "@/hooks/useCollections";
 import { useCollectionAccounts } from "@/hooks/useCollectionAccounts";
-import { errorCode, errorCopy } from "./copy";
+import { errorCode, errorCopy, serverMessageOf } from "./copy";
 import { pasteNotice } from "./rules";
 
 /** 07 §4.5: `text` 1..10,000 characters. */
@@ -46,7 +46,12 @@ function PasteDialogBody({ onClose, onDone }: { onClose: () => void; onDone: (me
       onDone(pasteNotice(res.results, dict.app.collections.credits.done));
     } catch (e) {
       setError(
-        errorCopy(errorCode(e), [dict.app.collections.errors as Record<string, string>], dict.app.collections.detail.actionFailed),
+        errorCopy(
+          errorCode(e),
+          [dict.app.collections.errors as Record<string, string>],
+          dict.app.collections.detail.actionFailed,
+          serverMessageOf(e),
+        ),
       );
     }
   };

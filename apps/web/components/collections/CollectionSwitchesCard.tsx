@@ -1,5 +1,7 @@
 "use client";
 
+import { parseNumberField, sanitizeNumberField, type NumberFieldSpec } from "@/lib/forms/number-field";
+import { serverMessageOf } from "./copy";
 import { useState } from "react";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
 import { cn } from "@/lib/utils";
@@ -58,6 +60,16 @@ function SwitchRow({ label, hint, children }: { label: string; hint?: string; ch
   );
 }
 
+/** collectionsStaleAfterMinutes int 15–1440 (lib/collections/schemas.ts). */
+export const STALE_MINUTES_SPEC: NumberFieldSpec = { kind: "integer", min: 15, max: 1440 };
+
+/** The typed stale threshold as minutes, or null when invalid. Arabic /
+ *  Persian digits are folded (the old ASCII-only regex called "١٢٠" invalid). */
+export function staleMinutesFrom(raw: string): number | null {
+  const r = parseNumberField(raw, STALE_MINUTES_SPEC);
+  return r.ok && r.value !== null ? r.value : null;
+}
+
 /**
  * The branch switches (doc 15 spec 12 §4.8, 09 §4.3 item 3): one PATCH per
  * change, optimistic with rollback and a toast. Recording on/off, required
@@ -92,17 +104,16 @@ export function CollectionSwitchesCard({
     try {
       await update.mutateAsync(patch);
       onToast("success", t.saved);
-    } catch {
-      onToast("error", t.saveFailed);
+    } catch (e) {
+      onToast("error", serverMessageOf(e) ?? t.saveFailed);
     } finally {
       setPending(null);
     }
   };
 
   const saveStale = () => {
-    const raw = staleInput.trim();
-    const n = /^\d+$/.test(raw) ? parseInt(raw, 10) : NaN;
-    if (!Number.isInteger(n) || n < 15 || n > 1440) {
+    const n = staleMinutesFrom(staleInput);
+    if (n === null) {
       setStaleInvalid(true);
       return;
     }
@@ -144,7 +155,9 @@ export function CollectionSwitchesCard({
                   inputMode="numeric"
                   dir="ltr"
                   value={staleInput}
-                  onChange={(e) => setStaleDraft(e.target.value)}
+                  maxLength={6}
+                  autoComplete="off"
+                  onChange={(e) => setStaleDraft(sanitizeNumberField(e.target.value, STALE_MINUTES_SPEC))}
                   onBlur={saveStale}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") (e.target as HTMLInputElement).blur();

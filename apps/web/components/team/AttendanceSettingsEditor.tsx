@@ -13,7 +13,22 @@ import {
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { cn } from "@/lib/utils";
-import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { numberToField, parseNumberField } from "@/lib/forms/number-field";
+import { validationText, type ValidationIssue } from "@/lib/forms/messages";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+import {
+  GEOFENCE_RADIUS_SPEC,
+  GRACE_MINUTES_SPEC,
+  LOCATION_NAME_MAX,
+  MAP_URL_MAX,
+  OT_MULTIPLIER_SPEC,
+  WORK_HOURS_SPEC,
+  attendanceSettingsIssues,
+  type Issues,
+} from "@/components/team/form-rules";
 
 type Toast = { type: "success" | "error"; message: string };
 
@@ -49,6 +64,10 @@ interface Props {
 export function AttendanceSettingsEditor({ onToast }: Props) {
   const dict = useDictionary();
   const t = dict.app.team.attendanceSettings;
+  const locale = useLocale();
+  const issueText = (i: ValidationIssue | undefined) => (i ? validationText(i, dict, locale) : undefined);
+  const settingsLock = useSubmitLock();
+  const locationLock = useSubmitLock();
   const [loading, setLoading] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingLocation, setSavingLocation] = useState(false);
@@ -60,6 +79,13 @@ export function AttendanceSettingsEditor({ onToast }: Props) {
     graceMinutesLate: 0,
   });
   const [locations, setLocations] = useState<StoreLocation[]>([]);
+  // Typed text for the numeric settings (parsed on save — a blank field used
+  // to become 0 / 1 silently).
+  const [workHoursText, setWorkHoursText] = useState("8");
+  const [overtimeText, setOvertimeText] = useState("1");
+  const [graceText, setGraceText] = useState("0");
+  const [settingsIssues, setSettingsIssues] = useState<Issues<"workHours" | "overtime" | "grace">>({});
+  const [radiusTried, setRadiusTried] = useState(false);
 
   // Add-location form
   const [locName, setLocName] = useState("");
@@ -96,7 +122,7 @@ export function AttendanceSettingsEditor({ onToast }: Props) {
         } else if (!res.ok) {
           onToast({
             type: "error",
-            message: json.error || t.toast.shortLinkFailed,
+            message: apiErrorMessage(json, t.toast.shortLinkFailed),
           });
         }
       } catch {
@@ -128,6 +154,9 @@ export function AttendanceSettingsEditor({ onToast }: Props) {
       const sJson = await sRes.json();
       const lJson = await lRes.json();
       setSettings(sJson.settings);
+      setWorkHoursText(numberToField(sJson.settings?.workHoursPerDay));
+      setOvertimeText(numberToField(sJson.settings?.overtimeMultiplier));
+      setGraceText(numberToField(sJson.settings?.graceMinutesLate));
       setLocations(lJson.locations);
     } catch (e) {
       onToast({
@@ -153,17 +182,24 @@ export function AttendanceSettingsEditor({ onToast }: Props) {
     }));
   };
 
-  const saveSettings = async () => {
+  const saveSettings = () => settingsLock.run(doSaveSettings);
+  const doSaveSettings = async () => {
+    const checked = attendanceSettingsIssues({ workHours: workHoursText, overtime: overtimeText, grace: graceText });
+    setSettingsIssues(checked.issues);
+    if (!checked.values) {
+      onToast({ type: "error", message: dict.common.forms.fixErrors });
+      return;
+    }
     setSavingSettings(true);
     try {
       const res = await fetch("/api/attendance/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settings),
+        body: JSON.stringify({ ...settings, ...checked.values }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        onToast({ type: "error", message: json.error || t.toast.saveFailed });
+        onToast({ type: "error", message: apiErrorMessage(json, t.toast.saveFailed) });
         return;
       }
       onToast({ type: "success", message: t.toast.saveSuccess });
@@ -195,7 +231,11 @@ export function AttendanceSettingsEditor({ onToast }: Props) {
     );
   };
 
-  const addLocation = async () => {
+  const addLocation = () => locationLock.run(doAddLocation);
+  const doAddLocation = async () => {
+    setRadiusTried(true);
+    const radius = parseNumberField(locRadius, GEOFENCE_RADIUS_SPEC);
+    if (!radius.ok) return;
     if (!locName.trim()) {
       onToast({ type: "error", message: t.toast.nameRequired });
       return;
@@ -216,18 +256,19 @@ export function AttendanceSettingsEditor({ onToast }: Props) {
           name: locName.trim(),
           latitude: parsedCoords.latitude,
           longitude: parsedCoords.longitude,
-          geofenceRadiusM: Number(locRadius) || 50,
+          geofenceRadiusM: radius.value,
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        onToast({ type: "error", message: json.error || t.toast.addFailed });
+        onToast({ type: "error", message: apiErrorMessage(json, t.toast.addFailed) });
         return;
       }
       setLocations((prev) => [json.location, ...prev]);
       setLocName("");
       setLocInput("");
       setLocRadius("50");
+      setRadiusTried(false);
       onToast({ type: "success", message: t.toast.addSuccess });
     } finally {
       setSavingLocation(false);
@@ -263,48 +304,26 @@ export function AttendanceSettingsEditor({ onToast }: Props) {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Input
+          <NumberInput
             label={t.fields.workHoursPerDay}
-            type="number"
-            inputMode="decimal"
-            min={1}
-            max={24}
-            value={settings.workHoursPerDay}
-            onChange={(e) =>
-              setSettings((s) => ({
-                ...s,
-                workHoursPerDay: Number(e.target.value) || 0,
-              }))
-            }
+            spec={WORK_HOURS_SPEC}
+            value={workHoursText}
+            onValueChange={setWorkHoursText}
+            error={issueText(settingsIssues.workHours)}
           />
-          <Input
+          <NumberInput
             label={t.fields.overtimeMultiplier}
-            type="number"
-            inputMode="decimal"
-            min={1}
-            max={5}
-            step={0.1}
-            value={settings.overtimeMultiplier}
-            onChange={(e) =>
-              setSettings((s) => ({
-                ...s,
-                overtimeMultiplier: Number(e.target.value) || 1,
-              }))
-            }
+            spec={OT_MULTIPLIER_SPEC}
+            value={overtimeText}
+            onValueChange={setOvertimeText}
+            error={issueText(settingsIssues.overtime)}
           />
-          <Input
+          <NumberInput
             label={t.fields.graceMinutesLate}
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={120}
-            value={settings.graceMinutesLate}
-            onChange={(e) =>
-              setSettings((s) => ({
-                ...s,
-                graceMinutesLate: Number(e.target.value) || 0,
-              }))
-            }
+            spec={GRACE_MINUTES_SPEC}
+            value={graceText}
+            onValueChange={setGraceText}
+            error={issueText(settingsIssues.grace)}
           />
         </div>
 
@@ -337,8 +356,8 @@ export function AttendanceSettingsEditor({ onToast }: Props) {
         <div className="flex justify-end pt-1">
           <Button
             onClick={saveSettings}
-            loading={savingSettings}
-            disabled={savingSettings}
+            loading={savingSettings || settingsLock.pending}
+            disabled={savingSettings || settingsLock.pending}
             className="flex items-center gap-2"
           >
             <Save className="w-4 h-4" />
@@ -398,6 +417,7 @@ export function AttendanceSettingsEditor({ onToast }: Props) {
           <Input
             label={t.locations.nameLabel}
             value={locName}
+            maxLength={LOCATION_NAME_MAX}
             onChange={(e) => setLocName(e.target.value)}
             placeholder={t.locations.namePlaceholder}
           />
@@ -409,6 +429,9 @@ export function AttendanceSettingsEditor({ onToast }: Props) {
             <input
               type="text"
               value={locInput}
+              maxLength={MAP_URL_MAX}
+              autoComplete="off"
+              spellCheck={false}
               onChange={(e) => setLocInput(e.target.value)}
               dir="ltr"
               placeholder={t.locations.linkPlaceholder}
@@ -441,13 +464,12 @@ export function AttendanceSettingsEditor({ onToast }: Props) {
               ))}
           </div>
 
-          <Input
+          <NumberInput
             label={t.locations.radiusLabel}
-            type="number"
-            min={10}
-            max={2000}
+            spec={GEOFENCE_RADIUS_SPEC}
             value={locRadius}
-            onChange={(e) => setLocRadius(e.target.value)}
+            onValueChange={setLocRadius}
+            showError={radiusTried}
           />
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button
@@ -460,8 +482,8 @@ export function AttendanceSettingsEditor({ onToast }: Props) {
             </Button>
             <Button
               onClick={addLocation}
-              loading={savingLocation}
-              disabled={savingLocation}
+              loading={savingLocation || locationLock.pending}
+              disabled={savingLocation || locationLock.pending}
               className="flex items-center gap-1.5"
             >
               <Plus className="w-4 h-4" />

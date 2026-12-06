@@ -10,7 +10,17 @@ import { PhotoUploadZone } from "./PhotoUploadZone";
 import { LEVEL_PERMISSIONS, type Permission } from "@/lib/permissions";
 import { LevelPicker } from "@/components/team/LevelPicker";
 import { useBranches } from "@/hooks/useBranches";
-import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
+import { validationText, type ValidationIssue } from "@/lib/forms/messages";
+import { apiErrorMessage, apiFieldErrors } from "@/lib/forms/api-error";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+import {
+  EMPLOYEE_LIMITS,
+  employeeIssues,
+  hasIssues,
+  nationalIdTyping,
+  type EmployeeField,
+} from "@/components/team/form-rules";
 
 export interface EmployeeFormMember {
   userId: string;
@@ -47,8 +57,12 @@ const sectionTitle = "text-xs font-semibold uppercase tracking-wide text-text-se
 
 export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onToast }: Props) {
   const dict = useDictionary();
+  const locale = useLocale();
   const t = dict.app.employeeForm;
   const isEdit = !!member;
+  const lock = useSubmitLock();
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<EmployeeField, string>>>({});
+  const issueText = (i: ValidationIssue | undefined) => (i ? validationText(i, dict, locale) : undefined);
 
   // Field state
   const [displayName, setDisplayName] = useState("");
@@ -98,6 +112,7 @@ export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onTo
     }
     setProfilePending(null);
     setIdPending(null);
+    setFieldErrors({});
   }, [isOpen, member, branches]);
 
   useEffect(() => {
@@ -141,7 +156,7 @@ export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onTo
       const res = await fetch("/api/uploads/team", { method: "POST", body: fd });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
-        onToast({ type: "error", message: json.error || t.errors.uploadFailed });
+        onToast({ type: "error", message: apiErrorMessage(json, t.errors.uploadFailed) });
         return null;
       }
       const json = await res.json();
@@ -151,7 +166,18 @@ export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onTo
     }
   };
 
-  const submit = async () => {
+  const submit = () => lock.run(doSubmit);
+
+  const doSubmit = async () => {
+    // Inline field errors (limits mirror POST /api/team). The phone must be a
+    // valid Egyptian mobile: the server silently stores an invalid one as
+    // null (undefined rule 13), so the form says so before submit.
+    const issues = employeeIssues({ isEdit, displayName, username, password, phone, nationalId, address });
+    const nextErrors: Partial<Record<EmployeeField, string>> = {};
+    for (const [k, v] of Object.entries(issues)) {
+      if (v && v.code !== "REQUIRED") nextErrors[k as EmployeeField] = issueText(v);
+    }
+    setFieldErrors(nextErrors);
     if (!displayName.trim()) {
       onToast({ type: "error", message: t.errors.nameRequired });
       return;
@@ -162,6 +188,10 @@ export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onTo
     }
     if (!phone.trim() || !nationalId.trim() || !address.trim()) {
       onToast({ type: "error", message: t.errors.identityRequired });
+      return;
+    }
+    if (hasIssues(issues)) {
+      onToast({ type: "error", message: dict.common.forms.fixErrors });
       return;
     }
 
@@ -204,7 +234,8 @@ export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onTo
         });
         if (!res.ok) {
           const json = await res.json().catch(() => ({}));
-          onToast({ type: "error", message: json.error || t.errors.saveFailed });
+          setFieldErrors(apiFieldErrors(json, dict, locale) as Partial<Record<EmployeeField, string>>);
+          onToast({ type: "error", message: apiErrorMessage(json, t.errors.saveFailed) });
           return;
         }
         await onSaved();
@@ -228,7 +259,8 @@ export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onTo
         });
         if (!res.ok) {
           const json = await res.json().catch(() => ({}));
-          onToast({ type: "error", message: json.error || t.errors.addFailed });
+          setFieldErrors(apiFieldErrors(json, dict, locale) as Partial<Record<EmployeeField, string>>);
+          onToast({ type: "error", message: apiErrorMessage(json, t.errors.addFailed) });
           return;
         }
         const json = await res.json();
@@ -259,6 +291,8 @@ export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onTo
               label={t.nameLabel}
               placeholder={t.namePlaceholder}
               value={displayName}
+              maxLength={EMPLOYEE_LIMITS.displayName}
+              error={fieldErrors.displayName}
               onChange={(e) => setDisplayName(e.target.value)}
             />
 
@@ -275,6 +309,11 @@ export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onTo
                     type="text"
                     dir="ltr"
                     placeholder={t.usernamePlaceholder}
+                    maxLength={EMPLOYEE_LIMITS.username}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    aria-invalid={fieldErrors.username ? true : undefined}
                     value={username}
                     onChange={(e) =>
                       setUsername(
@@ -287,6 +326,7 @@ export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onTo
                     @{slug}
                   </span>
                 </div>
+                {fieldErrors.username && <p className="mt-1 text-xs text-danger">{fieldErrors.username}</p>}
               </div>
             ) : (
               <Input
@@ -304,6 +344,8 @@ export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onTo
                 label={t.passwordLabel}
                 placeholder={t.passwordPlaceholder}
                 value={password}
+                maxLength={EMPLOYEE_LIMITS.password}
+                error={fieldErrors.password}
                 onChange={(e) => setPassword(e.target.value)}
               />
             </div>
@@ -323,11 +365,19 @@ export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onTo
                 type="tel"
                 dir="ltr"
                 inputMode="tel"
+                autoComplete="tel"
+                maxLength={EMPLOYEE_LIMITS.phone}
                 placeholder={t.phonePlaceholder}
                 value={phone}
+                aria-invalid={fieldErrors.phone ? true : undefined}
                 onChange={(e) => setPhone(e.target.value)}
+                onBlur={() => {
+                  const i = employeeIssues({ isEdit, displayName, username, password, phone, nationalId, address }).phone;
+                  setFieldErrors((prev) => ({ ...prev, phone: i && i.code !== "REQUIRED" ? issueText(i) : undefined }));
+                }}
                 className="w-full px-4 py-2.5 rounded-lg border border-border bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-accent text-sm"
               />
+              {fieldErrors.phone && <p className="mt-1 text-xs text-danger">{fieldErrors.phone}</p>}
             </div>
             <div>
               <label className="block text-sm font-medium text-text-secondary mb-1.5">
@@ -340,9 +390,8 @@ export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onTo
                 inputMode="numeric"
                 placeholder={t.nationalIdPlaceholder}
                 value={nationalId}
-                onChange={(e) =>
-                  setNationalId(e.target.value.replace(/[^0-9]/g, "").slice(0, 14))
-                }
+                autoComplete="off"
+                onChange={(e) => setNationalId(nationalIdTyping(e.target.value))}
                 className="w-full px-4 py-2.5 rounded-lg border border-border bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-accent text-sm font-mono"
               />
             </div>
@@ -356,6 +405,7 @@ export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onTo
               dir="auto"
               rows={2}
               placeholder={t.addressPlaceholder}
+              maxLength={EMPLOYEE_LIMITS.address}
               value={address}
               onChange={(e) => setAddress(e.target.value)}
               className="w-full px-4 py-2.5 rounded-lg border border-border bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-accent text-sm resize-none"
@@ -432,7 +482,7 @@ export function EmployeeFormModal({ isOpen, member, slug, onClose, onSaved, onTo
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
             {t.cancel}
           </Button>
-          <Button onClick={submit} loading={submitting}>
+          <Button onClick={submit} loading={submitting || lock.pending}>
             {isEdit ? (
               <>
                 <Save className="w-4 h-4 me-1" />

@@ -7,7 +7,9 @@ import { useDictionary } from "@/components/i18n/DictionaryProvider";
 import { useCollectionDecision } from "@/hooks/useCollections";
 import { useCollectionAccounts } from "@/hooks/useCollectionAccounts";
 import { AccountPicker } from "./AccountPicker";
-import { errorCode, errorCopy } from "./copy";
+import { errorCode, errorCopy, serverMessageOf } from "./copy";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+import { digitCodeTyping } from "@/lib/forms/codes";
 import { EMPTY_TRANSFER, accountsForMethod, validateTransfer } from "./rules";
 import type { DecisionDialogProps } from "./ConfirmDialog";
 
@@ -53,7 +55,13 @@ function EditCollectionDialogBody({ collection, open, onClose, onDone, onStale }
   if (ref.trim() !== (collection.payerReference ?? "")) body.payerReference = ref.trim() || null;
   const dirty = Object.keys(body).length > 0;
 
-  const submit = async () => {
+  // Double-click guard (the Idempotency-Key also dedupes server-side).
+
+  const lock = useSubmitLock();
+
+  const submit = () => lock.run(doSubmit);
+
+  const doSubmit = async () => {
     setError(null);
     try {
       await edit.mutateAsync({ id: collection.id, body });
@@ -61,7 +69,7 @@ function EditCollectionDialogBody({ collection, open, onClose, onDone, onStale }
     } catch (e) {
       const code = errorCode(e);
       if (code === "COLLECTION_NOT_PENDING") onStale?.();
-      setError(errorCopy(code, [dict.app.collections.errors as Record<string, string>], t.actionFailed));
+      setError(errorCopy(code, [dict.app.collections.errors as Record<string, string>], t.actionFailed, serverMessageOf(e)));
     }
   };
 
@@ -91,7 +99,7 @@ function EditCollectionDialogBody({ collection, open, onClose, onDone, onStale }
               dir="ltr"
               autoComplete="off"
               value={last4}
-              onChange={(e) => setLast4(e.target.value)}
+              onChange={(e) => setLast4(digitCodeTyping(e.target.value, 4))}
               className={inputCls}
             />
           </label>
@@ -127,7 +135,7 @@ function EditCollectionDialogBody({ collection, open, onClose, onDone, onStale }
             className="min-h-11"
             data-testid="collection-edit-save"
             onClick={submit}
-            loading={edit.isPending}
+            loading={edit.isPending || lock.pending}
             disabled={!dirty || check.errors.length > 0}
           >
             {t.save}

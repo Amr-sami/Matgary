@@ -16,6 +16,11 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Download, AlertTriangle, Trash2 } from "@/lib/icons";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
+import { validationText } from "@/lib/forms/messages";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { ADJUSTMENT_REASON_MAX, ADJUSTMENT_SPEC, adjustmentIssues } from "@/components/team/form-rules";
 
 type Lifecycle = "MISSING" | "DRAFT" | "FINALIZED" | "VOIDED";
 
@@ -86,6 +91,9 @@ function fmtMoney(n: number): string {
 }
 
 export function PayrollEmployeeDetail({ employeeId, month, isOpen, onClose, onToast }: Props) {
+  const dict = useDictionary();
+  const locale = useLocale();
+  const tp = dict.app.team.payrollForm;
   const qc = useQueryClient();
   const { data, isLoading } = useQuery<{ sheet: SheetView }>({
     queryKey: ["payroll-sheet", employeeId, month],
@@ -106,8 +114,14 @@ export function PayrollEmployeeDetail({ employeeId, month, isOpen, onClose, onTo
 
   const createAdjustment = useMutation({
     mutationFn: async () => {
-      const amt = Number(amount);
-      if (!Number.isFinite(amt) || amt === 0) throw new Error("Amount required");
+      // Shared parser: Arabic digits, ≤ 2 dp, no junk → 0. The sign still
+      // comes from `kind` exactly as before (undefined rule 10).
+      const checked = adjustmentIssues({ amount, reason });
+      const issue = checked.issues.amount ?? checked.issues.reason;
+      if (checked.amount === null || issue) {
+        throw new Error(issue ? validationText(issue, dict, locale) : tp.failed);
+      }
+      const amt = checked.amount;
       const signed = kind === "bonus" ? Math.abs(amt) : -Math.abs(amt);
       const res = await fetch("/api/payroll/adjustments", {
         method: "POST",
@@ -116,12 +130,12 @@ export function PayrollEmployeeDetail({ employeeId, month, isOpen, onClose, onTo
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: "unknown" }));
-        throw new Error(err.error ?? `HTTP ${res.status}`);
+        throw new Error(apiErrorMessage(err, `HTTP ${res.status}`));
       }
       return res.json();
     },
     onSuccess: () => {
-      onToast({ type: "success", message: "Adjustment added." });
+      onToast({ type: "success", message: tp.added });
       setAmount("");
       setReason("");
       qc.invalidateQueries({ queryKey: ["payroll-sheet", employeeId, month] });
@@ -135,12 +149,12 @@ export function PayrollEmployeeDetail({ employeeId, month, isOpen, onClose, onTo
       const res = await fetch(`/api/payroll/adjustments/${id}`, { method: "DELETE" });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: "unknown" }));
-        throw new Error(err.error ?? `HTTP ${res.status}`);
+        throw new Error(apiErrorMessage(err, `HTTP ${res.status}`));
       }
       return res.json();
     },
     onSuccess: () => {
-      onToast({ type: "success", message: "Adjustment removed." });
+      onToast({ type: "success", message: tp.removed });
       qc.invalidateQueries({ queryKey: ["payroll-sheet", employeeId, month] });
       qc.invalidateQueries({ queryKey: ["payroll", month] });
     },
@@ -303,7 +317,7 @@ export function PayrollEmployeeDetail({ employeeId, month, isOpen, onClose, onTo
             {!isFinalized && (
               <div className="rounded-md border border-border-default bg-surface-tint/50 p-3 space-y-2">
                 <div className="text-xs font-medium text-text-primary">
-                  Add bonus or deduction
+                  {tp.addHeading}
                 </div>
                 <div className="flex items-center gap-2">
                   <select
@@ -311,21 +325,23 @@ export function PayrollEmployeeDetail({ employeeId, month, isOpen, onClose, onTo
                     onChange={(e) => setKind(e.target.value as "bonus" | "deduction")}
                     className="h-9 rounded-md border border-border-default bg-surface-default px-2 text-sm"
                   >
-                    <option value="bonus">Bonus</option>
-                    <option value="deduction">Deduction</option>
+                    <option value="bonus">{tp.bonus}</option>
+                    <option value="deduction">{tp.deduction}</option>
                   </select>
-                  <Input
-                    type="number"
-                    inputMode="decimal"
+                  <NumberInput
+                    spec={ADJUSTMENT_SPEC}
                     value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    placeholder="Amount"
-                    className="w-32"
+                    onValueChange={setAmount}
+                    placeholder={tp.amountPlaceholder}
+                    aria-label={tp.amountPlaceholder}
+                    wrapperClassName="w-32"
                   />
                   <Input
                     value={reason}
+                    maxLength={ADJUSTMENT_REASON_MAX}
                     onChange={(e) => setReason(e.target.value)}
-                    placeholder="Reason (optional)"
+                    placeholder={tp.reasonPlaceholder}
+                    aria-label={tp.reasonPlaceholder}
                     className="flex-1"
                   />
                   <Button
@@ -333,7 +349,7 @@ export function PayrollEmployeeDetail({ employeeId, month, isOpen, onClose, onTo
                     onClick={() => createAdjustment.mutate()}
                     disabled={createAdjustment.isPending || !amount}
                   >
-                    Add
+                    {tp.add}
                   </Button>
                 </div>
               </div>

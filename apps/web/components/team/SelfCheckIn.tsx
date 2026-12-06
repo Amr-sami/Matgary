@@ -15,6 +15,8 @@ import { can } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatTime } from "@/lib/i18n/format";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
 
 type ToastT = { type: "success" | "error"; message: string };
 
@@ -47,6 +49,8 @@ export function SelfCheckIn() {
   const [last, setLast] = useState<LastEvent | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<"in" | "out" | null>(null);
+  // One check-in/out request at a time (double tap would record two events).
+  const lock = useSubmitLock();
   const [toast, setToast] = useState<ToastT | null>(null);
 
   const refresh = async () => {
@@ -77,7 +81,8 @@ export function SelfCheckIn() {
   const isCheckedIn = last?.type === "check_in";
   const action: "check_in" | "check_out" = isCheckedIn ? "check_out" : "check_in";
 
-  const submit = async (mode: "geofence" | "manual") => {
+  const submit = (mode: "geofence" | "manual") => lock.run(() => doSubmit(mode));
+  const doSubmit = async (mode: "geofence" | "manual") => {
     setBusy(action === "check_in" ? "in" : "out");
     try {
       const payload: Record<string, unknown> = {
@@ -104,7 +109,7 @@ export function SelfCheckIn() {
       });
       const json = await res.json();
       if (!res.ok) {
-        setToast({ type: "error", message: json.error || t.toast.saveFailed });
+        setToast({ type: "error", message: apiErrorMessage(json, t.toast.saveFailed) });
         return;
       }
       setToast({

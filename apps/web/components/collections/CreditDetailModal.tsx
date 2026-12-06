@@ -12,7 +12,7 @@ import { IGNORE_REASON_VALUES, type IgnoreReason } from "@matgary/domain/collect
 import { CollectionPill } from "./CollectionPill";
 import { useOnline } from "./CollectionDetailModal";
 import { payerText } from "./CreditsList";
-import { errorCode, errorCopy } from "./copy";
+import { errorCode, errorCopy, serverMessageOf } from "./copy";
 import { canMatch, creditsAccess } from "./rules";
 import { cn } from "@/lib/utils";
 
@@ -80,7 +80,7 @@ export function CreditDetailModal({
   const fail = (e: unknown) => {
     const code = errorCode(e);
     if (code && STALE_CODES.has(code)) void q.refetch();
-    setError(errorCopy(code, [errorsT], detailT.actionFailed));
+    setError(errorCopy(code, [errorsT], detailT.actionFailed, serverMessageOf(e)));
   };
 
   const doMatch = async (cand: CollectionCandidate) => {
