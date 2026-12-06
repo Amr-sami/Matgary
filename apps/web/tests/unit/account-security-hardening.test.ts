@@ -173,8 +173,20 @@ describe("SEC-22 — platform admin: hashed sessions, mandatory MFA", () => {
     expect(walled.ok).toBe(false);
     if (!walled.ok) expect(walled.reason).toBe("MFA_REQUIRED");
 
-    // …except enrolment.
-    const start = await mfaStart.POST();
+    // …except enrolment, which (M-7) needs a one-time code issued out of band.
+    const { issueAdminMfaEnrollmentCode } = await import("@/lib/admin/mfa-enrollment-codes");
+    const { code: enrollmentCode } = await issueAdminMfaEnrollmentCode({
+      targetAdminId: ADMIN_ID,
+      issuerAdminId: null,
+      via: "cli",
+    });
+    const startReq = (c: string) =>
+      new Request("http://localhost/x", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enrollmentCode: c }),
+      }) as never;
+    const start = await mfaStart.POST(startReq(enrollmentCode));
     expect(start.status).toBe(200);
     const { secret } = (await start.json()) as { secret: string };
     const bad = await mfaEnable.POST(
@@ -196,7 +208,7 @@ describe("SEC-22 — platform admin: hashed sessions, mandatory MFA", () => {
     expect((await requireAdmin()).ok).toBe(true);
 
     // A second enrolment over the top is refused.
-    const again = await mfaStart.POST();
+    const again = await mfaStart.POST(startReq(enrollmentCode));
     expect(again.status).toBe(409);
 
     // Next login: the password alone is not enough.

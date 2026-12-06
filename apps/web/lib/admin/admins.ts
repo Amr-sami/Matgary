@@ -20,6 +20,8 @@ export interface AdminListRow {
   role: AdminRole;
   disabled: boolean;
   mustRotate: boolean;
+  /** M-7 — has an authenticator enrolled. */
+  mfaEnrolled: boolean;
   lastLoginAt: Date | null;
   lastPasswordChangeAt: Date | null;
   createdAt: Date;
@@ -128,6 +130,7 @@ export async function listAdmins(currentAdminId: string): Promise<AdminListRow[]
       a.role,
       (a.disabled_at is not null) as disabled,
       a.must_rotate as "mustRotate",
+      (a.totp_enabled_at is not null) as "mfaEnrolled",
       a.last_login_at as "lastLoginAt",
       (
         select max(h.changed_at)
@@ -156,6 +159,7 @@ export async function listAdmins(currentAdminId: string): Promise<AdminListRow[]
     role: r.role as AdminRole,
     disabled: !!r.disabled,
     mustRotate: !!r.mustRotate,
+    mfaEnrolled: !!r.mfaEnrolled,
     lastLoginAt: r.lastLoginAt ? new Date(r.lastLoginAt) : null,
     lastPasswordChangeAt: r.lastPasswordChangeAt
       ? new Date(r.lastPasswordChangeAt)
@@ -421,6 +425,12 @@ export async function resetAdminPassword(
     })
     .where(eq(admins.id, targetId));
   await appendPasswordHistory(targetId, hash);
+  // M-7 — enrolment codes issued before the reset die with it; the admin
+  // re-enrols with a code issued after it.
+  await db.execute(sql`
+    UPDATE admin_mfa_enrollment_codes SET revoked_at = now()
+     WHERE admin_id = ${targetId}::uuid AND used_at IS NULL AND revoked_at IS NULL
+  `);
 
   await revokeAllSessionsForAdmin(targetId);
 

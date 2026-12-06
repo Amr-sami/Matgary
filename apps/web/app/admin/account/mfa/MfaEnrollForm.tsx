@@ -15,6 +15,8 @@ export function MfaEnrollForm({ enrolled }: { enrolled: boolean }) {
   const t = adminMfaStrings(useLocale()).mfa;
   const [preview, setPreview] = useState<{ secret: string; otpauthUri: string } | null>(null);
   const [code, setCode] = useState("");
+  // M-7 — the one-time setup code a super admin issued for this account.
+  const [enrollmentCode, setEnrollmentCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -31,13 +33,21 @@ export function MfaEnrollForm({ enrolled }: { enrolled: boolean }) {
         ? t.expired
         : code === "RATE_LIMITED"
           ? t.rateLimited
-          : t.genericError;
+          : code === "INVALID_ENROLLMENT_CODE" || code === "ENROLLMENT_CODE_REQUIRED"
+            ? t.invalidEnrollmentCode
+            : code === "ENROLLMENT_CODE_EXPIRED"
+              ? t.enrollmentCodeExpired
+              : t.genericError;
 
   const start = async () => {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/admin/auth/mfa/start", { method: "POST" });
+      const res = await fetch("/api/admin/auth/mfa/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enrollmentCode }),
+      });
       const j = (await res.json().catch(() => ({}))) as {
         secret?: string;
         otpauthUri?: string;
@@ -67,7 +77,7 @@ export function MfaEnrollForm({ enrolled }: { enrolled: boolean }) {
       const j = (await res.json().catch(() => ({}))) as { redirectTo?: string; error?: string };
       if (!res.ok) {
         setError(messageFor(j.error));
-        if (j.error === "NO_PENDING_ENROLLMENT") setPreview(null);
+        if (j.error === "NO_PENDING_ENROLLMENT" || j.error === "ENROLLMENT_CODE_EXPIRED") setPreview(null);
         return;
       }
       router.push(j.redirectTo ?? "/admin");
@@ -94,14 +104,40 @@ export function MfaEnrollForm({ enrolled }: { enrolled: boolean }) {
   return (
     <div className="space-y-3">
       {!preview ? (
-        <button
-          type="button"
-          onClick={start}
-          disabled={busy}
-          className="w-full h-10 rounded-lg bg-accent text-white text-sm font-semibold hover:bg-accent/90 disabled:opacity-50"
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!busy) void start();
+          }}
+          className="space-y-3"
         >
-          {t.start}
-        </button>
+          <div>
+            <label htmlFor="enrollmentCode" className="block text-xs font-medium text-text-secondary mb-1">
+              {t.enrollmentCodeLabel}
+            </label>
+            <input
+              id="enrollmentCode"
+              type="text"
+              dir="ltr"
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              required
+              maxLength={64}
+              value={enrollmentCode}
+              onChange={(e) => setEnrollmentCode(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm font-mono focus:outline-none focus:ring-2 focus:ring-accent"
+            />
+            <p className="text-[11px] text-text-secondary mt-1">{t.enrollmentCodeHint}</p>
+          </div>
+          <button
+            type="submit"
+            disabled={busy || enrollmentCode.trim().length < 8}
+            className="w-full h-10 rounded-lg bg-accent text-white text-sm font-semibold hover:bg-accent/90 disabled:opacity-50"
+          >
+            {t.start}
+          </button>
+        </form>
       ) : (
         <form onSubmit={confirm} className="space-y-3">
           <div>
