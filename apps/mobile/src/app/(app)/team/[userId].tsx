@@ -37,6 +37,7 @@ import {
   SkeletonText,
 } from "@/components/ui/skeleton";
 import { errorText as sharedErrorText } from "@/lib/errors";
+import { toLocalIsoDay } from "@/lib/day";
 
 /**
  * /team/[userId] — employee detail (doc 02 §1.1 row 15, §2.8).
@@ -78,9 +79,8 @@ function currentMonth(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
 }
 
-function ymd(d: Date): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
+/** Local calendar day — the one helper (lib/day.ts). */
+const ymd = toLocalIsoDay;
 
 /** Same rule as team/attendance.tsx: strict YYYY-MM-DD at local midnight. */
 function parseYmd(s: string): Date | null {

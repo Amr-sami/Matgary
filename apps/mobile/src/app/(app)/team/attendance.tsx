@@ -39,6 +39,7 @@ import { RTL_TEXT, directionStyle } from "@/theme/rtl";
 import { colors, elevation, fonts, radius, spacing, MIN_TOUCH } from "@/theme/tokens";
 import { SkeletonListRow } from "@/components/ui/skeleton";
 import { errorText as sharedErrorText } from "@/lib/errors";
+import { toLocalIsoDay } from "@/lib/day";
 
 /**
  * /team/attendance — the manager's roster for one day (port of
@@ -77,9 +78,8 @@ interface RosterLine {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-function ymd(d: Date): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
+/** Local calendar day — the one helper (lib/day.ts). */
+const ymd = toLocalIsoDay;
 
 
 function hhmm(iso: string | null | undefined): string {

@@ -26,6 +26,9 @@ import { useSession } from "@/stores/session";
 import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
 import { validationErrorText } from "@/lib/server-validation";
+import { RETURN_REASON_MAX } from "@/lib/field-rules";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
+import { toLocalIsoDay } from "@/lib/day";
 
 /**
  * Doc 02 §1.1 row 13 — Returns, RECOMPOSE: the web is a month-count tile plus
@@ -88,10 +91,8 @@ function parseDay(s: string): Date | null {
   if (d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[3])) return null;
   return d;
 }
-function toDay(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
+/** Local calendar day — the one helper (lib/day.ts). */
+const toDay = toLocalIsoDay;
 
 /**
  * What is still returnable on a line. The server keeps returns as a ledger
@@ -365,6 +366,7 @@ export default function ReturnsScreen() {
     setQtys(all);
   };
 
+  const once = useSingleFlight();
   const create = useMutation({
     mutationFn: () =>
       catalog.createReturns(api, {
@@ -505,7 +507,7 @@ export default function ReturnsScreen() {
                 label: chosenCount
                   ? t("mobile.returns.submitN", { n: chosenCount, total: money(chosenValue) })
                   : t("mobile.returns.submit"),
-                onPress: () => create.mutate(),
+                onPress: () => void once(() => create.mutateAsync()),
                 disabled: !canSubmit,
                 loading: create.isPending,
                 testID: "returns-submit",
@@ -631,6 +633,7 @@ export default function ReturnsScreen() {
               label={t("mobile.common.reason")}
               value={reason}
               onChangeText={setReason}
+              maxLength={RETURN_REASON_MAX}
               placeholder={t("mobile.returns.reasonExample")}
               editable={invoice.remaining > 0}
               testID="returns-reason"

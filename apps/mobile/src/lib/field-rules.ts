@@ -49,3 +49,6 @@ export const POS = {
 export function paidNowRules(total: number): NumberFieldRules {
   return { kind: "money", optional: true, max: Math.min(Math.max(0, total), POS.PAID_NOW_MAX) };
 }
+
+/** POST /api/returns/batch `reason max500`. */
+export const RETURN_REASON_MAX = 500;
