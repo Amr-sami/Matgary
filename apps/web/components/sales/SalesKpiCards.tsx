@@ -1,49 +1,22 @@
 "use client";
 
-import type { Sale } from "@/lib/types";
+import type { SalesKpis } from "@/lib/sales/history-model";
 import { Receipt, Wallet, Percent, ShoppingBasket, TrendingUp } from "@/lib/icons";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency, formatPercent } from "@/lib/i18n/format";
 
 interface SalesKpiCardsProps {
-  sales: Sale[]; // already filtered by date range
+  kpis: SalesKpis; // over the date-ranged sales
   rangeLabel: string;
 }
 
-export function SalesKpiCards({ sales, rangeLabel }: SalesKpiCardsProps) {
+export function SalesKpiCards({ kpis, rangeLabel }: SalesKpiCardsProps) {
   const dict = useDictionary();
   const locale = useLocale();
   const t = dict.app.sales.kpi;
-  const active = sales.filter((s) => !s.isReturned);
-  const invoices = active.length;
-  const revenue = active.reduce((s, x) => s + x.totalPrice, 0);
-  const grossSubtotal = active.reduce((s, x) => s + x.subtotal, 0);
-  const totalDiscount = active.reduce((s, x) => s + (x.discountAmount || 0), 0);
-
-  // Per-line profit: sale revenue minus per-unit cost × qty. Mirrors
-  // lib/repo/insights.ts so the two screens never disagree. Lines that
-  // were sold below cost (whether due to a discount or because someone
-  // entered cost > price on the product) are counted toward `lossLines`
-  // so the subtitle can point at the actual cause instead of just
-  // saying "needs review".
-  let profit = 0;
-  let lossAmount = 0;
-  let lossLines = 0;
-  for (const x of active) {
-    const cost = typeof x.costPriceAtSale === "number"
-      ? x.costPriceAtSale * x.quantitySold
-      : 0;
-    const linePnL = x.totalPrice - cost;
-    profit += linePnL;
-    if (linePnL < 0) {
-      lossLines += 1;
-      lossAmount += linePnL;
-    }
-  }
-
-  const avgBasket = invoices > 0 ? Math.round(revenue / invoices) : 0;
-  const avgDiscountFraction =
-    grossSubtotal > 0 ? totalDiscount / grossSubtotal : 0;
+  // Computed on the server by computeKpis (lib/sales/history-model.ts), the
+  // code that used to run here over every sale in the range (audit 2026-12).
+  const { revenue, profit, lossAmount, lossLines, avgBasket, avgDiscountFraction, invoices } = kpis;
 
   const profitSubtitle =
     lossLines > 0

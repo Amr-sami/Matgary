@@ -16,7 +16,6 @@ import {
 import { useCart } from "@/hooks/useCart";
 import { useOrderAdjustments } from "@/hooks/useOrderAdjustments";
 import { useCustomerPayment } from "@/hooks/useCustomerPayment";
-import { useSales } from "@/hooks/useSales";
 import { useProducts } from "@/hooks/useProducts";
 import { useCategories } from "@/hooks/useCategories";
 import { useCustomersData } from "@/hooks/useCustomersData";
@@ -28,7 +27,8 @@ import { Printer, Percent, DollarSign, Calendar, Plus, Trash2, ShoppingCart } fr
 import { CustomerAutocomplete, type CustomerSuggestion } from "./CustomerAutocomplete";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency } from "@/lib/i18n/format";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { listRecentlySoldProductIds } from "@/lib/api/sales";
 import { useOffline } from "@/hooks/useOffline";
 import { invalidateAfterDecision, useCollectionsAccess } from "@/hooks/useCollections";
 import { useCollectionAccounts } from "@/hooks/useCollectionAccounts";
@@ -120,7 +120,13 @@ export function SaleForm({
   const t = dict.app.sales.form;
   const fmt = (n: number) => formatCurrency(n, locale);
   const fallbackName = t.customer.fallbackName;
-  const { sales } = useSales();
+  // Recent products: product ids by latest sale (audit 2026-12, A-4) instead
+  // of scanning the whole 60-day sales list for them.
+  const { data: recentIds = EMPTY_IDS } = useQuery({
+    queryKey: ["sales", "recent-products", 100],
+    queryFn: () => listRecentlySoldProductIds(100),
+    staleTime: 30_000,
+  });
   const { suggestions: pastCustomers } = useCustomersData();
   const { products, dataUpdatedAt: productsUpdatedAt } = useProducts();
   const { data: categories, loading: categoriesLoading } = useCategories();
@@ -311,11 +317,11 @@ export function SaleForm({
   const recentProducts = (() => {
     const seen = new Set<string>();
     const out: Product[] = [];
-    for (const s of sales) {
+    for (const productId of recentIds) {
       if (out.length >= 5) break;
-      if (seen.has(s.productId)) continue;
-      seen.add(s.productId);
-      const p = products.find((x) => x.id === s.productId);
+      if (seen.has(productId)) continue;
+      seen.add(productId);
+      const p = products.find((x) => x.id === productId);
       if (p && p.quantity > 0) out.push(p);
     }
     return out;
@@ -1371,3 +1377,5 @@ export function SaleForm({
     </div>
   );
 }
+
+const EMPTY_IDS: string[] = [];

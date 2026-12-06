@@ -1,16 +1,16 @@
 "use client";
 
 import { useMemo } from "react";
-import type { Sale } from "@/lib/types";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency } from "@/lib/i18n/format";
 
 interface SalesChartProps {
-  sales: Sale[];
+  /** One total per day, oldest first (`days` entries). */
+  dayTotals: number[];
   days?: number;
 }
 
-export function SalesChart({ sales, days = 30 }: SalesChartProps) {
+export function SalesChart({ dayTotals, days = 30 }: SalesChartProps) {
   const dict = useDictionary();
   const locale = useLocale();
   const t = dict.app.sales.chart;
@@ -34,15 +34,13 @@ export function SalesChart({ sales, days = 30 }: SalesChartProps) {
         total: 0,
       });
     }
-    for (const s of sales) {
-      if (s.isReturned) continue;
-      const sd = new Date(s.saleDate);
-      sd.setHours(0, 0, 0, 0);
-      const idx = out.findIndex((b) => b.date.getTime() === sd.getTime());
-      if (idx >= 0) out[idx].total += s.totalPrice;
-    }
+    // Day totals come from the server (computeDayTotals over the browser's
+    // own local day starts, lib/sales/history-model.ts, audit 2026-12).
+    out.forEach((b, i) => {
+      b.total = dayTotals[i] ?? 0;
+    });
     return out;
-  }, [sales, days, locale]);
+  }, [dayTotals, days, locale]);
 
   const max = Math.max(1, ...buckets.map((b) => b.total));
   const grandTotal = buckets.reduce((s, b) => s + b.total, 0);

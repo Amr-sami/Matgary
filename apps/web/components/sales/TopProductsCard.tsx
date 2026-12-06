@@ -1,37 +1,21 @@
 "use client";
 
-import { useMemo } from "react";
-import type { Sale } from "@/lib/types";
+import type { TopProduct } from "@/lib/sales/history-model";
 import { Trophy } from "@/lib/icons";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency } from "@/lib/i18n/format";
 
 interface TopProductsCardProps {
-  sales: Sale[];
+  topProducts: TopProduct[];
   limit?: number;
 }
 
-export function TopProductsCard({ sales, limit = 5 }: TopProductsCardProps) {
+export function TopProductsCard({ topProducts, limit = 5 }: TopProductsCardProps) {
   const dict = useDictionary();
   const locale = useLocale();
   const t = dict.app.sales.topProducts;
-  const top = useMemo(() => {
-    const map = new Map<
-      string,
-      { name: string; brand?: string; qty: number; revenue: number }
-    >();
-    for (const s of sales) {
-      if (s.isReturned) continue;
-      const key = s.productId;
-      const cur = map.get(key) || { name: s.productName, brand: s.brand, qty: 0, revenue: 0 };
-      cur.qty += s.quantitySold;
-      cur.revenue += s.totalPrice;
-      map.set(key, cur);
-    }
-    return Array.from(map.values())
-      .sort((a, b) => b.revenue - a.revenue)
-      .slice(0, limit);
-  }, [sales, limit]);
+  // Computed on the server by computeTopProducts (lib/sales/history-model.ts).
+  const top = topProducts.slice(0, limit);
 
   return (
     <div className="bg-white rounded-xl border border-border p-4">

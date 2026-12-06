@@ -3,7 +3,7 @@
 import { useState, useMemo, useCallback, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
-import { useSales } from "@/hooks/useSales";
+import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { useProducts } from "@/hooks/useProducts";
 import { SaleForm, type ReceiptSaleData, type ReceiptInvoiceData } from "@/components/sales/SaleForm";
 import { PrintOptionsModal } from "@/components/sales/PrintOptionsModal";
@@ -31,7 +31,8 @@ import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Toast } from "@/components/ui/Toast";
 import { Pagination } from "@/components/ui/Pagination";
-import { voidSale } from "@/lib/api/sales";
+import { getInvoiceLinesForReceipt, getSalesHistoryPage, voidSale } from "@/lib/api/sales";
+import { browserBoundaries, type SalesHistoryFilters } from "@/lib/sales/history-model";
 import { salesToCsv, downloadCsv } from "@/lib/csv";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
 import type { Sale, Category, Gender, PaymentMethod } from "@/lib/types";
@@ -111,7 +112,7 @@ function SalesPageInner() {
   const dict = useDictionary();
   const t = dict.app.sales;
 
-  const { sales, loading: salesLoading, refresh: refreshSales } = useSales();
+  const qc = useQueryClient();
   const { products: _products } = useProducts();
 
   const [query, setQuery] = useState("");
@@ -195,96 +196,106 @@ function SalesPageInner() {
     router,
   ]);
 
-  const brands = useMemo(() => {
-    const set = new Set<string>();
-    for (const s of sales) {
-      if (s.brand && s.brand.trim()) set.add(s.brand.trim());
-    }
-    return Array.from(set).sort((a, b) => a.localeCompare(b, "ar"));
-  }, [sales]);
-
   const { start, end } = useMemo(
     () => rangeToDates(dateRange, customFrom, customTo),
     [dateRange, customFrom, customTo]
   );
 
-  const dateRangedSales = useMemo(() => {
-    return sales.filter((s) => {
-      const t = s.saleDate.getTime();
-      if (start && t < start.getTime()) return false;
-      if (end && t > end.getTime()) return false;
-      return true;
-    });
-  }, [sales, start, end]);
-
-  const filteredSales = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const result = dateRangedSales.filter((s) => {
-      if (selectedCategory && s.category !== selectedCategory) return false;
-      if (selectedGender && s.gender !== selectedGender) return false;
-      if (selectedBrand && s.brand !== selectedBrand) return false;
-      if (selectedStatus === "sold" && s.isReturned) return false;
-      if (selectedStatus === "returned" && !s.isReturned) return false;
-      if (discountOnly && !(s.discountAmount && s.discountAmount > 0)) return false;
-      if (collectionsOn && selectedPay && s.paymentMethod !== selectedPay) return false;
-      if (collectionsOn && selectedCollection) {
-        if (selectedCollection === "any" ? s.collectionStatus == null : s.collectionStatus !== selectedCollection) {
-          return false;
-        }
-      }
-      if (q) {
-        const hay =
-          `${s.productName} ${s.brand || ""} ${s.note || ""} ${s.customerName || ""} ${s.customerPhone || ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-    const sorted = [...result];
-    sorted.sort((a, b) => {
-      switch (sort) {
-        case "newest":
-          return b.saleDate.getTime() - a.saleDate.getTime();
-        case "oldest":
-          return a.saleDate.getTime() - b.saleDate.getTime();
-        case "totalDesc":
-          return b.totalPrice - a.totalPrice;
-        case "totalAsc":
-          return a.totalPrice - b.totalPrice;
-        case "qtyDesc":
-          return b.quantitySold - a.quantitySold;
-        case "qtyAsc":
-          return a.quantitySold - b.quantitySold;
-      }
-    });
-    return sorted;
-  }, [
-    dateRangedSales,
-    selectedCategory,
-    selectedGender,
-    selectedBrand,
-    selectedStatus,
-    discountOnly,
-    collectionsOn,
-    selectedPay,
-    selectedCollection,
-    query,
-    sort,
-  ]);
-
-  useEffect(() => {
-    const totalPages = Math.max(1, Math.ceil(filteredSales.length / pageSize));
-    if (page > totalPages) setPage(totalPages);
-  }, [filteredSales.length, pageSize, page]);
-
-  const pagedSales = useMemo(() => {
-    const startIdx = (page - 1) * pageSize;
-    return filteredSales.slice(startIdx, startIdx + pageSize);
-  }, [filteredSales, page, pageSize]);
-
-  const selectedSales = useMemo(
-    () => filteredSales.filter((s) => selectedIds.has(s.id)),
-    [filteredSales, selectedIds]
+  // Audit 2026-12, final phase (A-4): the table, its filters, sort and paging,
+  // the brand list and every card are computed on the server by the code
+  // that used to run here (lib/sales/history-model.ts), so opening the POS no
+  // longer downloads every sale of the last 60 days. Page 1 always asks for
+  // fresh data; later pages repeat page 1's `asOf`, so a sale recorded while
+  // someone pages through cannot shift rows between pages.
+  const historyFilters = useMemo<SalesHistoryFilters>(
+    () => ({
+      start: start ? start.getTime() : null,
+      end: end ? end.getTime() : null,
+      category: selectedCategory,
+      gender: selectedGender,
+      brand: selectedBrand,
+      status: selectedStatus,
+      discountOnly,
+      collectionsOn,
+      pay: collectionsOn ? selectedPay : null,
+      collection: collectionsOn ? selectedCollection : null,
+      query,
+      sort,
+    }),
+    [start, end, selectedCategory, selectedGender, selectedBrand, selectedStatus, discountOnly, collectionsOn, selectedPay, selectedCollection, query, sort]
   );
+  const [frozenAsOf, setFrozenAsOf] = useState<string | null>(null);
+  const requestAsOf = page === 1 ? null : frozenAsOf;
+  const history = useQuery({
+    queryKey: ["sales", "history", historyFilters, page, pageSize, requestAsOf],
+    queryFn: () => {
+      const b = browserBoundaries(new Date(), 30);
+      return getSalesHistoryPage({
+        asOf: requestAsOf,
+        filters: historyFilters,
+        page,
+        pageSize,
+        tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        dayStarts: b.dayStarts,
+        dayCompare: b.dayCompare,
+      });
+    },
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+  });
+  const data = history.data;
+  // Offline recovery (A-5): while the history request is failing, try again
+  // every 15 s and on the browser's `online` event, so the table and cards
+  // come back by themselves when the connection does.
+  const historyFailed = history.isError;
+  const refetchHistory = history.refetch;
+  useEffect(() => {
+    if (!historyFailed) return;
+    const retry = () => void refetchHistory();
+    const timer = setInterval(retry, 15_000);
+    window.addEventListener("online", retry);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", retry);
+    };
+  }, [historyFailed, refetchHistory]);
+  useEffect(() => {
+    if (!data) return;
+    if (data.page !== page) setPage(data.page); // the old clamp-to-last-page effect
+    else if (page === 1 && data.asOf !== frozenAsOf) setFrozenAsOf(data.asOf);
+  }, [data, page, frozenAsOf]);
+
+  const brands = data?.brands ?? EMPTY_BRANDS;
+  const totalMatching = data?.total ?? 0;
+  const pagedSales = data?.rows ?? EMPTY_SALES;
+
+  // Ticked rows that still match the filters, in table order — what the
+  // bulk bar counts, exports and prints (the page's old `selectedSales`).
+  const selectedKey = useMemo(() => [...selectedIds].sort(), [selectedIds]);
+  const selection = useQuery({
+    queryKey: ["sales", "history-selected", historyFilters, selectedKey, data?.asOf ?? null],
+    queryFn: () => {
+      const b = browserBoundaries(new Date(), 30);
+      return getSalesHistoryPage({
+        asOf: data?.asOf ?? null,
+        filters: historyFilters,
+        page: 1,
+        pageSize: 1,
+        tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        dayStarts: b.dayStarts,
+        dayCompare: b.dayCompare,
+        selectedIds: selectedKey,
+      });
+    },
+    enabled: selectedKey.length > 0,
+    placeholderData: keepPreviousData,
+  });
+  const selectedSales = selectedKey.length > 0 ? (selection.data?.selected ?? EMPTY_SALES) : EMPTY_SALES;
+
+  const refreshSales = useCallback(async () => {
+    setFrozenAsOf(null);
+    await qc.invalidateQueries({ queryKey: ["sales"] });
+  }, [qc]);
 
   const toggleSelect = useCallback((sale: Sale) => {
     setSelectedIds((prev) => {
@@ -313,12 +324,11 @@ function SalesPageInner() {
     setSelectedStatus("all");
   };
   const handleReturn = (sale: Sale) => setReturnSale(sale);
-  const handlePrint = (sale: Sale) => {
+  const handlePrint = async (sale: Sale) => {
     // If the sale belongs to a multi-line invoice, print the whole invoice
+    // (its lines now come from the server: the same window, the same filter).
     if (sale.invoiceId) {
-      const lines = sales.filter(
-        (s) => s.invoiceId === sale.invoiceId && !s.isReturned
-      );
+      const lines = await getInvoiceLinesForReceipt(sale.invoiceId, data?.asOf).catch(() => [] as Sale[]);
       if (lines.length > 1) {
         const cartSubtotal = lines.reduce((s, l) => s + l.subtotal, 0);
         const totalPrice = lines.reduce((s, l) => s + l.totalPrice, 0);
@@ -442,21 +452,13 @@ function SalesPageInner() {
     setCustomTo("");
   };
 
-  if (salesLoading) {
-    return (
-      <AppShell title={t.title}>
-        <PageSkeleton rows={8} />
-      </AppShell>
-    );
-  }
-
   const rangeLabel = t.rangeLabel[dateRange];
 
   return (
     <AppShell title={t.title}>
       <div className="space-y-4">
         {/* KPIs over the date-ranged sales */}
-        <SalesKpiCards sales={dateRangedSales} rangeLabel={rangeLabel} />
+        {data && <SalesKpiCards kpis={data.kpis} rangeLabel={rangeLabel} />}
 
         {/* Sale Form */}
         <SaleForm
@@ -471,19 +473,37 @@ function SalesPageInner() {
           onPrintLastInvoice={setInvoiceReceipt}
         />
 
+        {/* History, cards and table: server-computed (A-4). The sale form
+            above never waits for them, so the POS opens (and works offline,
+            A-5) even when this request is slow or failing. */}
+        {history.isPending ? (
+          <PageSkeleton rows={8} chart={false} />
+        ) : history.isError && !data ? (
+          // Offline or the request failed: say so, never "no sales yet".
+          <div className="bg-white rounded-xl border border-border p-6 text-center space-y-3" data-testid="sales-history-error">
+            <p className="text-sm text-text-secondary">{dict.app.common.errorRetry}</p>
+            <button
+              onClick={() => void history.refetch()}
+              className="px-3 py-1.5 rounded-lg text-sm border border-border hover:text-accent"
+            >
+              {dict.app.common.retry}
+            </button>
+          </div>
+        ) : (
+          <>
         {/* Insights row */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
           <div className="lg:col-span-2">
-            <SalesChart sales={dateRangedSales} days={30} />
+            {data && <SalesChart dayTotals={data.dayTotals} days={30} />}
           </div>
-          <TopProductsCard sales={dateRangedSales} />
+          {data && <TopProductsCard topProducts={data.topProducts} />}
         </div>
-        <TopCustomersCard sales={dateRangedSales} />
+        {data && <TopCustomersCard topCustomers={data.topCustomers} />}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
           <div className="lg:col-span-2">
-            <HourHeatmap sales={dateRangedSales} />
+            {data && <HourHeatmap buckets={data.hours} />}
           </div>
-          <DayCompareCard sales={sales} />
+          {data && <DayCompareCard compare={data.dayCompare} />}
         </div>
 
         {/* Filters */}
@@ -524,7 +544,7 @@ function SalesPageInner() {
             {t.clearFilters}
           </button>
           <span className="text-sm text-text-secondary">
-            {t.invoiceCount.replace("{n}", String(filteredSales.length))}
+            {t.invoiceCount.replace("{n}", String(totalMatching))}
           </span>
         </div>
 
@@ -537,10 +557,10 @@ function SalesPageInner() {
         />
 
         {/* Empty State */}
-        {filteredSales.length === 0 && <EmptyState type="sales" />}
+        {totalMatching === 0 && <EmptyState type="sales" />}
 
         {/* Desktop Table */}
-        {filteredSales.length > 0 && (
+        {totalMatching > 0 && (
           <div className="hidden md:block">
             <SalesTable
               sales={pagedSales}
@@ -557,7 +577,7 @@ function SalesPageInner() {
         )}
 
         {/* Mobile Cards */}
-        {filteredSales.length > 0 && (
+        {totalMatching > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:hidden">
             {pagedSales.map((sale) => (
               <SaleCard
@@ -575,17 +595,19 @@ function SalesPageInner() {
           </div>
         )}
 
-        {filteredSales.length > 0 && (
+        {totalMatching > 0 && (
           <Pagination
             page={page}
             pageSize={pageSize}
-            total={filteredSales.length}
+            total={totalMatching}
             onPageChange={setPage}
             onPageSizeChange={(s) => {
               setPageSize(s);
               setPage(1);
             }}
           />
+        )}
+          </>
         )}
       </div>
 
@@ -647,3 +669,6 @@ function SalesPageInner() {
     </AppShell>
   );
 }
+
+const EMPTY_SALES: Sale[] = [];
+const EMPTY_BRANDS: string[] = [];

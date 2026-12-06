@@ -1,31 +1,19 @@
 "use client";
 
-import { useMemo } from "react";
-import type { Sale } from "@/lib/types";
+import type { HourBucket } from "@/lib/sales/history-model";
 import { Clock } from "@/lib/icons";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
 
 interface HourHeatmapProps {
-  sales: Sale[];
+  buckets: HourBucket[];
 }
 
-export function HourHeatmap({ sales }: HourHeatmapProps) {
+export function HourHeatmap({ buckets }: HourHeatmapProps) {
   const dict = useDictionary();
   const t = dict.app.sales.heatmap;
-  const hours = useMemo(() => {
-    const out = Array.from({ length: 24 }, (_, h) => ({
-      hour: h,
-      count: 0,
-      revenue: 0,
-    }));
-    for (const s of sales) {
-      if (s.isReturned) continue;
-      const h = new Date(s.saleDate).getHours();
-      out[h].count += 1;
-      out[h].revenue += s.totalPrice;
-    }
-    return out;
-  }, [sales]);
+  // Computed on the server by computeHourHeatmap in this browser's time
+  // zone (lib/sales/history-model.ts, audit 2026-12).
+  const hours = buckets;
 
   const max = Math.max(1, ...hours.map((h) => h.count));
   const peak = hours.reduce((best, h) => (h.count > best.count ? h : best), hours[0]);

@@ -1,48 +1,21 @@
 "use client";
 
-import { useMemo } from "react";
-import type { Sale } from "@/lib/types";
+import type { DayCompare } from "@/lib/sales/history-model";
 import { TrendingUp, TrendingDown, Minus } from "@/lib/icons";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency } from "@/lib/i18n/format";
 
 interface DayCompareCardProps {
-  sales: Sale[]; // entire sales list (not date-filtered)
+  compare: DayCompare;
 }
 
-export function DayCompareCard({ sales }: DayCompareCardProps) {
+export function DayCompareCard({ compare }: DayCompareCardProps) {
   const dict = useDictionary();
   const locale = useLocale();
   const t = dict.app.sales.dayCompare;
-  const stats = useMemo(() => {
-    const now = new Date();
-    const startToday = new Date(now);
-    startToday.setHours(0, 0, 0, 0);
-    const endToday = new Date(now);
-    endToday.setHours(23, 59, 59, 999);
-
-    const startLast = new Date(startToday);
-    startLast.setDate(startLast.getDate() - 7);
-    const endLast = new Date(endToday);
-    endLast.setDate(endLast.getDate() - 7);
-
-    let today = 0;
-    let lastWeek = 0;
-    let todayCount = 0;
-    let lastCount = 0;
-    for (const s of sales) {
-      if (s.isReturned) continue;
-      const ts = s.saleDate.getTime();
-      if (ts >= startToday.getTime() && ts <= endToday.getTime()) {
-        today += s.totalPrice;
-        todayCount += 1;
-      } else if (ts >= startLast.getTime() && ts <= endLast.getTime()) {
-        lastWeek += s.totalPrice;
-        lastCount += 1;
-      }
-    }
-    return { today, lastWeek, todayCount, lastCount };
-  }, [sales]);
+  // Computed on the server by computeDayCompare over this browser's local
+  // today / same day last week (lib/sales/history-model.ts, audit 2026-12).
+  const stats = compare;
 
   const diff = stats.today - stats.lastWeek;
   const pct = stats.lastWeek > 0 ? (diff / stats.lastWeek) * 100 : null;

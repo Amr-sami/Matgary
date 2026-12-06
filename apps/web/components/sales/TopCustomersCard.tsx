@@ -1,29 +1,23 @@
 "use client";
 
-import { useMemo } from "react";
 import Link from "next/link";
 import { Users, Star } from "@/lib/icons";
-import type { Sale } from "@/lib/types";
-import { buildCustomerAggregates } from "@/lib/customers";
+import type { CustomerAggregate } from "@/lib/customers";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency } from "@/lib/i18n/format";
 
 interface TopCustomersCardProps {
-  sales: Sale[];
+  topCustomers: CustomerAggregate[];
   limit?: number;
 }
 
-export function TopCustomersCard({ sales, limit = 5 }: TopCustomersCardProps) {
+export function TopCustomersCard({ topCustomers, limit = 5 }: TopCustomersCardProps) {
   const dict = useDictionary();
   const locale = useLocale();
   const t = dict.app.sales.topCustomers;
   const invoiceCountTpl = dict.app.sales.invoiceCount;
-  const top = useMemo(() => {
-    const customers = buildCustomerAggregates(sales);
-    return customers
-      .sort((a, b) => b.lifetimeValue - a.lifetimeValue)
-      .slice(0, limit);
-  }, [sales, limit]);
+  // Computed on the server by computeTopCustomers (lib/sales/history-model.ts).
+  const top = topCustomers.slice(0, limit);
 
   if (top.length === 0) return null;
 

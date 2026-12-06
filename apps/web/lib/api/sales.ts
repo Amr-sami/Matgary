@@ -10,6 +10,14 @@ import {
 } from "@/lib/customer-page-model";
 
 import type { Sale, DiscountType, PaymentMethod } from "@/lib/types";
+import type {
+  DayCompare,
+  DayCompareBounds,
+  HourBucket,
+  SalesHistoryFilters,
+  SalesKpis,
+  TopProduct,
+} from "@/lib/sales/history-model";
 
 export interface SaleExtras {
   customerName?: string;
@@ -215,4 +223,67 @@ export async function bulkDeleteSales(ids: string[]): Promise<void> {
     method: "DELETE",
     body: JSON.stringify({ ids }),
   });
+}
+
+// ── POS sales-history page (audit 2026-12, final phase — A-4) ───────────────
+
+export interface SalesHistoryRequestBody {
+  asOf?: string | null;
+  filters: SalesHistoryFilters;
+  page: number;
+  pageSize: number;
+  tz: string;
+  dayStarts: number[];
+  dayCompare: DayCompareBounds;
+  selectedIds?: string[];
+}
+
+export interface SalesHistoryView {
+  asOf: string;
+  page: number;
+  pageSize: number;
+  total: number;
+  rows: Sale[];
+  brands: string[];
+  kpis: SalesKpis;
+  dayTotals: number[];
+  topProducts: TopProduct[];
+  topCustomers: CustomerAggregate[];
+  hours: HourBucket[];
+  dayCompare: DayCompare;
+  selected: Sale[];
+}
+
+/** One page of the history table plus the page's cards, computed on the
+ *  server with the code the page used to run (lib/sales/history-model.ts). */
+export async function getSalesHistoryPage(body: SalesHistoryRequestBody): Promise<SalesHistoryView> {
+  const json = await jsonFetch<{
+    data: Omit<SalesHistoryView, "rows" | "selected" | "topCustomers"> & {
+      rows: SaleApiRow[];
+      selected: SaleApiRow[];
+      topCustomers: CustomerAggregateWire[];
+    };
+  }>("/api/sales/history", { method: "POST", body: JSON.stringify(body) });
+  const d = json.data;
+  return {
+    ...d,
+    rows: d.rows.map(reviveSale),
+    selected: d.selected.map(reviveSale),
+    topCustomers: d.topCustomers.map(aggregateFromWire),
+  };
+}
+
+/** The non-returned lines of one invoice in the history window (receipt). */
+export async function getInvoiceLinesForReceipt(invoiceId: string, asOf?: string | null): Promise<Sale[]> {
+  const qs = new URLSearchParams({ invoice: invoiceId });
+  if (asOf) qs.set("asOf", asOf);
+  const json = await jsonFetch<{ data: SaleApiRow[] }>(`/api/sales/history?${qs}`);
+  return json.data.map(reviveSale);
+}
+
+/** Product ids by their most recent sale, newest first, over the last 60
+ *  days (returned lines included, as the POS's old scan of the sales list). */
+export async function listRecentlySoldProductIds(limit = 100): Promise<string[]> {
+  const json = await jsonFetch<{ data: { productId: string }[] }>(`/api/sales?recentProducts=${limit}`);
+  return json.data.map((r) => r.productId);
 }
