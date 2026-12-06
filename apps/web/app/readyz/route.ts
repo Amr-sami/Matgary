@@ -22,7 +22,20 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
 
 async function checkDb(): Promise<Check> {
   try {
-    await withTimeout(db.execute(sql`select 1`), 1000, "db");
+    // SEC-19: the runtime pool must not be a superuser / BYPASSRLS role —
+    // RLS would be void with no error. In production that is "not ready".
+    const res = (await withTimeout(
+      db.execute(sql`select (rolsuper or rolbypassrls) as privileged from pg_roles where rolname = current_user`),
+      1000,
+      "db",
+    )) as unknown;
+    const rows = (Array.isArray(res) ? res : ((res as { rows?: unknown[] }).rows ?? [])) as Array<{
+      privileged?: boolean;
+    }>;
+    if (rows[0]?.privileged) {
+      if (process.env.NODE_ENV === "production") return { ok: false, err: "privileged-db-role" };
+      return { ok: true, status: "ok (privileged role: RLS not enforced)" };
+    }
     return { ok: true, status: "ok" };
   } catch (err) {
     return { ok: false, err: err instanceof Error ? err.message : String(err) };

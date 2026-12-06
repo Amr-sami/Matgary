@@ -545,10 +545,10 @@ interface SilentCandidateRow {
  */
 export async function silentSourceSweep(t: TickTenant, now: Date): Promise<SilentSweepResult> {
   const nowIso = now.toISOString();
-  // collection_ingest_devices has NO RLS (03 §B.2.5): the tenant filter is
-  // explicit on every statement, read with the plain pool.
+  // collection_ingest_devices is FORCE-RLS since migration 0082: read and
+  // claim inside the tenant (the explicit tenant filter stays too).
   const candidates = rows<SilentCandidateRow>(
-    await db.execute(sql`
+    await withTenant(t.id, (tx) => tx.execute(sql`
       SELECT d.id, d.branch_id, d.label, d.platform, d.account_ids::text[] AS account_ids,
              to_json(COALESCE(d.last_message_at, d.created_at)) #>> '{}' AS since,
              (d.platform = 'android_listener'
@@ -559,7 +559,7 @@ export async function silentSourceSweep(t: TickTenant, now: Date): Promise<Silen
          AND d.silent_alerted_at IS NULL
          AND d.created_at < ${nowIso}::timestamptz - make_interval(mins => ${TICK_CONSTANTS.SILENT_GRACE_MIN})
        ORDER BY d.created_at, d.id
-    `),
+    `)),
   );
   if (candidates.length === 0) return { devices: 0, notifications: 0 };
 
@@ -590,12 +590,12 @@ export async function silentSourceSweep(t: TickTenant, now: Date): Promise<Silen
     if (missed < threshold) continue;
 
     const claimed = rows<{ id: string }>(
-      await db.execute(sql`
+      await withTenant(t.id, (tx) => tx.execute(sql`
         UPDATE collection_ingest_devices
            SET silent_alerted_at = now(), updated_at = now()
          WHERE id = ${d.id} AND tenant_id = ${t.id} AND silent_alerted_at IS NULL AND revoked_at IS NULL
         RETURNING id
-      `),
+      `)),
     );
     if (claimed.length === 0) continue; // another tick (or a fresh batch's reset race) won
     devices += 1;

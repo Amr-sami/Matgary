@@ -39,7 +39,24 @@ PGUSER="${PGUSER:-matgary}"
 PGDATABASE="${PGDATABASE:-matgary}"
 
 echo "restore: streaming '$dump' into ${PGDATABASE}@${PGHOST}"
-gunzip -c "$dump" | PGPASSWORD="${PGPASSWORD:-}" psql \
-  -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" \
-  --set=ON_ERROR_STOP=1 --quiet
+case "$dump" in
+  *.age)
+    # Encrypted by infra/backup.sh (BACKUP_AGE_RECIPIENT). The private key
+    # lives off the server; copy it in for the restore and delete it after.
+    if [ -z "${BACKUP_AGE_IDENTITY:-}" ] || [ ! -f "$BACKUP_AGE_IDENTITY" ]; then
+      echo "restore: '$dump' is age-encrypted — set BACKUP_AGE_IDENTITY to the private key file" >&2
+      exit 66
+    fi
+    age -d -i "$BACKUP_AGE_IDENTITY" "$dump" | gunzip -c | PGPASSWORD="${PGPASSWORD:-}" psql \
+      -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" \
+      --set=ON_ERROR_STOP=1 --quiet
+    ;;
+  *)
+    gunzip -c "$dump" | PGPASSWORD="${PGPASSWORD:-}" psql \
+      -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" \
+      --set=ON_ERROR_STOP=1 --quiet
+    ;;
+esac
 echo "restore: done"
+echo "restore: the dump carries no grants — re-run infra/init-postgres-prod.sh's GRANTs for matgary_app,"
+echo "restore: then the migrate service (it re-applies matgary_app least privilege). Never point the app at the superuser."

@@ -1,18 +1,20 @@
-// GET /api/whatsapp/webhook/events?status=quarantined&scope=tenant&limit=50
+// GET /api/whatsapp/webhook/events?status=failed&limit=50
 //
-// Admin inspection endpoint over wa_webhook_events. Owner-only. Two
-// scopes:
-//   - scope=tenant  (default): filter to the caller's tenant_id
-//   - scope=quarantine: only the unrouted rows (tenant_id IS NULL). Owners
-//                       see them so they can diagnose connection misses.
+// Inspection endpoint over the CALLER'S OWN wa_webhook_events. Owner-only.
 //
-// We never expose another tenant's rows. The 'quarantine' scope is the
-// one exception — but those rows have no tenant by definition, so
-// listing them isn't a cross-tenant leak.
+// SEC-01: the old `scope=quarantine` listed every NULL-tenant row — inbound
+// messages from other stores whose connection did not resolve, and every
+// event of a deleted store — to any owner. Unrouted rows belong to no
+// tenant, so no tenant may read them: the quarantine is platform-admin only
+// (GET /api/admin/whatsapp/quarantine). `scope=quarantine` is refused here.
 
 import { NextResponse, type NextRequest } from "next/server";
 import { requireTenantWithBranch } from "@/lib/api/auth-helpers";
-import { listEvents, type ProcessingStatus } from "@/lib/whatsapp/webhook-events";
+import {
+  listTenantEvents,
+  toInspectionRow,
+  type ProcessingStatus,
+} from "@/lib/whatsapp/webhook-events";
 
 export const runtime = "nodejs";
 
@@ -50,56 +52,30 @@ export async function GET(req: NextRequest) {
       { status: 400 },
     );
   }
-  if (scope !== "tenant" && scope !== "quarantine") {
+  if (scope === "quarantine") {
     return NextResponse.json(
-      { ok: false, error: "scope must be 'tenant' or 'quarantine'" },
+      { ok: false, error: "The quarantine is visible to platform admins only" },
+      { status: 403 },
+    );
+  }
+  if (scope !== "tenant") {
+    return NextResponse.json(
+      { ok: false, error: "scope must be 'tenant'" },
       { status: 400 },
     );
   }
 
-  const rows = await listEvents({
+  const rows = await listTenantEvents({
+    tenantId: auth.ctx.tenantId,
     status: statusRaw as ProcessingStatus | "all",
-    tenantId: scope === "quarantine" ? null : auth.ctx.tenantId,
     limit: Number.isFinite(limit) ? limit : 50,
   });
 
-  // Truncate payloads in the listing so the response doesn't balloon.
-  // Inspectors can request a single row later via id (Phase-3 endpoint).
   return NextResponse.json({
     ok: true,
     scope,
     status: statusRaw,
     count: rows.length,
-    events: rows.map((r) => ({
-      id: r.id,
-      providerEventId: r.providerEventId,
-      eventType: r.eventType,
-      processingStatus: r.processingStatus,
-      tenantId: r.tenantId,
-      branchId: r.branchId,
-      phoneNumberId: r.phoneNumberId,
-      wabaId: r.wabaId,
-      retryCount: r.retryCount,
-      errorDetails: r.errorDetails,
-      receivedAt: r.receivedAt,
-      processedAt: r.processedAt,
-      payloadPreview: truncatePayload(r.payload),
-    })),
+    events: rows.map(toInspectionRow),
   });
-}
-
-function truncatePayload(p: Record<string, unknown>): Record<string, unknown> {
-  // Cap each top-level value to ~1KB stringified so a runaway webhook
-  // can't blow up the inspection response. Reading the full payload is
-  // out of scope for Phase 2; admins can fall back to DB inspection.
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(p)) {
-    const s = JSON.stringify(v);
-    if (s && s.length > 1024) {
-      out[k] = `[truncated ${s.length}B]`;
-    } else {
-      out[k] = v;
-    }
-  }
-  return out;
 }

@@ -63,11 +63,15 @@ export async function POST(req: NextRequest) {
     for (const t of tenantRows) {
       try {
         // Load digest settings.
-        const [setting] = await db
-          .select()
-          .from(digestSettings)
-          .where(eq(digestSettings.tenantId, t.id))
-          .limit(1);
+        // digest_settings is FORCE-RLS: through the plain pool this read
+        // was always empty, so no digest was ever sent (audit H-06).
+        const [setting] = await withTenant(t.id, (tx) =>
+          tx
+            .select()
+            .from(digestSettings)
+            .where(eq(digestSettings.tenantId, t.id))
+            .limit(1),
+        );
         if (!setting || !setting.enabled) continue;
 
         // Compute local hour. We use Postgres to convert UTC now() to the

@@ -547,6 +547,34 @@
       "when": 1796510000000,
       "tag": "0077_customer_search_trgm",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1796550000000,
+      "tag": "0081_wa_webhook_events_rls",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1796560000000,
+      "tag": "0082_tenant_table_rls",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1796570000000,
+      "tag": "0083_payment_attempt_binding",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1796580000000,
+      "tag": "0084_app_role_least_privilege",
+      "breakpoints": true
     }
   ]
 }

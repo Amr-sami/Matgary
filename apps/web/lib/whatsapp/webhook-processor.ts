@@ -39,9 +39,9 @@ import type {
   MetaInboundMessage,
   MetaStatusUpdate,
 } from "./webhook-types";
-import { db } from "@/lib/db";
 import { waWebhookEvents } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import { whatsappSystemDb } from "./system-db";
 
 export class RetryableError extends Error {
   constructor(message: string, public readonly cause?: unknown) {
@@ -137,12 +137,72 @@ export async function persistEvent(
   return { id: ins.id, resolved };
 }
 
+export type ReplayOutcome =
+  | { ok: true; tenantId: string; branchId: string }
+  | { ok: false; reason: "not_found" | "not_quarantined" | "still_unrouted" };
+
+/** Re-run tenant resolution on one quarantined event and, when it now
+ *  resolves, route + process it. Shared by the tenant replay route, the
+ *  platform-admin replay route and the quarantine.replay worker job.
+ *
+ *  `requiredTenantId` scopes a TENANT-initiated replay: the event must
+ *  already belong to that tenant, and it is only re-routed if it resolves
+ *  back to that same tenant. A tenant can never pick up, move, or learn
+ *  about another tenant's (or an unassigned) event through this path —
+ *  every mismatch reports "not_found" / "still_unrouted" without ids.
+ *  Platform admins omit it (they may route a NULL-tenant event). */
+export async function replayQuarantinedEvent(
+  eventId: string,
+  opts: { requiredTenantId?: string } = {},
+): Promise<ReplayOutcome> {
+  const sdb = whatsappSystemDb();
+  const where = opts.requiredTenantId
+    ? and(eq(waWebhookEvents.id, eventId), eq(waWebhookEvents.tenantId, opts.requiredTenantId))
+    : eq(waWebhookEvents.id, eventId);
+  const [row] = await sdb.select().from(waWebhookEvents).where(where).limit(1);
+  if (!row) return { ok: false, reason: "not_found" };
+  if (row.processingStatus !== "quarantined") return { ok: false, reason: "not_quarantined" };
+
+  const resolved = await resolveTenant(row.phoneNumberId, row.wabaId);
+  if (!resolved) return { ok: false, reason: "still_unrouted" };
+  if (opts.requiredTenantId && resolved.tenantId !== opts.requiredTenantId) {
+    // The number now belongs to someone else. A tenant must not hand its
+    // row to another store (nor learn which one): leave it quarantined.
+    logger.warn({ event: "wa.webhook.replay.foreign_resolution", eventId: row.id });
+    return { ok: false, reason: "still_unrouted" };
+  }
+
+  // Conditional on still being quarantined so two concurrent replays
+  // route it once.
+  const flipped = await sdb
+    .update(waWebhookEvents)
+    .set({
+      tenantId: resolved.tenantId,
+      branchId: resolved.branchId,
+      connectionId: resolved.connection.id,
+      processingStatus: "pending",
+      errorDetails: null,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(waWebhookEvents.id, row.id), eq(waWebhookEvents.processingStatus, "quarantined")))
+    .returning({ id: waWebhookEvents.id });
+  if (flipped.length === 0) return { ok: false, reason: "not_quarantined" };
+  logger.info({
+    event: "wa.webhook.replay.routed",
+    eventId: row.id,
+    tenantId: resolved.tenantId,
+    branchId: resolved.branchId,
+  });
+  await processEvent(row.id);
+  return { ok: true, tenantId: resolved.tenantId, branchId: resolved.branchId };
+}
+
 /** Process a single persisted event. Idempotent: safe to call multiple
  *  times for the same row. */
 export async function processEvent(eventId: string): Promise<void> {
   // Re-fetch the row so we work from the canonical state (the caller
   // might be a future BullMQ worker that only has the id).
-  const [row] = await db
+  const [row] = await whatsappSystemDb()
     .select()
     .from(waWebhookEvents)
     .where(eq(waWebhookEvents.id, eventId))

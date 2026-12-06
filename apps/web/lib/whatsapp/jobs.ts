@@ -24,11 +24,8 @@ import { patchOutboundOnSendResult } from "./messages";
 import {
   persistEvent,
   processEvent,
-  resolveTenant,
+  replayQuarantinedEvent,
 } from "./webhook-processor";
-import { db } from "@/lib/db";
-import { waWebhookEvents } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
 import { extractEvents } from "./webhook-events";
 import type { PdfInvoiceData } from "@/lib/pdfReceipt";
 
@@ -195,44 +192,18 @@ async function handleInboundProcess(
 async function handleQuarantineReplay(
   job: Job<QuarantineReplayJobData>,
 ): Promise<void> {
-  const [row] = await db
-    .select()
-    .from(waWebhookEvents)
-    .where(eq(waWebhookEvents.id, job.data.eventId))
-    .limit(1);
-  if (!row) return;
-  if (row.processingStatus !== "quarantined") return; // raced with someone else
-
-  // Re-resolve tenant. If still unknown, leave it; otherwise rewrite the
-  // routing columns and flip back to pending, then re-process.
-  const resolved = await resolveTenant(row.phoneNumberId, row.wabaId);
-  if (!resolved) {
-    logger.info({
-      event: "wa.webhook.replay.still_unrouted",
-      eventId: row.id,
-    });
-    return;
-  }
-  await db
-    .update(waWebhookEvents)
-    .set({
-      tenantId: resolved.tenantId,
-      branchId: resolved.branchId,
-      connectionId: resolved.connection.id,
-      processingStatus: "pending",
-      errorDetails: null,
-      updatedAt: new Date(),
-    })
-    .where(eq(waWebhookEvents.id, row.id));
-  logger.info({
-    event: "wa.webhook.replay.routed",
-    eventId: row.id,
-    tenantId: resolved.tenantId,
-    branchId: resolved.branchId,
+  // Shared with the inline replay paths. A tenant-initiated job carries
+  // requiredTenantId so the worker enforces the same scoping as the route.
+  const out = await replayQuarantinedEvent(job.data.eventId, {
+    requiredTenantId: job.data.requiredTenantId,
   });
-  // Process inline so the replay endpoint can report final status
-  // without needing a second queue hop.
-  await processEvent(row.id);
+  if (!out.ok) {
+    logger.info({
+      event: "wa.webhook.replay.skipped",
+      eventId: job.data.eventId,
+      reason: out.reason,
+    });
+  }
 }
 
 // re-export for the worker bootstrap (instrumentation.ts)

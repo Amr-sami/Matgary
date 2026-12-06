@@ -11,8 +11,8 @@
 //     of token guessing) → 429 RATE_LIMITED
 //   2 bearer present and of the token shape → else 401 INGEST_TOKEN_INVALID
 //   3 Redis cache globalKey("ingest", hash), 60 s, negative entries included
-//   4 miss → plain `db` lookup (collection_ingest_devices has NO RLS by design,
-//     03 §B.2.5) joined to tenants; unknown → 401 INGEST_TOKEN_INVALID (cached
+//   4 miss → token-hash lookup (collection_ingest_devices is FORCE-RLS since
+//     0082; withTokenLookup admits only the row with this hash) joined to tenants; unknown → 401 INGEST_TOKEN_INVALID (cached
 //     negative), revoked → 401 INGEST_DEVICE_REVOKED (never cached as valid),
 //     suspended → 403 TENANT_SUSPENDED, deletion scheduled → 403 INGEST_DISABLED
 //   5 the route's device bucket, then the tenant ceiling `ingest.default`
@@ -29,7 +29,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { db, withTenant } from "@/lib/db";
+import { withTenant, withTokenLookup } from "@/lib/db";
 import { bearerFromHeader } from "@/lib/api/native-token";
 import { clientIp } from "@/lib/request-ip";
 import { cacheDel, cacheGet, cacheSet, globalKey, tenantKey } from "@/lib/cache";
@@ -204,7 +204,9 @@ export async function requireIngestDevice(
 
   // 4
   if (!dev) {
-    const rows = (await db.execute(sql`
+    // collection_ingest_devices is FORCE-RLS (migration 0082); the token
+    // hash is the only key that makes this one row visible pre-tenant.
+    const rows = (await withTokenLookup(hash, (tx) => tx.execute(sql`
       SELECT d.id, d.tenant_id, d.branch_id, d.platform, d.channels, d.account_ids,
              d.created_by_user_id, d.consent_version, d.label, d.revoked_at,
              t.suspended_at, t.deletion_scheduled_at
@@ -212,7 +214,7 @@ export async function requireIngestDevice(
         JOIN tenants t ON t.id = d.tenant_id
        WHERE d.token_hash = ${hash}
        LIMIT 1
-    `)) as unknown as DeviceLookupRow[];
+    `))) as unknown as DeviceLookupRow[];
     const row = rows[0];
     if (!row) {
       await cacheSet<CacheEntry>(key, { invalid: true }, INGEST_CACHE_TTL_SEC);
@@ -245,12 +247,14 @@ export async function requireIngestDevice(
   if (!(await ingestAdmitted(dev.tenantId, dev.branchId))) return refuse("INGEST_DISABLED", 403);
   if (consentOutdated(dev.consentVersion)) return refuse("INGEST_DISABLED", 403, "consent_outdated");
 
-  // 7 — throttled; the device table has no RLS, so the plain pool is right.
-  await db.execute(sql`
-    UPDATE collection_ingest_devices SET last_seen_at = now()
-     WHERE id = ${dev.deviceId}
-       AND (last_seen_at IS NULL OR last_seen_at < now() - interval '60 seconds')
-  `);
+  // 7 — throttled; the device table is FORCE-RLS, so write in its tenant.
+  await withTenant(dev.tenantId, (tx) =>
+    tx.execute(sql`
+      UPDATE collection_ingest_devices SET last_seen_at = now()
+       WHERE id = ${dev.deviceId} AND tenant_id = ${dev.tenantId}
+         AND (last_seen_at IS NULL OR last_seen_at < now() - interval '60 seconds')
+    `),
+  );
 
   return { ok: true, dev };
 }

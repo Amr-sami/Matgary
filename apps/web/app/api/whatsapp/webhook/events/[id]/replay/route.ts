@@ -1,31 +1,37 @@
 // POST /api/whatsapp/webhook/events/[id]/replay
 //
-// Owner-only. Re-runs tenant resolution on a quarantined webhook event
-// after the operator has fixed the underlying mis-routing (typically by
-// completing OAuth on the right branch). Either:
-//   - enqueues a quarantine.replay job (preferred — worker re-resolves
-//     + re-processes), or
+// Owner-only. Re-runs tenant resolution on one of the CALLER'S OWN
+// quarantined webhook events. Either:
+//   - enqueues a quarantine.replay job scoped to the caller's tenant
+//     (preferred — worker re-resolves + re-processes), or
 //   - runs inline when Redis is off.
 //
-// We don't expose this for *any* event status because re-processing a
-// row that already succeeded is a footgun. Replay is quarantine-only.
+// SEC-01: this used to accept NULL-tenant rows (any store's unrouted or
+// deleted-tenant events) and echoed the tenant id the event resolved to.
+// Unassigned events are now replayable only by platform admins
+// (POST /api/admin/whatsapp/quarantine/[id]/replay). Here the event must
+// already belong to the caller, it is only re-routed back to the caller,
+// and every miss — unknown, foreign, unassigned — is the same 404. The
+// response never carries a tenant id.
+//
+// Replay is quarantine-only: re-processing a row that already succeeded is
+// a footgun.
 
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { and, eq } from "drizzle-orm";
+import { withTenant } from "@/lib/db";
 import { waWebhookEvents } from "@/lib/db/schema";
 import { requireTenantWithBranch } from "@/lib/api/auth-helpers";
 import {
   enqueueQuarantineReplay,
   isQueueEnabled,
 } from "@/lib/whatsapp/queue";
-import {
-  processEvent,
-  resolveTenant,
-} from "@/lib/whatsapp/webhook-processor";
+import { replayQuarantinedEvent } from "@/lib/whatsapp/webhook-processor";
 import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(
   _req: Request,
@@ -41,24 +47,21 @@ export async function POST(
   }
 
   const { id } = await ctx.params;
-  if (!id) {
-    return NextResponse.json({ ok: false, error: "Missing id" }, { status: 400 });
-  }
-
-  const [row] = await db
-    .select()
-    .from(waWebhookEvents)
-    .where(eq(waWebhookEvents.id, id))
-    .limit(1);
-  if (!row) {
+  if (!id || !UUID_RE.test(id)) {
     return NextResponse.json({ ok: false, error: "Not found" }, { status: 404 });
   }
-  // Tenant guard. A quarantined row has tenantId = null (the whole point of
-  // quarantine is the inbound message couldn't be routed to a tenant), so we
-  // allow that case. But if a row IS tagged to a tenant, the caller must be
-  // an owner of THAT tenant — owner of a different tenant must not be able
-  // to replay it.
-  if (row.tenantId && row.tenantId !== auth.ctx.tenantId) {
+  const tenantId = auth.ctx.tenantId;
+
+  // Read through RLS AND an explicit tenant filter: a NULL-tenant or
+  // foreign row is simply absent.
+  const [row] = await withTenant(tenantId, (tx) =>
+    tx
+      .select({ id: waWebhookEvents.id, processingStatus: waWebhookEvents.processingStatus })
+      .from(waWebhookEvents)
+      .where(and(eq(waWebhookEvents.id, id), eq(waWebhookEvents.tenantId, tenantId)))
+      .limit(1),
+  );
+  if (!row) {
     return NextResponse.json({ ok: false, error: "Not found" }, { status: 404 });
   }
   if (row.processingStatus !== "quarantined") {
@@ -72,11 +75,11 @@ export async function POST(
     event: "wa.webhook.replay.requested",
     eventId: row.id,
     requestedByUserId: auth.ctx.userId,
-    requestedByTenantId: auth.ctx.tenantId,
+    requestedByTenantId: tenantId,
   });
 
   if (isQueueEnabled()) {
-    const job = await enqueueQuarantineReplay({ eventId: row.id });
+    const job = await enqueueQuarantineReplay({ eventId: row.id, requiredTenantId: tenantId });
     return NextResponse.json({
       ok: true,
       mode: "queued",
@@ -84,32 +87,16 @@ export async function POST(
     });
   }
 
-  // Inline path mirrors the worker handler in lib/whatsapp/jobs.ts.
-  const resolved = await resolveTenant(row.phoneNumberId, row.wabaId);
-  if (!resolved) {
+  const out = await replayQuarantinedEvent(row.id, { requiredTenantId: tenantId });
+  if (!out.ok) {
     return NextResponse.json({
       ok: false,
       mode: "inline",
-      error: "Still unrouted — no connection matches phone_number_id / waba_id",
+      error:
+        out.reason === "not_found"
+          ? "Not found"
+          : "Still unrouted — no connection of this store matches the event",
     });
   }
-  await db
-    .update(waWebhookEvents)
-    .set({
-      tenantId: resolved.tenantId,
-      branchId: resolved.branchId,
-      connectionId: resolved.connection.id,
-      processingStatus: "pending",
-      errorDetails: null,
-      updatedAt: new Date(),
-    })
-    .where(eq(waWebhookEvents.id, row.id));
-  await processEvent(row.id);
-
-  return NextResponse.json({
-    ok: true,
-    mode: "inline",
-    tenantId: resolved.tenantId,
-    branchId: resolved.branchId,
-  });
+  return NextResponse.json({ ok: true, mode: "inline" });
 }

@@ -1,12 +1,18 @@
-// Repository for wa_webhook_events. Uses the raw `db` handle because the
-// webhook handler runs OUTSIDE any tenant session — the whole point of
-// this table is durably recording events before we know whose tenant they
-// belong to (or even whether we own the receiving number).
+// Repository for wa_webhook_events. The webhook handler runs OUTSIDE any
+// tenant session — the whole point of this table is durably recording
+// events before we know whose tenant they belong to (or even whether we own
+// the receiving number). The table is FORCE-RLS (migration 0081), so the
+// pipeline writes through the BYPASSRLS system handle (./system-db), always
+// by explicit id. Tenant-facing reads go through withTenant
+// (listTenantEvents) and can never see a NULL-tenant or foreign row; the
+// quarantine (NULL tenant: unrouted, or left by a deleted tenant) is read
+// only by platform admins (listQuarantinedEvents, /api/admin/whatsapp/*).
 
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { and, desc, eq, isNull } from "drizzle-orm";
+import { withTenant } from "@/lib/db";
+import { whatsappSystemDb } from "./system-db";
 import { waWebhookEvents } from "@/lib/db/schema";
 import type {
   ExtractedEvent,
@@ -169,7 +175,7 @@ export interface InsertEventResult {
 export async function insertEvent(
   input: InsertEventInput,
 ): Promise<InsertEventResult> {
-  const rows = await db
+  const rows = await whatsappSystemDb()
     .insert(waWebhookEvents)
     .values({
       provider: "meta_cloud",
@@ -195,7 +201,7 @@ export async function insertEvent(
 }
 
 export async function markProcessing(eventId: string): Promise<void> {
-  await db
+  await whatsappSystemDb()
     .update(waWebhookEvents)
     .set({
       processingStatus: "processing",
@@ -206,7 +212,7 @@ export async function markProcessing(eventId: string): Promise<void> {
 }
 
 export async function markProcessed(eventId: string): Promise<void> {
-  await db
+  await whatsappSystemDb()
     .update(waWebhookEvents)
     .set({
       processingStatus: "processed",
@@ -227,7 +233,7 @@ export async function markFailed(
   // next_attempt_at to schedule retries. For Phase 2 the column is
   // advisory.
   const delayMs = Math.min(60_000 * Math.pow(2, Math.min(retryCount, 6)), 3_600_000);
-  await db
+  await whatsappSystemDb()
     .update(waWebhookEvents)
     .set({
       processingStatus: "failed",
@@ -244,7 +250,7 @@ export async function markDeadLetter(
   eventId: string,
   error: string,
 ): Promise<void> {
-  await db
+  await whatsappSystemDb()
     .update(waWebhookEvents)
     .set({
       processingStatus: "dead_letter",
@@ -256,69 +262,116 @@ export async function markDeadLetter(
     .where(eq(waWebhookEvents.id, eventId));
 }
 
-export interface ListEventsFilters {
-  status?: ProcessingStatus | "all";
-  tenantId?: string | null; // null = only quarantine rows
-  limit?: number;
+export interface ListedEvent {
+  id: string;
+  providerEventId: string;
+  eventType: string;
+  processingStatus: string;
+  tenantId: string | null;
+  branchId: string | null;
+  phoneNumberId: string | null;
+  wabaId: string | null;
+  retryCount: number;
+  errorDetails: string | null;
+  receivedAt: Date;
+  processedAt: Date | null;
+  payload: Record<string, unknown>;
 }
 
-/** Admin inspection listing. Caller must enforce permission gating —
- *  this function returns rows across tenants when tenantId is omitted. */
-export async function listEvents(
-  filters: ListEventsFilters = {},
-): Promise<
-  Array<{
-    id: string;
-    providerEventId: string;
-    eventType: string;
-    processingStatus: string;
-    tenantId: string | null;
-    branchId: string | null;
-    phoneNumberId: string | null;
-    wabaId: string | null;
-    retryCount: number;
-    errorDetails: string | null;
-    receivedAt: Date;
-    processedAt: Date | null;
-    payload: Record<string, unknown>;
-  }>
-> {
-  const where: Array<ReturnType<typeof eq>> = [];
+const listColumns = {
+  id: waWebhookEvents.id,
+  providerEventId: waWebhookEvents.providerEventId,
+  eventType: waWebhookEvents.eventType,
+  processingStatus: waWebhookEvents.processingStatus,
+  tenantId: waWebhookEvents.tenantId,
+  branchId: waWebhookEvents.branchId,
+  phoneNumberId: waWebhookEvents.phoneNumberId,
+  wabaId: waWebhookEvents.wabaId,
+  retryCount: waWebhookEvents.retryCount,
+  errorDetails: waWebhookEvents.errorDetails,
+  receivedAt: waWebhookEvents.receivedAt,
+  processedAt: waWebhookEvents.processedAt,
+  payload: waWebhookEvents.payload,
+};
+
+function clampLimit(limit: number | undefined): number {
+  const n = Number.isFinite(limit) ? (limit as number) : 50;
+  return Math.min(Math.max(Math.trunc(n), 1), 200);
+}
+
+function toListed(rows: Array<Omit<ListedEvent, "payload"> & { payload: unknown }>): ListedEvent[] {
+  return rows.map((r) => ({ ...r, payload: (r.payload ?? {}) as Record<string, unknown> }));
+}
+
+/** The caller's own events only. Runs under withTenant, so RLS would hide
+ *  a NULL-tenant or foreign row even if the explicit filter were dropped. */
+export async function listTenantEvents(filters: {
+  tenantId: string;
+  status?: ProcessingStatus | "all";
+  limit?: number;
+}): Promise<ListedEvent[]> {
+  const where = [eq(waWebhookEvents.tenantId, filters.tenantId)];
   if (filters.status && filters.status !== "all") {
     where.push(eq(waWebhookEvents.processingStatus, filters.status));
   }
-  if (filters.tenantId === null) {
-    where.push(
-      isNull(waWebhookEvents.tenantId) as unknown as ReturnType<typeof eq>,
-    );
-  } else if (typeof filters.tenantId === "string") {
-    where.push(eq(waWebhookEvents.tenantId, filters.tenantId));
+  const rows = await withTenant(filters.tenantId, (tx) =>
+    tx
+      .select(listColumns)
+      .from(waWebhookEvents)
+      .where(and(...where))
+      .orderBy(desc(waWebhookEvents.receivedAt))
+      .limit(clampLimit(filters.limit)),
+  );
+  return toListed(rows);
+}
+
+/** PLATFORM-ADMIN ONLY. Rows with no tenant: unrouted (quarantined) events
+ *  and events left behind by a deleted tenant before migration 0081. These
+ *  hold other businesses' customer phones and message text — never call
+ *  this from a tenant-facing route. */
+export async function listQuarantinedEvents(filters: {
+  status?: ProcessingStatus | "all";
+  limit?: number;
+} = {}): Promise<ListedEvent[]> {
+  const where = [isNull(waWebhookEvents.tenantId)];
+  if (filters.status && filters.status !== "all") {
+    where.push(eq(waWebhookEvents.processingStatus, filters.status));
   }
-
-  const limit = Math.min(Math.max(filters.limit ?? 50, 1), 200);
-  const rows = await db
-    .select({
-      id: waWebhookEvents.id,
-      providerEventId: waWebhookEvents.providerEventId,
-      eventType: waWebhookEvents.eventType,
-      processingStatus: waWebhookEvents.processingStatus,
-      tenantId: waWebhookEvents.tenantId,
-      branchId: waWebhookEvents.branchId,
-      phoneNumberId: waWebhookEvents.phoneNumberId,
-      wabaId: waWebhookEvents.wabaId,
-      retryCount: waWebhookEvents.retryCount,
-      errorDetails: waWebhookEvents.errorDetails,
-      receivedAt: waWebhookEvents.receivedAt,
-      processedAt: waWebhookEvents.processedAt,
-      payload: waWebhookEvents.payload,
-    })
+  const rows = await whatsappSystemDb()
+    .select(listColumns)
     .from(waWebhookEvents)
-    .where(where.length ? (and(...where) as unknown as ReturnType<typeof eq>) : sql`true`)
+    .where(and(...where))
     .orderBy(desc(waWebhookEvents.receivedAt))
-    .limit(limit);
+    .limit(clampLimit(filters.limit));
+  return toListed(rows);
+}
 
-  return rows.map((r) => ({
-    ...r,
-    payload: (r.payload ?? {}) as Record<string, unknown>,
-  }));
+/** Listing shape for the inspection endpoints. Payloads are truncated so
+ *  the response doesn't balloon: each top-level value is capped at ~1KB
+ *  stringified (admins can fall back to DB inspection for the rest). */
+export function toInspectionRow(r: ListedEvent) {
+  return {
+    id: r.id,
+    providerEventId: r.providerEventId,
+    eventType: r.eventType,
+    processingStatus: r.processingStatus,
+    tenantId: r.tenantId,
+    branchId: r.branchId,
+    phoneNumberId: r.phoneNumberId,
+    wabaId: r.wabaId,
+    retryCount: r.retryCount,
+    errorDetails: r.errorDetails,
+    receivedAt: r.receivedAt,
+    processedAt: r.processedAt,
+    payloadPreview: truncatePayload(r.payload),
+  };
+}
+
+function truncatePayload(p: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(p)) {
+    const s = JSON.stringify(v);
+    out[k] = s && s.length > 1024 ? `[truncated ${s.length}B]` : v;
+  }
+  return out;
 }

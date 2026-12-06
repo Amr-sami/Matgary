@@ -688,11 +688,12 @@ describe("AI pending-token security", () => {
     });
     expect(consumed.ok).toBe(false);
     // The atomic UPDATE filters on tenant_id so tenant B's request never
-    // matches tenant A's row — the probe then diagnoses TENANT_MISMATCH so
-    // ops has an informative signal. The security property we care about:
-    // tenant B's attempt did NOT consume or execute the row, and tenant B
-    // never gets to see A's params.
-    expect((consumed as { reason: string }).reason).toBe("TENANT_MISMATCH");
+    // matches tenant A's row. Since 0082 ai_pending_actions is FORCE-RLS, so
+    // the diagnostic probe cannot see A's row either: B gets NOT_FOUND, not a
+    // TENANT_MISMATCH that would confirm the id exists elsewhere (E-13).
+    // The security property: B's attempt did NOT consume or execute the row,
+    // and B never sees A's params.
+    expect((consumed as { reason: string }).reason).toBe("NOT_FOUND");
 
     // Prove the row is still intact for tenant A — A can still consume it.
     const consumedByA = await consumePending({

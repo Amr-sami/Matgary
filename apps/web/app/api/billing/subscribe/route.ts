@@ -140,6 +140,8 @@ export async function POST(req: NextRequest) {
       tenantId: r.ctx.tenantId,
       paymobOrderId: customerReference,
       amountEgp: planAmount,
+      planKey,
+      provider: "easykash",
     });
     logActivity({
       tenantId: r.ctx.tenantId,
@@ -177,6 +179,8 @@ export async function POST(req: NextRequest) {
     tenantId: r.ctx.tenantId,
     paymobOrderId: result.paymobOrderId,
     amountEgp: planAmount,
+    planKey,
+    provider: "paymob",
   });
 
   logActivity({

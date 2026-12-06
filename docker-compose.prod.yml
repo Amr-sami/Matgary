@@ -111,7 +111,11 @@ services:
       # script dies partway through with ECONNREFUSED 127.0.0.1:5434.
       DATABASE_URL: postgres://matgary:${POSTGRES_PASSWORD}@postgres:5432/matgary
       APP_DATABASE_URL: postgres://matgary_app:${APP_DB_PASSWORD}@postgres:5432/matgary
-      ADMIN_DATABASE_URL: postgres://matgary_admin:${ADMIN_DB_PASSWORD}@postgres:5432/matgary
+      ADMIN_DATABASE_URL: postgres://matgary_admin:${ADMIN_DB_PASSWORD:?ADMIN_DB_PASSWORD is required}@postgres:5432/matgary
+      # migrate.ts provisions matgary_admin with this password and refuses a
+      # missing / weak one in production (SEC-19) — pass it explicitly rather
+      # than relying on apps/web/.env carrying it.
+      ADMIN_DB_PASSWORD: ${ADMIN_DB_PASSWORD:?ADMIN_DB_PASSWORD is required}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
 
   app:
@@ -139,9 +143,20 @@ services:
       # it, so it stays pointed at localhost:543x — which inside the container
       # is its own loopback — and every /admin page plus all 28 /api/admin/*
       # routes fail with ECONNREFUSED.
-      DATABASE_URL: postgres://matgary:${POSTGRES_PASSWORD}@postgres:5432/matgary
+      # SEC-19: the app serves tenant traffic and must not hold the superuser
+      # (migration) credential. DATABASE_URL is blanked — env_file would
+      # otherwise inject the .env copy — and so are the raw role passwords;
+      # the app only needs the two role URLs below. lib/db/index.ts refuses
+      # to start without APP_DATABASE_URL (no superuser fallback) and /readyz
+      # fails if the runtime role is superuser or BYPASSRLS.
+      DATABASE_URL: ""
+      POSTGRES_PASSWORD: ""
+      ADMIN_DB_PASSWORD: ""
       APP_DATABASE_URL: postgres://matgary_app:${APP_DB_PASSWORD}@postgres:5432/matgary
-      ADMIN_DATABASE_URL: postgres://matgary_admin:${ADMIN_DB_PASSWORD}@postgres:5432/matgary
+      # Still needed in-process: /admin and /api/admin/* (platform admin), the
+      # WhatsApp webhook pipeline and a few system crons use the BYPASSRLS
+      # pool. Moving /admin to its own service is the remaining hardening step.
+      ADMIN_DATABASE_URL: postgres://matgary_admin:${ADMIN_DB_PASSWORD:?ADMIN_DB_PASSWORD is required}@postgres:5432/matgary
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       # Pinned next to the mount below so the two cannot drift; the image's
       # ENV already says the same (Dockerfile runner stage).
@@ -295,6 +310,11 @@ services:
       BACKUP_CRON: "30 2 * * *"
       DAILY_KEEP: "14"
       WEEKLY_KEEP: "8"
+      # Encryption at rest (H-16): an age PUBLIC key; the private key stays
+      # off this server. Once set, flip BACKUP_REQUIRE_ENCRYPTION to 1 so a
+      # lost key can never silently fall back to plaintext dumps.
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      BACKUP_REQUIRE_ENCRYPTION: ${BACKUP_REQUIRE_ENCRYPTION:-0}
     volumes:
       - ./infra/backup.sh:/usr/local/bin/backup.sh:ro
       - ./infra/restore.sh:/usr/local/bin/restore.sh:ro
@@ -310,8 +330,11 @@ services:
       - -c
       - |
         set -e
+        if [ -n "$$BACKUP_AGE_RECIPIENT" ] && ! command -v age >/dev/null 2>&1; then
+          apk add --no-cache age >/dev/null || echo "[backup] could not install age — encrypted dumps will fail closed"
+        fi
         echo "$$BACKUP_CRON /usr/local/bin/backup.sh >> /var/log/backup.log 2>&1" > /etc/crontabs/root
-        if ! ls /backups/*.sql.gz >/dev/null 2>&1; then
+        if ! ls /backups/*.sql.gz /backups/*.sql.gz.age >/dev/null 2>&1; then
           /usr/local/bin/backup.sh || echo "[backup] initial run failed (non-fatal)"
         fi
         echo "[backup] cron schedule: $$BACKUP_CRON"

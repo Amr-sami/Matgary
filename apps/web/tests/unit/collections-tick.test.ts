@@ -214,7 +214,8 @@ async function addDevice(
 ): Promise<string> {
   const platform = d.platform ?? "ios_shortcut";
   const ago = (min: number) => new Date(Date.now() - min * 60_000);
-  const [row] = await db
+  // FORCE-RLS since 0082: insert in the shop's tenant.
+  const [row] = await withTenant(shop.tenantId, (tx) => tx
     .insert(collectionIngestDevices)
     .values({
       tenantId: shop.tenantId,
@@ -234,15 +235,15 @@ async function addDevice(
       revokedReason: d.revoked ? "owner" : null,
       createdAt: ago(d.createdMinutesAgo ?? 240),
     })
-    .returning({ id: collectionIngestDevices.id });
+    .returning({ id: collectionIngestDevices.id }));
   return row!.id;
 }
 
 async function silentAlertedAt(shop: Shop, deviceId: string) {
-  const [r] = await db
+  const [r] = await withTenant(shop.tenantId, (tx) => tx
     .select({ at: collectionIngestDevices.silentAlertedAt })
     .from(collectionIngestDevices)
-    .where(and(eq(collectionIngestDevices.tenantId, shop.tenantId), eq(collectionIngestDevices.id, deviceId)));
+    .where(and(eq(collectionIngestDevices.tenantId, shop.tenantId), eq(collectionIngestDevices.id, deviceId))));
   return r?.at ?? null;
 }
 

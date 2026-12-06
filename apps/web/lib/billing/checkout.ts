@@ -71,6 +71,12 @@ export async function startStoreCheckout(input: {
   });
   if (!res.ok) return { ok: false, code: "PROVIDER_FAILED", detail: res.error };
 
-  await recordPendingAttempt({ tenantId: input.tenantId, paymobOrderId: customerReference, amountEgp: amount });
+  await recordPendingAttempt({
+    tenantId: input.tenantId,
+    paymobOrderId: customerReference,
+    amountEgp: amount,
+    planKey,
+    provider: "easykash",
+  });
   return { ok: true, url: res.redirectUrl, customerReference, amountEgp: amount };
 }
