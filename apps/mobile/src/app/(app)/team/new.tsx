@@ -36,6 +36,11 @@ import { validateNewMember, type FieldError } from "./_new-validate";
 import { useSession } from "@/stores/session";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing, MIN_TOUCH } from "@/theme/tokens";
+import { TEAM } from "@/lib/field-rules";
+import { validationErrorText } from "@/lib/server-validation";
+import { optionalMobileError } from "@/lib/text-rules";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
+import { normalizeDigits } from "@matgary/domain/collections/normalize";
 
 /**
  * Maps a `createMember` failure to the sentence shown on this screen. The
@@ -51,6 +56,8 @@ function createErrorText(error: unknown): string {
         ? error.message
         : t("mobile.team.new.errors.conflict");
     }
+    const contract = validationErrorText(error, t);
+    if (contract) return contract;
     // 400 with human prose (e.g. a zod issue sentence): show it verbatim.
     if (error.status !== null && error.status >= 400 && error.status < 500 && error.message) {
       const seemsCode = /^[A-Z_][A-Z_0-9]*$/.test(error.message);
@@ -87,8 +94,12 @@ export default function NewTeamMemberScreen() {
     () => validateNewMember({ username, displayName, password }),
     [username, displayName, password],
   );
-  const hasErrors = Object.keys(errors).length > 0;
+  // The server stores an invalid staff phone as null without saying so
+  // (lib/repo/team.ts) — catch it here instead.
+  const phoneError = optionalMobileError(phone, t);
+  const hasErrors = Object.keys(errors).length > 0 || phoneError !== null;
 
+  const once = useSingleFlight();
   const createM = useMutation({
     mutationFn: async () => {
       if (!branchId) throw new Error("NO_BRANCH_ID");
@@ -129,7 +140,7 @@ export default function NewTeamMemberScreen() {
     setTouched(true);
     if (hasErrors || !branchId) return;
     setSubmitError(null);
-    createM.mutate();
+    void once(() => createM.mutateAsync());
   };
 
   // Close the sheet THEN navigate. Setting `created` to null flips the Sheet's
@@ -201,6 +212,7 @@ export default function NewTeamMemberScreen() {
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="email-address"
+            maxLength={TEAM.USERNAME_MAX}
             ltr
             testID="new-username"
           />
@@ -214,6 +226,7 @@ export default function NewTeamMemberScreen() {
             placeholder={t("mobile.team.new.displayNamePlaceholder")}
             value={displayName}
             onChangeText={setDisplayName}
+            maxLength={TEAM.DISPLAY_NAME_MAX}
             testID="new-display-name"
           />
           {errorFor("displayName") ? (
@@ -226,6 +239,7 @@ export default function NewTeamMemberScreen() {
             onChangeText={setPassword}
             secure
             ltr
+            maxLength={TEAM.PASSWORD_MAX}
             autoCapitalize="none"
             autoCorrect={false}
             testID="new-password"
@@ -244,15 +258,19 @@ export default function NewTeamMemberScreen() {
             value={phone}
             onChangeText={setPhone}
             keyboardType="phone-pad"
+            textContentType="telephoneNumber"
+            maxLength={TEAM.PHONE_MAX}
             ltr
+            error={phoneError}
             testID="new-phone"
           />
           <Field
             label={t("mobile.team.new.nationalIdLabel")}
             placeholder={t("mobile.team.new.nationalIdPlaceholder")}
             value={nationalId}
-            onChangeText={setNationalId}
+            onChangeText={(v) => setNationalId(normalizeDigits(v))}
             keyboardType="number-pad"
+            maxLength={TEAM.NATIONAL_ID_MAX}
             ltr
             testID="new-national-id"
           />
@@ -261,6 +279,7 @@ export default function NewTeamMemberScreen() {
             placeholder={t("mobile.team.new.addressPlaceholder")}
             value={address}
             onChangeText={setAddress}
+            maxLength={TEAM.ADDRESS_MAX}
             testID="new-address"
           />
         </Card>

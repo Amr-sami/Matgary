@@ -92,3 +92,41 @@ export const PURCHASE = {
   unitCost: { kind: "money" } as NumberFieldRules,
 } as const;
 
+
+// ---- Team (POST /api/team, PATCH /api/team/[userId]) ----
+export const TEAM = {
+  USERNAME_MAX: 40,
+  DISPLAY_NAME_MAX: 80,
+  PASSWORD_MAX: 128,
+  /** phone max 40 → normalizeEgyptPhone or null (silently) — checked inline. */
+  PHONE_MAX: 40,
+  /** Owner decision: no national-ID validator, only the server's max 40. */
+  NATIONAL_ID_MAX: 40,
+  ADDRESS_MAX: 255,
+} as const;
+
+// ---- Compensation (POST /api/team/[userId]/compensation) ----
+export const COMPENSATION = {
+  /** nonnegative, numeric(12,2); the sheet already required > 0 (kept). */
+  salary: { kind: "money", min: 0.01 } as NumberFieldRules,
+  /**
+   * standard monthly hours: numeric(6,2), server `nonnegative` (no max).
+   * Integer vs decimal is undefined rule 19 — the storage format (2 dp,
+   * ≤ 9999.99) is all that is checked; the keypad now allows a decimal.
+   */
+  standardHours: { kind: "decimal", decimals: 2, max: 9999.99, optional: true } as NumberFieldRules,
+} as const;
+
+// ---- Payroll adjustment (POST /api/payroll/adjustments) ----
+export const PAYROLL = {
+  /**
+   * Server: `amount finite` for any kind — the sign rule is undefined (10).
+   * The mobile sheet already derives the sign from bonus/deduction and sends
+   * |amount|, so the field is a magnitude: money, ≠ 0, 2 decimals, ceiling.
+   */
+  adjustment: { kind: "money", min: 0.01 } as NumberFieldRules,
+  REASON_MAX: 500,
+} as const;
+
+/** POST/PATCH /api/tasks: title 1–200, description ≤ 2000. */
+export const TASK = { TITLE_MAX: 200, DESCRIPTION_MAX: 2000 } as const;

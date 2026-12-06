@@ -38,6 +38,12 @@ import {
 } from "@/components/ui/skeleton";
 import { errorText as sharedErrorText } from "@/lib/errors";
 import { toLocalIsoDay } from "@/lib/day";
+import { DateField } from "@/components/ui/DateField";
+import { COMPENSATION, TEAM } from "@/lib/field-rules";
+import { NUMBER_TEXT_MAX, numberFieldError, parseNumberField, sanitizeNumberField, type NumberParse } from "@/lib/number-field";
+import { optionalMobileError } from "@/lib/text-rules";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
+import { normalizeDigits } from "@matgary/domain/collections/normalize";
 
 /**
  * /team/[userId] — employee detail (doc 02 §1.1 row 15, §2.8).
@@ -201,6 +207,7 @@ export default function TeamMemberScreen() {
 
   const invalidateTeam = () => queryClient.invalidateQueries({ queryKey: ["team"] });
 
+  const once = useSingleFlight();
   const savePerms = useMutation({
     mutationFn: () => team.updateMember(api, userId, { permissions: [...effectivePerms] }),
     onSuccess: async () => {
@@ -224,6 +231,7 @@ export default function TeamMemberScreen() {
     setAddress(member?.address ?? "");
     setDetailsOpen(true);
   };
+  const detailsPhoneError = optionalMobileError(phone, t);
   const saveDetails = useMutation({
     mutationFn: () =>
       team.updateMember(api, userId, {
@@ -268,7 +276,7 @@ export default function TeamMemberScreen() {
       t("mobile.team.removeConfirm", { name: member?.displayName ?? "" }),
       [
         { text: t("app.team.editEvent.cancel"), style: "cancel" },
-        { text: t("app.teamAdmin.row.deleteTitle"), style: "destructive", onPress: () => remove.mutate() },
+        { text: t("app.teamAdmin.row.deleteTitle"), style: "destructive", onPress: () => void once(() => remove.mutateAsync()) },
       ],
     );
 
@@ -291,17 +299,20 @@ export default function TeamMemberScreen() {
     );
     setCompOpen(true);
   };
-  const num = (s: string): number | null => {
-    const n = Number(s.replace(/,/g, "").trim());
-    return s.trim() && Number.isFinite(n) ? n : null;
-  };
+  // Shared parser: Arabic digits used to become NaN → "not set" silently.
+  const baseR = parseNumberField(baseSalary, COMPENSATION.salary);
+  const hourlyR = parseNumberField(hourlyRate, COMPENSATION.salary);
+  const hoursR = parseNumberField(standardHours, COMPENSATION.standardHours);
+  const num = (r: NumberParse): number | null => (r.ok ? r.value : null);
+  const compValid =
+    (payType === "hourly" || baseR.ok) && (payType === "fixed" || hourlyR.ok) && (payType !== "hybrid" || hoursR.ok);
   const saveComp = useMutation({
     mutationFn: () =>
       team.setCompensation(api, userId, {
         payType,
-        baseSalaryMonthly: payType === "hourly" ? null : num(baseSalary),
-        hourlyRate: payType === "fixed" ? null : num(hourlyRate),
-        standardMonthlyHours: payType === "hybrid" ? num(standardHours) : null,
+        baseSalaryMonthly: payType === "hourly" ? null : num(baseR),
+        hourlyRate: payType === "fixed" ? null : num(hourlyR),
+        standardMonthlyHours: payType === "hybrid" ? num(hoursR) : null,
         // Like the web's CompensationEditor the row can be back-dated; the
         // save button is disabled while the date is malformed.
         effectiveFrom: effectiveDate?.toISOString(),
@@ -420,7 +431,7 @@ export default function TeamMemberScreen() {
                 {meIsOwner && permsDirty ? (
                   <Button
                     label={t("app.teamAdmin.row.savePermissions")}
-                    onPress={() => savePerms.mutate()}
+                    onPress={() => void once(() => savePerms.mutateAsync())}
                     loading={savePerms.isPending}
                     disabled={busy}
                     style={styles.cardButton}
@@ -577,17 +588,38 @@ export default function TeamMemberScreen() {
         testID="team-details"
         primaryAction={{
           label: t("app.team.editEvent.save"),
-          onPress: () => saveDetails.mutate(),
+          onPress: () => void once(() => saveDetails.mutateAsync()),
           loading: saveDetails.isPending,
-          disabled: displayName.trim().length === 0,
+          disabled: displayName.trim().length === 0 || detailsPhoneError !== null,
           testID: "team-details-submit",
         }}
         secondaryAction={{ label: t("app.team.editEvent.cancel"), onPress: () => setDetailsOpen(false) }}
       >
-        <Field label={t("app.activityLabels.fieldNames.displayName")} value={displayName} onChangeText={setDisplayName} />
-        <Field label={t("mobile.team.phone")} value={phone} onChangeText={setPhone} keyboardType="phone-pad" ltr />
-        <Field label={t("mobile.team.nationalId")} value={nationalId} onChangeText={setNationalId} keyboardType="number-pad" ltr />
-        <Field label={t("mobile.team.address")} value={address} onChangeText={setAddress} />
+        <Field
+          label={t("app.activityLabels.fieldNames.displayName")}
+          value={displayName}
+          onChangeText={setDisplayName}
+          maxLength={TEAM.DISPLAY_NAME_MAX}
+        />
+        <Field
+          label={t("mobile.team.phone")}
+          value={phone}
+          onChangeText={setPhone}
+          keyboardType="phone-pad"
+          textContentType="telephoneNumber"
+          maxLength={TEAM.PHONE_MAX}
+          ltr
+          error={detailsPhoneError}
+        />
+        <Field
+          label={t("mobile.team.nationalId")}
+          value={nationalId}
+          onChangeText={(v) => setNationalId(normalizeDigits(v))}
+          keyboardType="number-pad"
+          maxLength={TEAM.NATIONAL_ID_MAX}
+          ltr
+        />
+        <Field label={t("mobile.team.address")} value={address} onChangeText={setAddress} maxLength={TEAM.ADDRESS_MAX} />
       </Sheet>
 
       {/* Reset password modal */}
@@ -598,7 +630,7 @@ export default function TeamMemberScreen() {
         testID="team-password"
         primaryAction={{
           label: t("app.team.editEvent.save"),
-          onPress: () => resetPwd.mutate(),
+          onPress: () => void once(() => resetPwd.mutateAsync()),
           loading: resetPwd.isPending,
           disabled: newPassword.length < 8,
           testID: "team-password-submit",
@@ -612,6 +644,7 @@ export default function TeamMemberScreen() {
           onChangeText={setNewPassword}
           secure
           ltr
+          maxLength={TEAM.PASSWORD_MAX}
           autoCapitalize="none"
           autoCorrect={false}
         />
@@ -625,12 +658,9 @@ export default function TeamMemberScreen() {
         testID="team-compensation"
         primaryAction={{
           label: t("app.team.compensation.form.save"),
-          onPress: () => saveComp.mutate(),
+          onPress: () => void once(() => saveComp.mutateAsync()),
           loading: saveComp.isPending,
-          disabled:
-            !effectiveDate ||
-            (payType !== "hourly" && !(num(baseSalary) ?? 0)) ||
-            (payType !== "fixed" && !(num(hourlyRate) ?? 0)),
+          disabled: !effectiveDate || !compValid,
           testID: "team-compensation-submit",
         }}
         secondaryAction={{ label: t("app.team.editEvent.cancel"), onPress: () => setCompOpen(false) }}
@@ -642,9 +672,12 @@ export default function TeamMemberScreen() {
             label={t("app.team.compensation.form.baseSalary")}
             placeholder={t("app.team.compensation.form.baseSalaryPlaceholder")}
             value={baseSalary}
-            onChangeText={setBaseSalary}
+            onChangeText={(v) => setBaseSalary(sanitizeNumberField(v, COMPENSATION.salary))}
             keyboardType="decimal-pad"
+            maxLength={NUMBER_TEXT_MAX}
+            autoCorrect={false}
             ltr
+            error={baseSalary.trim() ? numberFieldError(baseR, t) : null}
           />
         ) : null}
         {payType !== "fixed" ? (
@@ -652,9 +685,12 @@ export default function TeamMemberScreen() {
             label={t("app.team.compensation.form.hourlyRate")}
             placeholder={t("app.team.compensation.form.hourlyRatePlaceholder")}
             value={hourlyRate}
-            onChangeText={setHourlyRate}
+            onChangeText={(v) => setHourlyRate(sanitizeNumberField(v, COMPENSATION.salary))}
             keyboardType="decimal-pad"
+            maxLength={NUMBER_TEXT_MAX}
+            autoCorrect={false}
             ltr
+            error={hourlyRate.trim() ? numberFieldError(hourlyR, t) : null}
           />
         ) : null}
         {payType === "hybrid" ? (
@@ -662,19 +698,20 @@ export default function TeamMemberScreen() {
             label={t("app.team.compensation.form.standardHours")}
             placeholder={t("app.team.compensation.form.standardHoursPlaceholder")}
             value={standardHours}
-            onChangeText={setStandardHours}
-            keyboardType="number-pad"
+            onChangeText={(v) => setStandardHours(sanitizeNumberField(v, COMPENSATION.standardHours))}
+            keyboardType="decimal-pad"
+            maxLength={NUMBER_TEXT_MAX}
+            autoCorrect={false}
             ltr
+            error={numberFieldError(hoursR, t)}
           />
         ) : null}
-        <Field
+        {/* A picker, like every other date on mobile: a hand-typed day was
+            the one way to hold an unparseable date here. */}
+        <DateField
           label={t("app.team.compensation.form.effectiveFrom")}
-          placeholder={ymd(new Date())}
-          value={effectiveFrom}
-          onChangeText={setEffectiveFrom}
-          keyboardType="numbers-and-punctuation"
-          autoCorrect={false}
-          ltr
+          value={effectiveFrom || null}
+          onChange={setEffectiveFrom}
         />
         {!effectiveDate ? (
           <Text style={styles.fieldError}>{t("mobile.team.attendance.invalidDate")}</Text>
