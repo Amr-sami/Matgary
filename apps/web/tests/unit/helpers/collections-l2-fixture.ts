@@ -20,6 +20,7 @@ import type { IngestMessage } from "@/lib/repo/collection-ingest";
 import { seedCornerStorePreset } from "@/lib/seeds/cornerstore";
 import { sampleById } from "@matgary/domain/collections/__fixtures__/samples";
 import type { IngestChannel, IngestPlatform } from "@matgary/domain/collections/types";
+import { OWNER_SALE_AUTHORITY } from "./sale-authority";
 
 export const hasTestDb = /test/i.test(process.env.DATABASE_URL ?? "");
 
@@ -243,7 +244,7 @@ export function walletCart(
   return recordCartSale(f.tenantId, [{ productId: f.productId, quantity: 1, pricePerUnit: price }], {
     branchId: f.branchId,
     recordedByUserId: recorder,
-    recordedByRole: recorder === f.ownerId ? "owner" : "staff",
+    authority: OWNER_SALE_AUTHORITY, recordedByRole: recorder === f.ownerId ? "owner" : "staff",
     paymentMethod: "wallet",
     collectionAccountId: accountId,
     ...rest,

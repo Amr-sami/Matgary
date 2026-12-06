@@ -549,45 +549,52 @@
       "breakpoints": true
     },
     {
-      "idx": 79,
+      "idx": 78,
       "version": "7",
       "when": 1796520000000,
       "tag": "0079_push_token_install_binding",
       "breakpoints": true
     },
     {
-      "idx": 80,
+      "idx": 79,
       "version": "7",
       "when": 1796530000000,
       "tag": "0080_admin_session_hash_mfa",
       "breakpoints": true
     },
     {
-      "idx": 81,
+      "idx": 80,
       "version": "7",
       "when": 1796550000000,
       "tag": "0081_wa_webhook_events_rls",
       "breakpoints": true
     },
     {
-      "idx": 82,
+      "idx": 81,
       "version": "7",
       "when": 1796560000000,
       "tag": "0082_tenant_table_rls",
       "breakpoints": true
     },
     {
-      "idx": 83,
+      "idx": 82,
       "version": "7",
       "when": 1796570000000,
       "tag": "0083_payment_attempt_binding",
       "breakpoints": true
     },
     {
-      "idx": 84,
+      "idx": 83,
       "version": "7",
       "when": 1796580000000,
       "tag": "0084_app_role_least_privilege",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1796585000000,
+      "tag": "0085_sale_exceptions",
       "breakpoints": true
     }
   ]

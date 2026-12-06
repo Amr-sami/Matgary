@@ -1,5 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { withTenant } from "@/lib/db";
+import { DomainError } from "@/lib/errors";
 import {
   customerWallets,
   customerWalletEvents,
@@ -149,33 +150,65 @@ async function applyWalletDelta(
   pointsDelta: number,
   creditDelta: number,
 ): Promise<{ points: number; credit: number }> {
-  // Read current row (or default to zeros).
-  const [existing] = await tx
+  // SEC-25: the new balance is computed from this read, so the wallet row
+  // must stay locked until commit — two tills redeeming the same credit both
+  // read 100 and both wrote 0 without it. A wallet that does not exist yet
+  // is created empty first (ON CONFLICT DO NOTHING waits for a concurrent
+  // creator), so the lock always has a row to hold. If this mutation is
+  // refused the transaction rolls the empty row back with it.
+  const walletWhere = and(
+    eq(customerWallets.tenantId, ctx.tenantId),
+    eq(customerWallets.branchId, ctx.branchId),
+    eq(customerWallets.customerPhone, ctx.customerPhone),
+  );
+  let [existing] = await tx
     .select()
     .from(customerWallets)
-    .where(
-      and(
-        eq(customerWallets.tenantId, ctx.tenantId),
-        eq(customerWallets.branchId, ctx.branchId),
-        eq(customerWallets.customerPhone, ctx.customerPhone),
-      ),
-    )
-    .limit(1);
+    .where(walletWhere)
+    .limit(1)
+    .for("update");
+  if (!existing) {
+    await tx
+      .insert(customerWallets)
+      .values({
+        tenantId: ctx.tenantId,
+        branchId: ctx.branchId,
+        customerPhone: ctx.customerPhone,
+        customerName: ctx.customerName ?? null,
+        points: 0,
+        credit: "0.00",
+      })
+      .onConflictDoNothing();
+    [existing] = await tx
+      .select()
+      .from(customerWallets)
+      .where(walletWhere)
+      .limit(1)
+      .for("update");
+  }
 
   const currentPoints = existing?.points ?? 0;
   const currentCredit = Number(existing?.credit ?? 0);
   const nextPoints = currentPoints + pointsDelta;
   const nextCredit = currentCredit + creditDelta;
 
+  // Typed (409) rather than a plain Error: a plain Error surfaced as a 500,
+  // which the offline outboxes retry as a server fault (audit CD-5).
   if (nextPoints < 0) {
-    throw new Error(
-      `رصيد النقاط غير كافٍ (المتاح ${currentPoints}، المطلوب ${-pointsDelta}).`,
-    );
+    throw new DomainError("LOYALTY_BALANCE_SHORT", 409, {
+      kind: "points",
+      available: currentPoints,
+      requested: -pointsDelta,
+      message: `رصيد النقاط غير كافٍ (المتاح ${currentPoints}، المطلوب ${-pointsDelta}).`,
+    });
   }
   if (nextCredit < 0) {
-    throw new Error(
-      `رصيد العميل غير كافٍ (المتاح ${currentCredit.toFixed(2)} ج.م).`,
-    );
+    throw new DomainError("LOYALTY_BALANCE_SHORT", 409, {
+      kind: "credit",
+      available: Number(currentCredit.toFixed(2)),
+      requested: Number((-creditDelta).toFixed(2)),
+      message: `رصيد العميل غير كافٍ (المتاح ${currentCredit.toFixed(2)} ج.م).`,
+    });
   }
 
   if (existing) {
