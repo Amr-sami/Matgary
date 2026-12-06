@@ -283,6 +283,10 @@ export const previewUpdateCompensation: Tool = {
   async handler(ctx, args) {
     if (typeof args.employeeId !== "string" || !UUID_SHAPE.test(args.employeeId))
       return { ok: false, error: "INVALID_EMPLOYEE_ID" };
+    // L-A1 — mirrors the REST route: only the owner sets their own pay. The
+    // executor re-checks against the live role at confirm time.
+    if (args.employeeId === ctx.userId && ctx.role !== "owner")
+      return { ok: false, error: "CANNOT_SET_OWN_COMPENSATION" };
     // Load the current row to fill in defaults AND to echo back in the preview.
     const current = await withTenant(ctx.tenantId, async (tx) => {
       const [row] = await tx
