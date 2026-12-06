@@ -5,6 +5,7 @@ import { QueryProvider } from "@/components/providers/QueryProvider";
 import { IconProvider } from "@/components/IconProvider";
 import { defaultLocale, dirOf, isLocale } from "@/lib/i18n/config";
 import { getDictionary } from "@/lib/i18n/get-dictionary";
+import { appClientDictionary, publicClientDictionary } from "@/lib/i18n/client-dictionary";
 import { DictionaryProvider } from "@/components/i18n/DictionaryProvider";
 import "./fonts.css";
 import "./globals.css";
@@ -57,6 +58,13 @@ export default async function RootLayout({
   // URL-derived locale; the nested provider wins (React context shadow),
   // so this root one is the fallback for any page outside [lang].
   const dict = await getDictionary(locale);
+  // The browser gets only what its pages read (audit 2026-12, W1): on public
+  // [lang] pages the same memoized slice their own layout passes (so the RSC
+  // payload carries it once); on logged-in pages everything but `mobile`.
+  const clientDict =
+    hdrs.get("x-dict-scope") === "public"
+      ? publicClientDictionary(locale, dict)
+      : appClientDictionary(locale, dict);
 
   // Demo-store reset hook. Middleware (Edge runtime) flags the request with
   // x-demo-reset on every full-page navigation belonging to a demo session;
@@ -125,7 +133,7 @@ export default async function RootLayout({
         <SessionProvider>
           <QueryProvider>
             <IconProvider>
-              <DictionaryProvider locale={locale} dict={dict}>
+              <DictionaryProvider locale={locale} dict={clientDict}>
                 {children}
               </DictionaryProvider>
             </IconProvider>

@@ -242,6 +242,10 @@ export default auth((req) => {
   const activeLocale =
     localeInPath ?? sessionLocale ?? cookieFallback ?? defaultLocale;
   requestHeaders.set("x-locale", activeLocale);
+  // Which slice of the dictionary the root layout ships to the browser
+  // (audit 2026-12, W1): locale-prefixed URLs are the public [lang] pages.
+  // Always set, so a client-sent header can never choose the scope.
+  requestHeaders.set("x-dict-scope", localeInPath ? "public" : "app");
 
   const passThrough = () => {
     const res = applyCsp(
