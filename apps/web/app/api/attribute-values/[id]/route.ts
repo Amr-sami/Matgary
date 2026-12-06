@@ -6,10 +6,11 @@ import {
   updateAttributeValue,
 } from "@/lib/repo/catalog-admin";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zText } from "@/lib/validation/schemas";
 
 const patchSchema = z.object({
-  label: z.string().min(1).max(80).optional(),
-  position: z.number().int().min(0).optional(),
+  label: zText(80, 1).optional(),
+  position: zInt().optional(),
 });
 
 // C20 class — a non-uuid id made Postgres refuse the cast (500) and an unknown

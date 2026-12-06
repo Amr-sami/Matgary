@@ -3,9 +3,10 @@ import { z } from "zod";
 import { requirePermissionAudited } from "@/lib/api/auth-helpers";
 import { deleteBrand, updateBrand } from "@/lib/repo/catalog-admin";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 const patchSchema = z.object({
-  name: z.string().min(1).max(80).optional(),
+  name: zText(80, 1).optional(),
   categoryId: z.string().uuid().nullable().optional(),
 });
 

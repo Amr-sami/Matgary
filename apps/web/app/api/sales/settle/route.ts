@@ -16,6 +16,7 @@ import {
   validateIdempotencyKey,
 } from "@/lib/api/idempotency";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zMoney, zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,10 +34,10 @@ export const dynamic = "force-dynamic";
 // there is no durable DB guard for settlements, 05 §8 R6).
 
 const schema = z.object({
-  customerPhone: z.string().min(1).max(40),
-  amount: z.number().positive().max(10_000_000),
+  customerPhone: zText(40, 1),
+  amount: zMoney({ min: 0.01, max: 10_000_000 }),
   method: z.enum(["cash", "instapay", "wallet", "card"]),
-  invoiceIds: z.array(z.string().max(80)).max(50).optional(),
+  invoiceIds: z.array(zText(80)).max(50).optional(),
   collectionAccountId: z.string().uuid().optional(),
   payerPhoneLast4: z.string().regex(/^\d{4}$/).optional(),
   payerReference: z.string().regex(/^[0-9A-Za-z]{4,16}$/).optional(),

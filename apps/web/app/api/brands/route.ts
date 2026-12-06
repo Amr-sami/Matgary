@@ -10,6 +10,7 @@ import { CATALOG_CACHE, cacheHeaders } from "@/lib/api/cache-headers";
 import { listBrands } from "@/lib/repo/catalog";
 import { addBrand } from "@/lib/repo/catalog-admin";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 export async function GET(req: NextRequest) {
   const r = await requireTenant();
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
 }
 
 const createSchema = z.object({
-  name: z.string().min(1).max(80),
+  name: zText(80, 1),
   categoryId: z.string().uuid().nullable().optional(),
 });
 

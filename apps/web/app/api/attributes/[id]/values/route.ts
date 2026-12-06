@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requirePermissionWithBranch } from "@/lib/api/auth-helpers";
 import { addAttributeValue } from "@/lib/repo/catalog-admin";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zText } from "@/lib/validation/schemas";
 
 const schema = z.object({
   key: z
@@ -10,8 +11,8 @@ const schema = z.object({
     .min(1)
     .max(40)
     .regex(/^[a-z0-9_-]+$/),
-  label: z.string().min(1).max(80),
-  position: z.number().int().min(0).optional(),
+  label: zText(80, 1),
+  position: zInt().optional(),
 });
 
 export async function POST(

@@ -8,6 +8,7 @@ import { listReturns, listSaleRefs, recordReturn } from "@/lib/repo/operations";
 import { fanoutEvent } from "@/lib/notifications/dispatch";
 import { domainErrorBody, isDomainError } from "@/lib/errors";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zText } from "@/lib/validation/schemas";
 
 export async function GET(req: NextRequest) {
   // `view_returns` — both clients hide the screen without it; the API said
@@ -44,8 +45,8 @@ export async function GET(req: NextRequest) {
 const schema = z.object({
   saleId: z.string().uuid(),
   productId: z.string().uuid(),
-  returnedQuantity: z.number().int().min(1),
-  reason: z.string().max(500),
+  returnedQuantity: zInt({ min: 1 }),
+  reason: zText(500),
 });
 
 export async function POST(req: NextRequest) {

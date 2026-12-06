@@ -14,6 +14,8 @@ import { checkTenantRateLimit } from "@/lib/api/tenant-rate-limit";
 import { jsonWithEtag } from "@/lib/api/etag";
 import { seesCost, stripCost } from "@/lib/finance/visibility";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zMoney, zText } from "@/lib/validation/schemas";
+import { fieldErrorResponse } from "@/lib/api/validation-response";
 
 export async function GET(req: NextRequest) {
   const r = await requireTenant();
@@ -38,20 +40,20 @@ export async function GET(req: NextRequest) {
 }
 
 const createSchema = z.object({
-  name: z.string().min(1).max(200),
+  name: zText(200, 1),
   categoryId: z.string().uuid(),
-  brand: z.string().max(80).optional(),
-  quantity: z.number().int().min(0),
-  price: z.number().min(0),
-  costPrice: z.number().min(0).optional(),
-  lowStockThreshold: z.number().int().min(0).default(3),
-  sku: z.string().max(80).optional(),
-  tags: z.array(z.string().max(40)).optional(),
-  supplier: z.string().max(120).optional(),
+  brand: zText(80).optional(),
+  quantity: zInt(),
+  price: zMoney(),
+  costPrice: zMoney().optional(),
+  lowStockThreshold: zInt().default(3),
+  sku: zText(80).optional(),
+  tags: z.array(zText(40)).optional(),
+  supplier: zText(120).optional(),
   supplierId: z.string().uuid().nullable().optional(),
-  location: z.string().max(120).optional(),
+  location: zText(120).optional(),
   /** Relative URL minted by POST /api/uploads/product-image. */
-  imageUrl: z.string().max(500).regex(/^\/api\/uploads\/product-image\/[A-Za-z0-9\-]+\/products\/[A-Za-z0-9\-]+\.(jpg|png|webp)$/).nullable().optional(),
+  imageUrl: zText(500).regex(/^\/api\/uploads\/product-image\/[A-Za-z0-9\-]+\/products\/[A-Za-z0-9\-]+\.(jpg|png|webp)$/).nullable().optional(),
   attributeValueIds: z.array(z.string().uuid()).optional(),
 });
 
@@ -70,7 +72,7 @@ export async function POST(req: NextRequest) {
     !parsed.data.imageUrl.startsWith(`/api/uploads/product-image/${r.ctx.tenantId}/products/`)
   ) {
     // Shape is checked by zod; the tenant segment must be the caller's own.
-    return NextResponse.json({ error: "رابط الصورة غير صالح" }, { status: 400 });
+    return fieldErrorResponse([{ path: "imageUrl", code: "INVALID_VALUE" }], req);
   }
   // Multi-store: the product is born at the active branch and stays there.
   let id: string;

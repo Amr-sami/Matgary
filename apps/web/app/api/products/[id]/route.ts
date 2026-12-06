@@ -6,22 +6,24 @@ import { deleteProduct, updateProduct } from "@/lib/repo/catalog";
 import { logActivity } from "@/lib/repo/activity";
 import { seesCost } from "@/lib/finance/visibility";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zMoney, zText } from "@/lib/validation/schemas";
+import { fieldErrorResponse } from "@/lib/api/validation-response";
 
 const patchSchema = z.object({
-  name: z.string().min(1).max(200).optional(),
-  brand: z.string().max(80).nullable().optional(),
-  quantity: z.number().int().min(0).optional(),
-  price: z.number().min(0).optional(),
-  costPrice: z.number().min(0).nullable().optional(),
-  lowStockThreshold: z.number().int().min(0).optional(),
-  sku: z.string().max(80).nullable().optional(),
-  tags: z.array(z.string().max(40)).optional(),
-  supplier: z.string().max(120).nullable().optional(),
+  name: zText(200, 1).optional(),
+  brand: zText(80).nullable().optional(),
+  quantity: zInt().optional(),
+  price: zMoney().optional(),
+  costPrice: zMoney().nullable().optional(),
+  lowStockThreshold: zInt().optional(),
+  sku: zText(80).nullable().optional(),
+  tags: z.array(zText(40)).optional(),
+  supplier: zText(120).nullable().optional(),
   supplierId: z.string().uuid().nullable().optional(),
-  location: z.string().max(120).nullable().optional(),
+  location: zText(120).nullable().optional(),
   categoryId: z.string().uuid().optional(),
   /** Relative URL minted by POST /api/uploads/product-image; null clears. */
-  imageUrl: z.string().max(500).regex(/^\/api\/uploads\/product-image\/[A-Za-z0-9\-]+\/products\/[A-Za-z0-9\-]+\.(jpg|png|webp)$/).nullable().optional(),
+  imageUrl: zText(500).regex(/^\/api\/uploads\/product-image\/[A-Za-z0-9\-]+\/products\/[A-Za-z0-9\-]+\.(jpg|png|webp)$/).nullable().optional(),
 });
 
 // C20 — a non-uuid id made Postgres refuse the `id = $2` cast → 500, and an
@@ -53,7 +55,7 @@ export async function PATCH(
     !parsed.data.imageUrl.startsWith(`/api/uploads/product-image/${r.ctx.tenantId}/products/`)
   ) {
     // Shape is checked by zod; the tenant segment must be the caller's own.
-    return NextResponse.json({ error: "رابط الصورة غير صالح" }, { status: 400 });
+    return fieldErrorResponse([{ path: "imageUrl", code: "INVALID_VALUE" }], req);
   }
   // SEC-09: cost is view_cost-only. A caller without it never received
   // costPrice, so whatever it sends (a stale value, or null from an absent

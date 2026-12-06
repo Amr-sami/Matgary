@@ -6,6 +6,9 @@ import { seesCost, stripCost } from "@/lib/finance/visibility";
 import { domainErrorBody, isDomainError } from "@/lib/errors";
 import { saleAuthorityFor } from "@/lib/sales/exceptions";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zMoney, zText } from "@/lib/validation/schemas";
+import { PERCENT_DISCOUNT_MAX } from "@/lib/validation/request-rules";
+import { fieldErrorResponse } from "@/lib/api/validation-response";
 
 // C20 — an id that cannot exist (not a uuid) and one that does not exist both
 // answer 404 NOT_FOUND. Without the uuid gate Postgres refuses the `id = $2`
@@ -30,14 +33,14 @@ export async function GET(
 }
 
 const patchSchema = z.object({
-  quantitySold: z.number().int().min(1).optional(),
-  pricePerUnit: z.number().min(0).optional(),
+  quantitySold: zInt({ min: 1 }).optional(),
+  pricePerUnit: zMoney().optional(),
   discountType: z.enum(["percentage", "fixed"]).nullable().optional(),
-  discountValue: z.number().min(0).nullable().optional(),
-  note: z.string().max(500).nullable().optional(),
+  discountValue: zMoney().nullable().optional(),
+  note: zText(500).nullable().optional(),
   saleDate: z.string().datetime().optional(),
   // SEC-06: justification stored with any exception this edit uses.
-  overrideReason: z.string().max(500).optional(),
+  overrideReason: zText(500).optional(),
 });
 
 export async function PATCH(
@@ -55,7 +58,18 @@ export async function PATCH(
   if (!parsed.success) {
     return validationErrorResponse(parsed.error, req);
   }
-  if (!(await getSaleById(r.ctx.tenantId, id))) return notFound();
+  const current = await getSaleById(r.ctx.tenantId, id);
+  if (!current) return notFound();
+  // Percentage discounts are 0–100 (the maths used to cap them silently). The
+  // edit may change the type, the value or both; the stored half fills in the
+  // other. An edit that touches neither is not re-checked.
+  if (parsed.data.discountType !== undefined || parsed.data.discountValue !== undefined) {
+    const type = parsed.data.discountType === undefined ? current.discountType : parsed.data.discountType;
+    const value = parsed.data.discountValue === undefined ? current.discountValue : parsed.data.discountValue;
+    if (type === "percentage" && typeof value === "number" && value > PERCENT_DISCOUNT_MAX) {
+      return fieldErrorResponse([{ path: "discountValue", code: "TOO_LARGE", max: PERCENT_DISCOUNT_MAX }], req);
+    }
+  }
   // "Sale missing" is pre-empted above. The only other refusals are the typed
   // SEC-06 ones (PRICE_OVERRIDE_FORBIDDEN, BACKDATE_FORBIDDEN,
   // SALE_DATE_IN_FUTURE, INSUFFICIENT_STOCK); a DB failure stays a real 500

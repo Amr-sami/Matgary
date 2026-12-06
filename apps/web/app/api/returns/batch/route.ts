@@ -11,6 +11,7 @@ import { domainErrorBody, isDomainError } from "@/lib/errors";
 import { fanoutEvent } from "@/lib/notifications/dispatch";
 import { recordReturns } from "@/lib/repo/operations";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,13 +22,13 @@ const schema = z.object({
       z.object({
         saleId: z.string().uuid(),
         productId: z.string().uuid(),
-        returnedQuantity: z.number().int().min(1),
+        returnedQuantity: zInt({ min: 1 }),
       }),
     )
     .min(1)
     .max(100)
     .refine((items) => new Set(items.map((i) => i.saleId)).size === items.length, "duplicate line"),
-  reason: z.string().max(500),
+  reason: zText(500),
 });
 
 export async function POST(req: NextRequest) {

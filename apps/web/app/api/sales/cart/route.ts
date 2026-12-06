@@ -20,28 +20,31 @@ import {
   validateIdempotencyKey,
 } from "@/lib/api/idempotency";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zMoney, zText } from "@/lib/validation/schemas";
+import { capPercentDiscount } from "@/lib/validation/request-rules";
 
 const lineSchema = z.object({
   productId: z.string().uuid(),
-  quantity: z.number().int().min(1),
+  quantity: zInt({ min: 1 }),
   // Must equal the catalogue price unless the recorder holds override_price
   // (enforced in recordCartSale, SEC-06). The cap only keeps the value inside
   // numeric(12,2).
-  pricePerUnit: z.number().min(0).max(10_000_000),
+  pricePerUnit: zMoney({ max: 10_000_000 }),
   lineDiscountType: z.enum(["percentage", "fixed"]).optional(),
-  lineDiscountValue: z.number().min(0).optional(),
-});
+  // Fixed: EGP (≤ 2 dp). Percentage: 0–100 (capped below).
+  lineDiscountValue: zMoney().optional(),
+}).superRefine(capPercentDiscount("lineDiscountType", "lineDiscountValue"));
 
 const schema = z.object({
   lines: z.array(lineSchema).min(1),
   options: z
     .object({
-      note: z.string().max(500).optional(),
+      note: zText(500).optional(),
       orderDiscountType: z.enum(["percentage", "fixed"]).optional(),
-      orderDiscountValue: z.number().min(0).optional(),
+      orderDiscountValue: zMoney().optional(),
       customDate: z.string().datetime().optional(),
-      customerName: z.string().max(120).optional(),
-      customerPhone: z.string().max(40).optional(),
+      customerName: zText(120).optional(),
+      customerPhone: zText(40).optional(),
       paymentMethod: z.enum(["cash", "instapay", "wallet", "card", "deferred"]).optional(),
       // Digital collections (03 §B.17, 05 §4.6). Malformed input is a client
       // bug (400); an unknown or archived account is NOT — the sale books and
@@ -53,7 +56,7 @@ const schema = z.object({
         .array(
           z.object({
             accountId: z.string().uuid(),
-            amount: z.number().positive().max(10_000_000),
+            amount: zMoney({ min: 0.01, max: 10_000_000 }),
             payerPhoneLast4: z.string().regex(/^\d{4}$/).optional(),
             payerReference: z.string().regex(/^[0-9A-Za-z]{4,16}$/).optional(),
           }),
@@ -71,11 +74,11 @@ const schema = z.object({
       // Loyalty redemption — refused by recordCartSale if customerPhone
       // is missing, the loyalty programme is disabled for the branch, or
       // the wallet balance is short.
-      redeemPoints: z.number().int().min(0).max(1_000_000).optional(),
-      applyCreditEgp: z.number().min(0).max(1_000_000).optional(),
+      redeemPoints: zInt({ max: 1_000_000 }).optional(),
+      applyCreditEgp: zMoney({ max: 1_000_000 }).optional(),
       // Partial payment: amount the customer paid at the counter on a
       // deferred sale. Distributed proportionally across the lines.
-      amountPaidNow: z.number().min(0).max(10_000_000).optional(),
+      amountPaidNow: zMoney({ max: 10_000_000 }).optional(),
       // Sales channel (migration 0057). Omit = store. Online tags WhatsApp /
       // Instagram / phone orders so analytics can split the two numbers.
       channel: z.enum(["store", "online"]).optional(),
@@ -86,8 +89,9 @@ const schema = z.object({
       allowOversell: z.boolean().default(false),
       // SEC-06: optional justification stored with every exception this sale
       // uses (price override, backdate beyond 72 h, oversell).
-      overrideReason: z.string().max(500).optional(),
+      overrideReason: zText(500).optional(),
     })
+    .superRefine(capPercentDiscount("orderDiscountType", "orderDiscountValue"))
     .optional(),
 });
 

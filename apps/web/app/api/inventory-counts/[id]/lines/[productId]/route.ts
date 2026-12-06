@@ -20,9 +20,10 @@ import {
   upsertLine,
 } from "@/lib/repo/inventory-counts";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt } from "@/lib/validation/schemas";
 
 const putSchema = z.object({
-  countedQty: z.number().int().min(0).max(1_000_000),
+  countedQty: zInt({ max: 1_000_000 }),
   source: z.enum(["scan", "manual"]),
   force: z.boolean().optional(),
 });

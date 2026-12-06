@@ -7,6 +7,7 @@ import {
 import { listAttributesForCategory } from "@/lib/repo/catalog";
 import { addAttribute } from "@/lib/repo/catalog-admin";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zText } from "@/lib/validation/schemas";
 
 export async function GET(
   _req: NextRequest,
@@ -25,8 +26,8 @@ const createSchema = z.object({
     .min(1)
     .max(40)
     .regex(/^[a-z0-9_-]+$/),
-  label: z.string().min(1).max(80),
-  position: z.number().int().min(0).optional(),
+  label: zText(80, 1),
+  position: zInt().optional(),
   required: z.boolean().optional(),
 });
 

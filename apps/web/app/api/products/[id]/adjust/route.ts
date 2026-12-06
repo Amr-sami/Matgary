@@ -9,8 +9,12 @@ import { withTenant } from "@/lib/db";
 import { products as productsTable } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { INT4_MAX, zInt } from "@/lib/validation/schemas";
 
-const schema = z.object({ delta: z.number().int() });
+// Signed whole number. Bounded to the int4 range so an oversized delta is a
+// 400, not a Postgres overflow. Whether a manual adjust may take stock below
+// 0 is an undefined business rule (inventory rule 9): unchanged here.
+const schema = z.object({ delta: zInt({ allowNegative: true, min: -INT4_MAX, max: INT4_MAX }) });
 
 export async function POST(
   req: NextRequest,

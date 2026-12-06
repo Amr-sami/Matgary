@@ -3,11 +3,12 @@ import { z } from "zod";
 import { requirePermissionAudited } from "@/lib/api/auth-helpers";
 import { CatalogConflictError, deleteCategory, updateCategory } from "@/lib/repo/catalog-admin";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zText } from "@/lib/validation/schemas";
 
 const patchSchema = z.object({
-  label: z.string().min(1).max(80).optional(),
-  icon: z.string().max(40).nullable().optional(),
-  position: z.number().int().min(0).optional(),
+  label: zText(80, 1).optional(),
+  icon: zText(40).nullable().optional(),
+  position: zInt().optional(),
   hasAttributes: z.boolean().optional(),
 });
 
