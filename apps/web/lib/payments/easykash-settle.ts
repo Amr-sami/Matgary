@@ -13,7 +13,7 @@ import { getPlan } from "@/lib/plans";
 import { settleAttempt } from "@/lib/repo/subscriptions";
 import { bustUserContextCache } from "@/lib/auth";
 import { logActivity } from "@/lib/repo/activity";
-import { db } from "@/lib/db";
+import { withTenant } from "@/lib/db";
 import { tenantMembers, tenants } from "@/lib/db/schema";
 import { redis } from "@/lib/redis";
 import { logger } from "@/lib/logger";
@@ -87,24 +87,40 @@ export async function processEasyKashPayment(
     return { kind: "rejected", status: 400, reason: "amount mismatch" };
   }
 
-  await settleAttempt({
+  // SEC-16: bind to the attempt registered at checkout under this exact
+  // reference. Its row — not the callback — fixes tenant, plan and expected
+  // amount; the row lock + conditional update make the callback and the
+  // "back from payment" confirm settle it once (SEC-17).
+  const outcome = await settleAttempt({
     tenantId: parsed.tenantId,
-    planKey,
+    claimedPlanKey: planKey,
     paymobOrderId: ref,
     paymobTransactionId: `easykash:${payload.easykashRef ?? ref}`,
-    amountEgp: price,
+    paidAmountEgp: paid,
+    amountRule: "at_least",
     success: true,
     rawPayload: { provider: "easykash", ...payload, signatureHash: undefined },
   });
+  if (outcome.kind === "duplicate") {
+    return { kind: "ignored", status: 200, reason: "already settled" };
+  }
+  if (outcome.kind === "rejected") {
+    logger.warn({ event: "easykash.callback.rejected", ref, reason: outcome.reason });
+    return outcome.reason === "amount_mismatch"
+      ? { kind: "rejected", status: 400, reason: "amount mismatch" }
+      : { kind: "ignored", status: 200, reason: "unknown reference" };
+  }
 
   // Any pay-by-link for this store has done its job.
   await markPayLinksUsed(parsed.tenantId).catch(() => {});
 
   try {
-    const members = await db
-      .select({ userId: tenantMembers.userId })
-      .from(tenantMembers)
-      .where(eq(tenantMembers.tenantId, parsed.tenantId));
+    const members = await withTenant(parsed.tenantId, (tx) =>
+      tx
+        .select({ userId: tenantMembers.userId })
+        .from(tenantMembers)
+        .where(eq(tenantMembers.tenantId, parsed.tenantId)),
+    );
     await Promise.all(members.map((m) => bustUserContextCache(m.userId)));
   } catch (err) {
     logger.warn({ event: "easykash.callback.cache_bust_failed", reason: err instanceof Error ? err.message : String(err) });
@@ -134,11 +150,13 @@ export async function processEasyKashPayment(
         const fresh = await redis.set(`owner-alert:payment:${ref}`, "1", "EX", 7 * 86_400, "NX");
         if (fresh !== "OK") return;
       }
-      const [t] = await db
-        .select({ name: tenants.name, isDemo: tenants.isDemo })
-        .from(tenants)
-        .where(eq(tenants.id, parsed.tenantId))
-        .limit(1);
+      const [t] = await withTenant(parsed.tenantId, (tx) =>
+        tx
+          .select({ name: tenants.name, isDemo: tenants.isDemo })
+          .from(tenants)
+          .where(eq(tenants.id, parsed.tenantId))
+          .limit(1),
+      );
       if (!t || t.isDemo) return;
       await notifyOwner({
         kind: "payment",

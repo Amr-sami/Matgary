@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 // Paymob (Accept) integration adapter.
 //
@@ -277,10 +277,10 @@ export function verifyPaymobHmac(
     .update(concatenated)
     .digest("hex");
 
-  if (expected.length !== receivedHmac.length) return false;
-  // Buffer.compare is constant-time at the byte level; identical lengths is
-  // the precondition we just enforced.
-  return Buffer.compare(Buffer.from(expected, "hex"), Buffer.from(receivedHmac, "hex")) === 0;
+  // HMAC-SHA512 is 128 hex chars. Anything else (including non-hex, which
+  // Buffer.from would silently truncate) is refused before comparing.
+  if (!/^[0-9a-f]{128}$/i.test(receivedHmac)) return false;
+  return timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(receivedHmac.toLowerCase(), "hex"));
 }
 
 /**
@@ -292,7 +292,10 @@ export function parseMerchantOrderId(
   raw: unknown,
 ): { tenantId: string; planKey: string } | null {
   if (typeof raw !== "string") return null;
-  const [tenantId, planKey] = raw.split(":");
-  if (!tenantId || !planKey) return null;
-  return { tenantId, planKey };
+  // merchant_order_id is NOT covered by Paymob's HMAC: treat the result as a
+  // routing hint only. Settlement binds to the payment attempt registered
+  // under the signed order.id (lib/repo/subscriptions.ts settleAttempt).
+  const m = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):([a-z0-9_]+):(\d+)$/i.exec(raw);
+  if (!m) return null;
+  return { tenantId: m[1].toLowerCase(), planKey: m[2] };
 }

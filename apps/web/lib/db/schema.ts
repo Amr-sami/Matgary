@@ -1834,6 +1834,18 @@ export const paymentAttempts = pgTable(
     /** Paymob transaction id (callbacks). Used as the idempotency key. */
     paymobTransactionId: text("paymob_transaction_id"),
     amountEgp: text("amount_egp").notNull(),
+    /** 0083 (SEC-16): the plan this checkout buys, set server-side when the
+     *  order is registered. Settlement takes plan + expected amount from
+     *  this row, never from the provider callback. NULL only on legacy rows
+     *  (those can no longer be settled). */
+    planKey: text("plan_key"),
+    /** 0083: 'paymob' | 'easykash'. */
+    provider: text("provider"),
+    /** 0083: currency the order was registered in. */
+    currency: text("currency").notNull().default("EGP"),
+    /** 0083: a transaction id that duplicated another row's before the
+     *  unique index existed, moved aside so the index could be built. */
+    duplicateTransactionId: text("duplicate_transaction_id"),
     /**
      * 'pending' once the order is registered, then 'succeeded' / 'failed' on
      * webhook. We never delete rows — payment history is the timeline.
@@ -1849,9 +1861,14 @@ export const paymentAttempts = pgTable(
   },
   (t) => [
     index("payment_attempts_tenant_attempted_idx").on(t.tenantId, t.attemptedAt),
-    // Idempotency: Paymob may deliver a webhook twice. The unique txn id keeps
-    // us honest at the DB level even if the application's idempotency check fails.
-    index("payment_attempts_paymob_txn_idx").on(t.paymobTransactionId),
+    // Idempotency: a provider may deliver a callback twice. The txn id is
+    // GLOBALLY unique (0083 — it was a plain index before, SEC-17), so a
+    // replay is refused at the DB level even if the application check fails.
+    uniqueIndex("payment_attempts_paymob_txn_idx")
+      .on(t.paymobTransactionId)
+      .where(sql`${t.paymobTransactionId} IS NOT NULL`),
+    // 0083: settlement looks the attempt up by (tenant, order reference).
+    index("payment_attempts_tenant_order_idx").on(t.tenantId, t.paymobOrderId),
   ],
 );
 
@@ -2752,9 +2769,9 @@ export type CollectionAccountRow = typeof collectionAccounts.$inferSelect;
 export type CollectionRow = typeof collections.$inferSelect;
 export type CollectionEventRow = typeof collectionEvents.$inferSelect;
 
-/** 0056. Phones allowed to forward bank/wallet messages. NO RLS (bootstrap
- *  lookup by token hash, like auth_devices): every other query MUST filter
- *  tenant_id explicitly. */
+/** 0056. Phones allowed to forward bank/wallet messages. FORCE-RLS since
+ *  0082: tenant policy, plus a SELECT path for the pre-tenant token-hash
+ *  lookup (withTokenLookup). Queries still filter tenant_id explicitly. */
 export const collectionIngestDevices = pgTable(
   "collection_ingest_devices",
   {

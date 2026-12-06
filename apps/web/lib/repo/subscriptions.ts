@@ -131,6 +131,10 @@ export async function recordPendingAttempt(input: {
   tenantId: string;
   paymobOrderId: string;
   amountEgp: number;
+  /** The plan this checkout buys. Settlement takes the plan from HERE, never
+   *  from the provider callback (SEC-16). */
+  planKey: PlanKey;
+  provider: "paymob" | "easykash";
 }): Promise<{ id: string }> {
   return withTenant(input.tenantId, async (tx) => {
     const [row] = await tx
@@ -139,6 +143,9 @@ export async function recordPendingAttempt(input: {
         tenantId: input.tenantId,
         paymobOrderId: input.paymobOrderId,
         amountEgp: String(input.amountEgp),
+        planKey: input.planKey,
+        provider: input.provider,
+        currency: "EGP",
         status: "pending",
       })
       .returning({ id: paymentAttempts.id });
@@ -147,58 +154,131 @@ export async function recordPendingAttempt(input: {
 }
 
 export interface SettleInput {
+  /** Tenant the order reference claims. Only a HINT used to enter the right
+   *  RLS context: settlement proceeds only if a pending attempt with this
+   *  exact order reference exists in that tenant (registered server-side
+   *  at checkout). A tampered hint finds nothing. */
   tenantId: string;
-  planKey: PlanKey;
+  /** Provider order reference we registered (Paymob order.id — HMAC-signed;
+   *  EasyKash customerReference — HMAC-signed or inquiry-confirmed). */
   paymobOrderId: string;
+  /** Provider transaction id; globally unique (payment_attempts_paymob_txn_idx). */
   paymobTransactionId: string;
-  amountEgp: number;
+  /** Verified amount the provider says was paid, in EGP. */
+  paidAmountEgp: number;
+  /** Verified currency, when the provider reports one (Paymob does). */
+  currency?: string | null;
+  /** Paymob charges exactly the registered amount; EasyKash may add its fee
+   *  on top. "exact" requires paid == expected to the piaster, "at_least"
+   *  requires paid >= expected. */
+  amountRule: "exact" | "at_least";
+  /** Optional: the plan the reference claims; must match the attempt's. */
+  claimedPlanKey?: string | null;
   /** True = success path, False = failure path. */
   success: boolean;
   failureReason?: string | null;
   rawPayload: Record<string, unknown>;
 }
 
-/**
- * Idempotent settlement of a Paymob transaction. The unique paymob txn id is
- * the dedupe key — Paymob occasionally re-delivers a webhook, and we'd rather
- * silently noop on the second one than upgrade a paid month into two.
- */
-export async function settleAttempt(input: SettleInput): Promise<void> {
-  await withTenant(input.tenantId, async (tx) => {
-    // 1. Look up by transaction id; if we already saw it, return.
-    const [existing] = await tx
-      .select()
-      .from(paymentAttempts)
-      .where(
-        and(
-          eq(paymentAttempts.tenantId, input.tenantId),
-          eq(paymentAttempts.paymobTransactionId, input.paymobTransactionId),
-        ),
-      )
-      .limit(1);
-    if (existing && existing.status !== "pending") {
-      return; // Already settled — webhook redelivery, skip.
-    }
+export type SettleOutcome =
+  | { kind: "settled"; status: "succeeded" | "failed"; planKey: PlanKey; amountEgp: number }
+  | { kind: "duplicate" }
+  | {
+      kind: "rejected";
+      reason: "unknown_order" | "plan_mismatch" | "amount_mismatch" | "currency_mismatch" | "invalid_plan";
+    };
 
-    // 2. Find the matching pending attempt (registered when checkout started).
-    const [pending] = await tx
+const toPiasters = (egp: number | string): number => Math.round(Number(egp) * 100);
+
+/**
+ * Settle one provider transaction against the payment attempt WE registered
+ * at checkout (SEC-16 / SEC-17).
+ *
+ *  - Binding: the attempt is found by (tenant, order reference). Its row is
+ *    the authority for tenant, plan and expected amount; callback fields are
+ *    only checked against it. No attempt → rejected (we never mint a settled
+ *    row from a callback).
+ *  - Concurrency: the attempt row is locked FOR UPDATE and settled with a
+ *    conditional `status = 'pending'` UPDATE; the subscription row is locked
+ *    before its period is extended. Two concurrent callbacks (or callback +
+ *    confirm) for one payment serialise and the second is a no-op.
+ *  - Replay: a transaction id is globally unique; seeing it again — on any
+ *    attempt, any tenant — is a no-op.
+ */
+export async function settleAttempt(input: SettleInput): Promise<SettleOutcome> {
+  try {
+    return await settleAttemptTx(input);
+  } catch (err) {
+    // The global unique index on the transaction id caught a replay that the
+    // tenant-scoped pre-check could not see (same txn id on another tenant).
+    if ((err as { code?: string })?.code === "23505" || (err as { cause?: { code?: string } })?.cause?.code === "23505") {
+      return { kind: "duplicate" };
+    }
+    throw err;
+  }
+}
+
+async function settleAttemptTx(input: SettleInput): Promise<SettleOutcome> {
+  return withTenant(input.tenantId, async (tx) => {
+    // 0. Serialise every settlement of this tenant on its subscription row.
+    //    Under READ COMMITTED each later statement takes a fresh snapshot,
+    //    so a settlement that waited here sees what the winner committed.
+    const [sub] = await tx
+      .select()
+      .from(subscriptions)
+      .where(eq(subscriptions.tenantId, input.tenantId))
+      .limit(1)
+      .for("update");
+
+    // 1. Replay of a transaction we already recorded → no-op.
+    const [seen] = await tx
+      .select({ id: paymentAttempts.id })
+      .from(paymentAttempts)
+      .where(eq(paymentAttempts.paymobTransactionId, input.paymobTransactionId))
+      .limit(1);
+    if (seen) return { kind: "duplicate" } as const;
+
+    // 2. The attempt(s) registered at checkout for this order, locked.
+    const attempts = await tx
       .select()
       .from(paymentAttempts)
       .where(
         and(
           eq(paymentAttempts.tenantId, input.tenantId),
           eq(paymentAttempts.paymobOrderId, input.paymobOrderId),
-          eq(paymentAttempts.status, "pending"),
         ),
       )
       .orderBy(desc(paymentAttempts.attemptedAt))
-      .limit(1);
+      .for("update");
+    if (attempts.length === 0) return { kind: "rejected", reason: "unknown_order" } as const;
+    // An order that was already paid is never credited again.
+    if (attempts.some((a) => a.status === "succeeded")) return { kind: "duplicate" } as const;
+    // The pending row; or — Paymob lets the payer retry a declined card on
+    // the same order, which arrives as a NEW transaction — the latest
+    // failed/abandoned row, whose authoritative fields a new row copies.
+    const pending = attempts.find((a) => a.status === "pending");
+    const template = pending ?? attempts[0];
+
+    const planKey = template.planKey as PlanKey | null;
+    if (!planKey || !PLANS[planKey]) return { kind: "rejected", reason: "invalid_plan" } as const;
+    if (input.claimedPlanKey != null && input.claimedPlanKey !== planKey) {
+      return { kind: "rejected", reason: "plan_mismatch" } as const;
+    }
+    if (input.currency != null && input.currency.toUpperCase() !== (template.currency ?? "EGP").toUpperCase()) {
+      return { kind: "rejected", reason: "currency_mismatch" } as const;
+    }
+    const expected = toPiasters(template.amountEgp);
+    const paid = toPiasters(input.paidAmountEgp);
+    // A failed transaction carries no money to check; a success must pay
+    // what we asked for.
+    if (input.success && (input.amountRule === "exact" ? paid !== expected : paid < expected)) {
+      return { kind: "rejected", reason: "amount_mismatch" } as const;
+    }
 
     const newStatus = input.success ? "succeeded" : "failed";
     const settledAt = new Date();
-
     if (pending) {
-      await tx
+      const flipped = await tx
         .update(paymentAttempts)
         .set({
           status: newStatus,
@@ -207,15 +287,18 @@ export async function settleAttempt(input: SettleInput): Promise<void> {
           rawPayload: input.rawPayload,
           settledAt,
         })
-        .where(eq(paymentAttempts.id, pending.id));
+        .where(and(eq(paymentAttempts.id, pending.id), eq(paymentAttempts.status, "pending")))
+        .returning({ id: paymentAttempts.id });
+      if (flipped.length === 0) return { kind: "duplicate" } as const;
     } else {
-      // Webhook arrived without a matching pending row (server restart, etc).
-      // Insert a settled row directly so payment history is complete.
       await tx.insert(paymentAttempts).values({
         tenantId: input.tenantId,
         paymobOrderId: input.paymobOrderId,
         paymobTransactionId: input.paymobTransactionId,
-        amountEgp: String(input.amountEgp),
+        amountEgp: template.amountEgp,
+        planKey,
+        provider: template.provider,
+        currency: template.currency,
         status: newStatus,
         failureReason: input.failureReason ?? null,
         rawPayload: input.rawPayload,
@@ -223,7 +306,8 @@ export async function settleAttempt(input: SettleInput): Promise<void> {
       });
     }
 
-    // 3. Update subscription state.
+    // 3. Update subscription state (row locked in step 0).
+    const planAmount = Number(template.amountEgp);
     if (input.success) {
       // Checkouts the owner opened and never finished are not "awaiting
       // confirmation" any more once a payment went through.
@@ -239,29 +323,19 @@ export async function settleAttempt(input: SettleInput): Promise<void> {
         );
       // Paying early never loses days: a still-running paid period — or the
       // free trial — is extended from its end, not from today.
-      const [current] = await tx
-        .select({
-          status: subscriptions.status,
-          endsAt: subscriptions.currentPeriodEndsAt,
-          trialEndsAt: subscriptions.trialEndsAt,
-        })
-        .from(subscriptions)
-        .where(eq(subscriptions.tenantId, input.tenantId))
-        .limit(1);
       const now = new Date();
       const runningEnd =
-        current?.status === "active" && current.endsAt && current.endsAt > now
-          ? current.endsAt
-          : current?.status === "trialing" && current.trialEndsAt > now
-            ? current.trialEndsAt
+        sub?.status === "active" && sub.currentPeriodEndsAt && sub.currentPeriodEndsAt > now
+          ? sub.currentPeriodEndsAt
+          : sub?.status === "trialing" && sub.trialEndsAt > now
+            ? sub.trialEndsAt
             : null;
       const periodStart = runningEnd ?? now;
-      const periodEnd = periodEndFrom(periodStart, PLANS[input.planKey]?.periodMonths ?? 1);
-      const planAmount = input.amountEgp || PLANS[input.planKey]?.priceEgp || PLANS[input.planKey]?.monthlyEgp || 0;
+      const periodEnd = periodEndFrom(periodStart, PLANS[planKey]?.periodMonths ?? 1);
       await tx
         .update(subscriptions)
         .set({
-          plan: input.planKey,
+          plan: planKey,
           status: "active",
           currentPeriodStart: periodStart,
           currentPeriodEndsAt: periodEnd,
@@ -270,22 +344,16 @@ export async function settleAttempt(input: SettleInput): Promise<void> {
           updatedAt: new Date(),
         })
         .where(eq(subscriptions.tenantId, input.tenantId));
-    } else {
+    } else if (sub && sub.status === "active") {
       // Failed payment — only flip to past_due if the tenant was already on
       // an active paid plan. A failed first payment should leave them in
       // 'trialing' so they can retry without losing access.
-      const [sub] = await tx
-        .select()
-        .from(subscriptions)
-        .where(eq(subscriptions.tenantId, input.tenantId))
-        .limit(1);
-      if (sub && sub.status === "active") {
-        await tx
-          .update(subscriptions)
-          .set({ status: "past_due", updatedAt: new Date() })
-          .where(eq(subscriptions.tenantId, input.tenantId));
-      }
+      await tx
+        .update(subscriptions)
+        .set({ status: "past_due", updatedAt: new Date() })
+        .where(eq(subscriptions.tenantId, input.tenantId));
     }
+    return { kind: "settled", status: newStatus, planKey, amountEgp: planAmount } as const;
   });
 }
 
