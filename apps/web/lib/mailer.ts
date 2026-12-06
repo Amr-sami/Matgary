@@ -1,4 +1,4 @@
-import nodemailer from "nodemailer";
+import nodemailer, { type Transporter } from "nodemailer";
 import { bump } from "@/lib/it/telemetry";
 import { logger } from "./logger";
 
@@ -21,9 +21,9 @@ interface SendInput {
   attachments?: Array<{ filename: string; content: Uint8Array | Buffer; contentType?: string }>;
 }
 
-let cachedTransport: nodemailer.Transporter | null | undefined;
+let cachedTransport: Transporter | null | undefined;
 
-function getTransport(): nodemailer.Transporter | null {
+function getTransport(): Transporter | null {
   if (cachedTransport !== undefined) return cachedTransport;
   const host = process.env.SMTP_HOST;
   if (!host) {
