@@ -14,6 +14,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { ToolContext } from "@/lib/ai/context";
+
 /* ─── mocks ────────────────────────────────────────────────────────────── */
 
 const mockListCategories = vi.fn<
@@ -81,7 +83,7 @@ vi.mock("@/lib/ai/resolve/products", () => ({
     mockResolveProducts(args, opts),
 }));
 
-const ctx = {
+const ctx: ToolContext = {
   tenantId: "t-1",
   userId: "u-1",
   role: "owner" as const,
@@ -124,7 +126,7 @@ describe("preview_create_product", () => {
   it("asks for missing name", async () => {
     const out = await previewCreateProduct.handler(ctx, {});
     expect(out.ok).toBe(true);
-    if (!out.ok || !out.blocks) throw new Error("expected blocks");
+    if (!out.ok || !("blocks" in out) || !out.blocks) throw new Error("expected blocks");
     expect(out.blocks[0]!.kind).toBe("text");
     expect((out.blocks[0] as { text: string }).text).toContain("name");
   });
@@ -136,7 +138,7 @@ describe("preview_create_product", () => {
       quantity: 10,
     });
     expect(out.ok).toBe(true);
-    if (!out.ok || !out.blocks) throw new Error("expected blocks");
+    if (!out.ok || !("blocks" in out) || !out.blocks) throw new Error("expected blocks");
     expect((out.blocks[0] as { text: string }).text.toLowerCase()).toContain(
       "category",
     );
@@ -150,7 +152,7 @@ describe("preview_create_product", () => {
       quantity: 10,
     });
     expect(out.ok).toBe(true);
-    if (!out.ok || !out.blocks) throw new Error("expected blocks");
+    if (!out.ok || !("blocks" in out) || !out.blocks) throw new Error("expected blocks");
     expect(out.blocks[0]!.kind).toBe("confirmation");
     // The pending params carry the resolved categoryId, never "Perfumes".
     expect(mockCreatePending).toHaveBeenCalled();
@@ -175,7 +177,7 @@ describe("preview_create_product", () => {
       },
     );
     expect(out.ok).toBe(true);
-    if (!out.ok || !out.blocks) throw new Error("expected blocks");
+    if (!out.ok || !("blocks" in out) || !out.blocks) throw new Error("expected blocks");
     expect(out.blocks[0]!.kind).toBe("confirmation");
     const pendingInput = mockCreatePending.mock.calls[0]![0] as {
       params: { categoryId: string };
@@ -189,7 +191,7 @@ describe("preview_create_product", () => {
       category: "Perfumes",
     });
     expect(out.ok).toBe(true);
-    if (!out.ok || !out.blocks) throw new Error("expected blocks");
+    if (!out.ok || !("blocks" in out) || !out.blocks) throw new Error("expected blocks");
     expect(out.blocks[0]!.kind).toBe("text");
     const text = (out.blocks[0] as { text: string }).text.toLowerCase();
     expect(text).toContain("price");
@@ -205,7 +207,7 @@ describe("preview_create_product", () => {
       quantity: 1,
     });
     expect(out.ok).toBe(true);
-    if (!out.ok || !out.blocks) throw new Error("expected blocks");
+    if (!out.ok || !("blocks" in out) || !out.blocks) throw new Error("expected blocks");
     expect(out.blocks[0]!.kind).toBe("text");
     expect((out.blocks[0] as { text: string }).text.toLowerCase()).toContain("doesn't exist");
   });
@@ -220,7 +222,7 @@ describe("preview_create_product", () => {
       cost_price: 1200,
     });
     expect(out.ok).toBe(true);
-    if (!out.ok || !out.blocks) throw new Error("expected blocks");
+    if (!out.ok || !("blocks" in out) || !out.blocks) throw new Error("expected blocks");
     expect(out.blocks[0]!.kind).toBe("confirmation");
     const block = out.blocks[0] as {
       token: string;
@@ -273,7 +275,7 @@ describe("preview_update_product", () => {
   it("asks for a target when neither product_id nor query provided", async () => {
     const out = await previewUpdateProduct.handler(ctx, { name: "New Name" });
     expect(out.ok).toBe(true);
-    if (!out.ok || !out.blocks) throw new Error("expected blocks");
+    if (!out.ok || !("blocks" in out) || !out.blocks) throw new Error("expected blocks");
     expect(out.blocks[0]!.kind).toBe("text");
   });
 
@@ -285,7 +287,7 @@ describe("preview_update_product", () => {
       product_id: "p1",
     });
     expect(out.ok).toBe(true);
-    if (!out.ok || !out.blocks) throw new Error("expected blocks");
+    if (!out.ok || !("blocks" in out) || !out.blocks) throw new Error("expected blocks");
     expect((out.blocks[0] as { text: string }).text.toLowerCase()).toContain(
       "nothing",
     );
@@ -302,7 +304,7 @@ describe("preview_update_product", () => {
       cost_price: 1200,
     });
     expect(out.ok).toBe(true);
-    if (!out.ok || !out.blocks) throw new Error("expected blocks");
+    if (!out.ok || !("blocks" in out) || !out.blocks) throw new Error("expected blocks");
     expect(out.blocks[0]!.kind).toBe("confirmation");
     const pendingInput = mockCreatePending.mock.calls[0]![0] as {
       action: string;
@@ -326,7 +328,7 @@ describe("preview_update_product", () => {
       category: "Makeup",
     });
     expect(out.ok).toBe(true);
-    if (!out.ok || !out.blocks) throw new Error("expected blocks");
+    if (!out.ok || !("blocks" in out) || !out.blocks) throw new Error("expected blocks");
     expect(out.blocks[0]!.kind).toBe("confirmation");
     const pendingInput = mockCreatePending.mock.calls[0]![0] as {
       params: { patch: { categoryId?: string } };
@@ -346,7 +348,7 @@ describe("preview_update_product", () => {
       name: "New Name",
     });
     expect(out.ok).toBe(true);
-    if (!out.ok || !out.blocks) throw new Error("expected blocks");
+    if (!out.ok || !("blocks" in out) || !out.blocks) throw new Error("expected blocks");
     expect(out.blocks[0]!.kind).toBe("text");
     const text = (out.blocks[0] as { text: string }).text;
     expect(text).toContain("Diamond Sakura");
@@ -363,7 +365,7 @@ describe("preview_create_brand", () => {
     ]);
     const out = await previewCreateBrand.handler(ctx, { name: "Assaf" });
     expect(out.ok).toBe(true);
-    if (!out.ok || !out.blocks) throw new Error("expected blocks");
+    if (!out.ok || !("blocks" in out) || !out.blocks) throw new Error("expected blocks");
     expect(out.blocks[0]!.kind).toBe("text");
     expect((out.blocks[0] as { text: string }).text.toLowerCase()).toContain(
       "already exists",
@@ -375,7 +377,7 @@ describe("preview_create_brand", () => {
     mockListBrands.mockResolvedValue([]);
     const out = await previewCreateBrand.handler(ctx, { name: "Assaf" });
     expect(out.ok).toBe(true);
-    if (!out.ok || !out.blocks) throw new Error("expected blocks");
+    if (!out.ok || !("blocks" in out) || !out.blocks) throw new Error("expected blocks");
     expect(out.blocks[0]!.kind).toBe("confirmation");
     const pendingInput = mockCreatePending.mock.calls[0]![0] as {
       action: string;
@@ -396,7 +398,7 @@ describe("preview_create_category", () => {
     ]);
     const out = await previewCreateCategory.handler(ctx, { label: "Perfumes" });
     expect(out.ok).toBe(true);
-    if (!out.ok || !out.blocks) throw new Error("expected blocks");
+    if (!out.ok || !("blocks" in out) || !out.blocks) throw new Error("expected blocks");
     expect(out.blocks[0]!.kind).toBe("text");
     expect((out.blocks[0] as { text: string }).text.toLowerCase()).toContain(
       "already exists",
@@ -407,7 +409,7 @@ describe("preview_create_category", () => {
     mockListCategories.mockResolvedValue([]);
     const out = await previewCreateCategory.handler(ctx, { label: "Perfumes" });
     expect(out.ok).toBe(true);
-    if (!out.ok || !out.blocks) throw new Error("expected blocks");
+    if (!out.ok || !("blocks" in out) || !out.blocks) throw new Error("expected blocks");
     expect(out.blocks[0]!.kind).toBe("confirmation");
     const pendingInput = mockCreatePending.mock.calls[0]![0] as {
       action: string;
@@ -421,7 +423,7 @@ describe("preview_create_category", () => {
   it("asks for label when missing", async () => {
     const out = await previewCreateCategory.handler(ctx, {});
     expect(out.ok).toBe(true);
-    if (!out.ok || !out.blocks) throw new Error("expected blocks");
+    if (!out.ok || !("blocks" in out) || !out.blocks) throw new Error("expected blocks");
     expect(out.blocks[0]!.kind).toBe("text");
   });
 });
