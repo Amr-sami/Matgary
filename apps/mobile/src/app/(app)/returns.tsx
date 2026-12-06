@@ -25,6 +25,7 @@ import { money, shortDate } from "@/lib/format";
 import { useSession } from "@/stores/session";
 import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
+import { validationErrorText } from "@/lib/server-validation";
 
 /**
  * Doc 02 §1.1 row 13 — Returns, RECOMPOSE: the web is a month-count tile plus
@@ -138,7 +139,7 @@ function errorMessage(error: unknown, fallback: string): string {
     case "forbidden":
       return t("mobile.common.forbidden");
     case "validation":
-      return t("mobile.common.checkInput");
+      return validationErrorText(error, t) ?? t("mobile.common.checkInput");
     case "rateLimited":
       return t("mobile.common.tooManyAttempts");
     case "billing":

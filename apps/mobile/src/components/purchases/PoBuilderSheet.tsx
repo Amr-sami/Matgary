@@ -31,6 +31,7 @@ import { ScannerSheet, type ScanTone } from "@/components/scanner/ScannerSheet";
 import { money } from "@/lib/format";
 import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
+import { validationErrorText } from "@/lib/server-validation";
 
 /** Visible-caret inset inside a 16pt Phosphor caret icon box. */
 const GLYPH_INSET = 5;
@@ -254,7 +255,7 @@ export function describeError(e: unknown, fallback: string): string {
     case "forbidden":
       return t("mobile.common.forbidden");
     case "validation":
-      return t("mobile.common.checkInput");
+      return validationErrorText(e, t) ?? t("mobile.common.checkInput");
     case "rateLimited":
       return t("mobile.common.tooManyAttempts");
     case "billing":

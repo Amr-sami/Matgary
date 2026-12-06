@@ -33,6 +33,17 @@ import { Field } from "@/components/ui/Field";
 import { Sheet } from "@/components/ui/Sheet";
 import { StatCard } from "@/components/ui/StatCard";
 import { money, shortDate } from "@/lib/format";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
+import { validationErrorText } from "@/lib/server-validation";
+import { PRODUCT } from "@/lib/field-rules";
+import {
+  NUMBER_TEXT_MAX,
+  numberFieldError,
+  numberKeyboard,
+  parseNumberField,
+  sanitizeNumberField,
+  type NumberFieldRules,
+} from "@/lib/number-field";
 import { useSession } from "@/stores/session";
 import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
@@ -169,7 +180,10 @@ export default function ProductDetailScreen() {
     return () => clearTimeout(timer);
   }, [notice]);
 
-  const delta = parseDelta(deltaText);
+  const deltaR = parseNumberField(deltaText, DELTA_RULES);
+  // Unparseable text adjusts nothing (Apply stays disabled) and says why.
+  const delta = deltaR.ok ? (deltaR.value ?? 0) : 0;
+  const deltaError = numberFieldError(deltaR, t);
   const current = product?.quantity ?? 0;
   const projected = Math.max(0, current + delta);
   const step = (by: number) => {
@@ -177,6 +191,7 @@ export default function ProductDetailScreen() {
     setDeltaText(String(delta + by));
   };
 
+  const once = useSingleFlight();
   const adjust = useMutation({
     mutationFn: (v: { id: string; delta: number }) => catalog.adjustProductQuantity(api, v.id, v.delta),
     onSuccess: ({ newQuantity }, v) => {
@@ -217,7 +232,7 @@ export default function ProductDetailScreen() {
   // A delta of 0 still writes a history row server-side; a decrease past zero
   // is clamped there, so refuse it here instead of recording a lie.
   const canAdjust =
-    canManage && product !== null && delta !== 0 && current + delta >= 0 && !adjust.isPending;
+    canManage && product !== null && deltaR.ok && delta !== 0 && current + delta >= 0 && !adjust.isPending;
 
   // ---- Price / cost / threshold edit ---------------------------------------
   const [editOpen, setEditOpen] = useState(false);
@@ -235,9 +250,12 @@ export default function ProductDetailScreen() {
     setEditOpen(true);
   };
 
-  const priceN = parseMoney(price);
-  const costN = parseMoney(cost);
-  const thresholdN = parseCount(threshold);
+  const priceR = parseNumberField(price, PRICE_RULES);
+  const costR = parseNumberField(cost, COST_RULES);
+  const thresholdR = parseNumberField(threshold, THRESHOLD_RULES);
+  const priceN = priceR.ok ? priceR.value : null;
+  const costN = costR.ok ? costR.value : null;
+  const thresholdN = thresholdR.ok ? thresholdR.value : null;
   const editValid = priceN !== null && costN !== null && thresholdN !== null;
   const editChanged =
     product !== null &&
@@ -272,7 +290,7 @@ export default function ProductDetailScreen() {
     if (thresholdN !== null && thresholdN !== product.lowStockThreshold) {
       body.lowStockThreshold = thresholdN;
     }
-    update.mutate({ id: product.id, body });
+    void once(() => update.mutateAsync({ id: product.id, body }));
   };
 
   // ---- Movement history ----------------------------------------------------
@@ -434,9 +452,11 @@ export default function ProductDetailScreen() {
                     value={deltaText}
                     onChangeText={(v) => {
                       setAdjustError(null);
-                      setDeltaText(v);
+                      setDeltaText(sanitizeNumberField(v, DELTA_RULES));
                     }}
-                    keyboardType="numbers-and-punctuation"
+                    maxLength={NUMBER_TEXT_MAX}
+                    autoCorrect={false}
+                    keyboardType={numberKeyboard(DELTA_RULES.kind)}
                     selectTextOnFocus
                     editable={!adjust.isPending}
                     style={[styles.stepValue, delta > 0 && styles.stepUp, delta < 0 && styles.stepDown]}
@@ -471,13 +491,16 @@ export default function ProductDetailScreen() {
                     {t("mobile.inventoryDetail.resultQty", { n: projected })}
                   </Text>
                 </View>
+                {deltaError ? (
+                  <Text style={styles.err} testID="adjust-delta-error">{deltaError}</Text>
+                ) : null}
                 {adjustError ? <Text style={styles.err}>{adjustError}</Text> : null}
                 <View testID="adjust-apply">
                   <Button
                     label={t("mobile.inventoryDetail.applyAdjust")}
                     disabled={!canAdjust}
                     loading={adjust.isPending}
-                    onPress={() => adjust.mutate({ id: product.id, delta })}
+                    onPress={() => void once(() => adjust.mutateAsync({ id: product.id, delta }))}
                   />
                 </View>
               </View>
@@ -586,10 +609,14 @@ export default function ProductDetailScreen() {
           value={price}
           onChangeText={(v) => {
             setEditError(null);
-            setPrice(v);
+            setPrice(sanitizeNumberField(v, PRICE_RULES));
           }}
-          keyboardType="decimal-pad"
+          keyboardType={numberKeyboard(PRICE_RULES.kind)}
+          maxLength={NUMBER_TEXT_MAX}
+          autoCorrect={false}
           ltr
+          testID="product-edit-price"
+          error={numberFieldError(priceR, t)}
         />
         {showCost ? (
           <Field
@@ -597,10 +624,14 @@ export default function ProductDetailScreen() {
             value={cost}
             onChangeText={(v) => {
               setEditError(null);
-              setCost(v);
+              setCost(sanitizeNumberField(v, COST_RULES));
             }}
-            keyboardType="decimal-pad"
+            keyboardType={numberKeyboard(COST_RULES.kind)}
+            maxLength={NUMBER_TEXT_MAX}
+            autoCorrect={false}
             ltr
+            testID="product-edit-cost"
+            error={numberFieldError(costR, t)}
           />
         ) : null}
         <Field
@@ -608,14 +639,15 @@ export default function ProductDetailScreen() {
           value={threshold}
           onChangeText={(v) => {
             setEditError(null);
-            setThreshold(v);
+            setThreshold(sanitizeNumberField(v, THRESHOLD_RULES));
           }}
-          keyboardType="number-pad"
+          keyboardType={numberKeyboard(THRESHOLD_RULES.kind)}
+          maxLength={NUMBER_TEXT_MAX}
+          autoCorrect={false}
           ltr
+          testID="product-edit-threshold"
+          error={numberFieldError(thresholdR, t)}
         />
-        {!editValid && (price.trim() || cost.trim() || threshold.trim()) ? (
-          <Text style={styles.err}>{t("mobile.common.checkInput")}</Text>
-        ) : null}
         {editError ? <Text style={styles.err}>{editError}</Text> : null}
       </Sheet>
     </Screen>
@@ -623,36 +655,15 @@ export default function ProductDetailScreen() {
 }
 
 // ---------------------------------------------------------------------------
-// Parsing. Hermes has no ICU, so no Intl here; Arabic-Indic digits are folded
-// to Latin because the number-pad on an Arabic keyboard can produce them.
+// Numbers: the shared parser (@/lib/number-field). Server: PATCH
+// /api/products/[id] price/cost min 0, threshold int min 0; POST …/adjust
+// delta int (signed). The edit path allows a 0 price, as the server does.
 // ---------------------------------------------------------------------------
 
-function latinDigits(s: string): string {
-  return s.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[،٫]/g, ".");
-}
-
-/** "+3", "-2", " 5 ", "٣" → 3 / -2 / 5 / 3; anything else → 0. */
-function parseDelta(s: string): number {
-  const m = /^\s*([+-]?)\s*(\d+)\s*$/.exec(latinDigits(s));
-  if (!m) return 0;
-  const n = Number(m[2]);
-  return m[1] === "-" ? -n : n;
-}
-
-/** Non-negative decimal, or null. */
-function parseMoney(s: string): number | null {
-  const v = latinDigits(s).trim();
-  if (!/^\d+(\.\d+)?$/.test(v)) return null;
-  const n = Number(v);
-  return Number.isFinite(n) && n >= 0 ? n : null;
-}
-
-/** Non-negative integer, or null. */
-function parseCount(s: string): number | null {
-  const v = latinDigits(s).trim();
-  if (!/^\d+$/.test(v)) return null;
-  return Number(v);
-}
+const DELTA_RULES = PRODUCT.stockDelta;
+const PRICE_RULES = PRODUCT.editPrice;
+const COST_RULES = PRODUCT.editCost;
+const THRESHOLD_RULES = PRODUCT.editThreshold;
 
 /** U+2212 minus, matching the totals and the stepper glyph — not an ASCII hyphen. */
 function signed(n: number): string {
@@ -677,7 +688,7 @@ function writeError(e: unknown, fallback: string): string {
     if (e.kind === "offline") return t("mobile.common.offline");
     if (e.kind === "timeout") return t("mobile.common.timeout");
     if (e.kind === "forbidden") return t("mobile.common.forbidden");
-    if (e.kind === "validation") return t("mobile.common.checkInput");
+    if (e.kind === "validation") return validationErrorText(e, t) ?? t("mobile.common.checkInput");
     if (e.kind === "notFound") return t("mobile.product.notFound");
   }
   return fallback;

@@ -16,6 +16,8 @@ import { ai, ApiError } from "@matgary/api-client";
 import { api } from "@/api/client";
 import { t } from "@/i18n";
 import { groupDigits, money } from "@/lib/format";
+import { numberFieldError, sanitizeNumberField } from "@/lib/number-field";
+import { importCellRules, importCellValue } from "./import-cell";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing } from "@/theme/tokens";
 
@@ -362,23 +364,18 @@ function Cell({
       onChange(null);
       return;
     }
-    if (col.type === "integer" || col.type === "number" || col.type === "money") {
-      const n = Number(text.replace(/,/g, "."));
-      if (!Number.isFinite(n)) {
-        onChange(text);
-        return;
-      }
-      onChange(col.type === "integer" ? Math.trunc(n) : n);
-      return;
-    }
-    onChange(text);
+    onChange(importCellValue(text, col.type).value);
   };
+  const cellParse = col.editable ? importCellValue(draft, col.type).parse : null;
+  const cellError = cellParse ? numberFieldError(cellParse, t) : null;
 
   return (
     <View style={[styles.cell, { minWidth: col.minWidth ?? 120 }]}>
       <TextInput
         value={draft}
-        onChangeText={(v) => {
+        onChangeText={(raw) => {
+          // Numeric columns fold ٠-٩/۰-۹/٫ while typing; text columns untouched.
+          const v = importCellRules(col.type) ? sanitizeNumberField(raw, { kind: "money" }) : raw;
           setDraft(v);
           commit(v);
         }}
@@ -394,6 +391,11 @@ function Cell({
           row.status === "missing" && !draft && styles.inputMissing,
         ]}
       />
+      {cellError ? (
+        <Text numberOfLines={2} style={styles.cellError}>
+          {cellError}
+        </Text>
+      ) : null}
       {showWas ? (
         <Text numberOfLines={1} style={styles.wasText}>
           {t("mobile.ai.import.editable.wasLabel", {
@@ -417,7 +419,6 @@ function cellToInput(
 ): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "number") {
-    if (col.type === "integer") return String(Math.trunc(value));
     return String(value);
   }
   return String(value);
@@ -668,6 +669,7 @@ const styles = StyleSheet.create({
     borderColor: colors.warningStrong,
     borderRadius: radius.md,
   },
+  cellError: { fontFamily: fonts.regular, fontSize: 11, color: colors.danger, marginTop: 2 },
   wasText: {
     marginTop: 2,
     fontFamily: fonts.regular,

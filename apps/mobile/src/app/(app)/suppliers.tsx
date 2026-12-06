@@ -27,6 +27,7 @@ import { MIN_TOUCH, colors, elevation, fonts, radius, spacing } from "@/theme/to
 
 import { SkeletonListRow } from "@/components/ui/skeleton";
 import { t } from "@/i18n";
+import { validationErrorText } from "@/lib/server-validation";
 
 /**
  * ApiError → one line the user can read.
@@ -47,7 +48,7 @@ function errorMessage(error: unknown, fallback: string): string {
     case "forbidden":
       return t("mobile.common.forbidden");
     case "validation":
-      return t("mobile.common.checkInput");
+      return validationErrorText(error, t) ?? t("mobile.common.checkInput");
     case "rateLimited":
       return t("mobile.common.tooManyAttempts");
     case "billing":
