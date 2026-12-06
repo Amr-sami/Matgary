@@ -1,0 +1,9 @@
+#!/bin/sh
+# Optional pre-commit secret scan (audit SEC-04).
+# Enable once per clone:   git config core.hooksPath scripts/git-hooks
+# Uses gitleaks when installed, otherwise the dependency-free fallback.
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks protect --staged --config .gitleaks.toml --redact --no-banner || exit 1
+else
+  node scripts/secret-scan.mjs --staged || exit 1
+fi

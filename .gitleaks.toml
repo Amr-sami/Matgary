@@ -1,0 +1,32 @@
+# gitleaks configuration (audit SEC-04). Used by .github/workflows/secret-scan.yml
+# and by `npm run secrets:scan` when gitleaks is installed locally.
+# Extends gitleaks' built-in ruleset; adds a Green API token rule and an
+# allow-list for test fixtures / documentation placeholders.
+title = "Storo gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "green-api-instance-token"
+description = "Green API apiTokenInstance (50 hex chars)"
+regex = '''(?i)(?:apiTokenInstance|greenApiToken|token)["'\s]*[:=]\s*["'`]([0-9a-f]{50})["'`]'''
+secretGroup = 1
+keywords = ["token", "apitokeninstance", "greenapitoken"]
+
+[allowlist]
+description = "Fixtures, lockfiles and examples"
+paths = [
+  '''(^|/)package-lock\.json$''',
+  '''(^|/)node_modules/''',
+  '''(^|/)\.env\.example$''',
+  '''(^|/)tests?/.*''',
+  '''(^|/)__tests__/.*''',
+  '''\.(test|spec)\.[cm]?[jt]sx?$''',
+  '''^apps/web/scripts/seed-[^/]+\.ts$''',
+  '''^scripts/secret-scan\.mjs$''',
+]
+# Obvious placeholders anywhere.
+regexes = [
+  '''(?i)(changeme|your[_-][a-z_-]+|example|placeholder|dummy|redacted|\*{6,})''',
+]

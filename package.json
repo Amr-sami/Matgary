@@ -22,7 +22,11 @@
     "db:seed:demo": "npm run db:seed:demo --workspace @matgary/web",
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down",
-    "postinstall": "patch-package"
+    "postinstall": "patch-package",
+    "secrets:scan": "node scripts/secret-scan.mjs",
+    "secrets:scan:staged": "node scripts/secret-scan.mjs --staged",
+    "secrets:scan:history": "node scripts/secret-scan.mjs --history",
+    "secrets:hooks": "git config core.hooksPath scripts/git-hooks"
   },
   "devDependencies": {
     "patch-package": "^8.0.1"

@@ -481,7 +481,7 @@ CLI helpers, all `tsx`:
 - `seed-heavy-test.ts`, `verify-heavy-seed.ts` — large dataset
 - `seed-showcase.ts` — demo data
 - `reset-employee.ts`, `check-password.ts` — admin escape hatches
-- `save-greenapi-creds.mjs` — store WhatsApp creds
+- WhatsApp (Green API / Cloud API) credentials are entered in Settings → WhatsApp (PATCH /api/settings, encrypted at rest) — never in scripts
 - `inspect-sale.mjs`, `inspect-settings.mjs`, `probe-customers.mjs`, `test-aggregation.mjs` — debugging probes
 - `e2e-auth.mjs`, `e2e-team.mjs`, `e2e-onboarding.ts` — scripted flows
 
