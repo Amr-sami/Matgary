@@ -1,9 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { recordCronRun } from "@/lib/it/telemetry";
-import { timingSafeEqual } from "node:crypto";
+import { guardCronRequest } from "@/lib/cron/auth";
 import { pruneActivityAllTenants } from "@/lib/repo/activity";
-import { rateLimit } from "@/lib/ratelimit";
-import { clientIp } from "@/lib/request-ip";
 
 // Daily retention sweep for activity_logs. The audit table is otherwise
 // append-only and grows forever; without partitioning, we just delete rows
@@ -26,21 +23,6 @@ const RATE_LIMIT = 6;
 const RATE_WINDOW_SEC = 60 * 60;
 const DEFAULT_RETENTION_DAYS = 730;
 
-function bearerToken(req: NextRequest): string | null {
-  const auth = req.headers.get("authorization") ?? "";
-  if (!auth.toLowerCase().startsWith("bearer ")) return null;
-  return auth.slice(7).trim();
-}
-
-function checkSecret(provided: string | null): boolean {
-  const expected = process.env.CRON_SECRET ?? "";
-  if (!expected || !provided) return false;
-  const a = Buffer.from(expected, "utf8");
-  const b = Buffer.from(provided, "utf8");
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
-}
-
 function resolveRetentionDays(): number {
   const raw = process.env.ACTIVITY_LOG_RETENTION_DAYS;
   if (!raw) return DEFAULT_RETENTION_DAYS;
@@ -52,19 +34,13 @@ function resolveRetentionDays(): number {
 }
 
 export async function POST(req: NextRequest) {
-  const ip = clientIp(req);
-  const limit = await rateLimit("cron.activity_cleanup", ip, {
+  // Secret checked before the rate limit (lib/cron/auth.ts, audit SEC-03).
+  const denied = await guardCronRequest(req, {
+    bucket: "cron.activity_cleanup",
     limit: RATE_LIMIT,
     windowSec: RATE_WINDOW_SEC,
   });
-  if (!limit.ok) {
-    return NextResponse.json({ error: "rate limited" }, { status: 429 });
-  }
-
-  if (!checkSecret(bearerToken(req))) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
-  void recordCronRun(req.nextUrl.pathname);
+  if (denied) return denied;
 
   const retentionDays = resolveRetentionDays();
   const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
 import { executePendingDeletions } from "@/lib/repo/tenant-deletion";
 import { rateLimit } from "@/lib/ratelimit";
 import { clientIp } from "@/lib/request-ip";
 import { withCronLock } from "@/lib/cron/lock";
+import { checkCronSecret } from "@/lib/cron/auth";
 
 // H12 — daily sweep that hard-deletes any tenant past its
 // deletion_scheduled_at. Same security envelope as the other cron routes:
@@ -26,19 +26,12 @@ function unauthorized() {
   return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 }
 
-function constantTimeMatch(provided: string, secret: string): boolean {
-  const a = Buffer.from(provided);
-  const b = Buffer.from(secret);
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
-}
-
 export async function POST(req: NextRequest) {
   const secret = process.env.CRON_SECRET;
   if (!secret) return unauthorized();
   const auth = req.headers.get("authorization") ?? "";
   const m = /^Bearer\s+(.+)$/i.exec(auth.trim());
-  if (!m || !constantTimeMatch(m[1]!.trim(), secret)) return unauthorized();
+  if (!m || !checkCronSecret(m[1]!.trim())) return unauthorized();
 
   const ip = clientIp(req);
   const rl = await rateLimit("cron.tenant_deletion", ip, {

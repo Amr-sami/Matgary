@@ -7,6 +7,8 @@ import { receiptFilename } from "@matgary/domain/receipt/filename";
 import { requirePermissionWithBranch } from "@/lib/api/auth-helpers";
 import { getGreenApiCredentials } from "@/lib/repo/settings";
 import { rateLimit } from "@/lib/ratelimit";
+import { logger } from "@/lib/logger";
+import { greenApiErrorMessage, greenApiPost } from "@/lib/whatsapp/green-api";
 
 export const runtime = "nodejs";
 
@@ -79,17 +81,12 @@ export async function POST(req: Request) {
       await tenantPdfLogo(auth.ctx.tenantId, auth.ctx.branchId),
     );
   } catch (err) {
-    console.error("[send-pdf] PDF generation failed", err);
+    logger.error({ event: "wa.send_pdf.render_failed", err });
     return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "PDF generation failed" },
+      { ok: false, code: "PDF_GENERATION_FAILED", error: "PDF generation failed" },
       { status: 500 },
     );
   }
-
-  const base = (creds.url && creds.url.trim()) || "https://api.green-api.com";
-  const url = `${base.replace(/\/$/, "")}/waInstance${encodeURIComponent(
-    creds.instanceId,
-  )}/sendFileByUpload/${encodeURIComponent(creds.token)}`;
 
   const fileName = receiptFilename({
     invoiceId: invoice.invoiceId,
@@ -104,39 +101,31 @@ export async function POST(req: Request) {
   form.append("fileName", fileName);
   const blob = new Blob([pdfBytes as unknown as BlobPart], { type: "application/pdf" });
   form.append("file", blob, fileName);
+  // Serialise the multipart body (and its boundary) without sending it.
+  const encoded = new Response(form);
+  const contentType = encoded.headers.get("content-type") ?? "multipart/form-data";
+  const body = new Uint8Array(await encoded.arrayBuffer());
 
-  try {
-    // 15 s ceiling (audit 2026-12, P1-6): fails into the catch below.
-    const upstream = await fetch(url, { method: "POST", body: form, redirect: "follow", signal: AbortSignal.timeout(15_000) });
-    const text = await upstream.text();
-    let json: { idMessage?: string; message?: string; error?: string } | null = null;
-    try {
-      json = JSON.parse(text);
-    } catch {
-      // ignore
-    }
-    if (!upstream.ok) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error:
-            (json && (json.message || json.error)) ||
-            `Green API returned ${upstream.status}`,
-          status: upstream.status,
-          raw: json ?? text,
-        },
-        { status: 502 },
-      );
-    }
-    return NextResponse.json({ ok: true, idMessage: json?.idMessage, raw: json });
-  } catch (err) {
-    console.error("[send-pdf] upstream error", err);
+  // SEC-03: see /api/whatsapp/send — validated host, connect-time address
+  // check, no redirects, no upstream text in the response.
+  const result = await greenApiPost({
+    baseUrl: creds.url,
+    instanceId: creds.instanceId,
+    token: creds.token,
+    method: "sendFileByUpload",
+    body,
+    contentType,
+  });
+  if (!result.ok) {
     return NextResponse.json(
       {
         ok: false,
-        error: err instanceof Error ? err.message : "Network error contacting Green API",
+        code: result.code,
+        error: greenApiErrorMessage(result.code),
+        ...(result.upstreamStatus ? { status: result.upstreamStatus } : {}),
       },
       { status: 502 },
     );
   }
+  return NextResponse.json({ ok: true, idMessage: result.idMessage });
 }
