@@ -2,6 +2,7 @@
 // other product-mutating UI. Keeps the same function names the legacy
 // firestore.ts exposed so callers only need to flip the import path.
 
+import { apiErrorFromResponse } from "@/lib/forms/api-error";
 import type { Product } from "@/lib/types";
 
 export interface BulkUpdate {
@@ -20,10 +21,9 @@ async function jsonFetch(url: string, init?: RequestInit) {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  // VALIDATION_ERROR / INVALID_JSON → the server's localised `message`;
+  // legacy bodies → their `error` (unchanged). `fields` ride on the error.
+  if (!res.ok) throw await apiErrorFromResponse(res);
   return res.status === 204 ? null : res.json();
 }
 

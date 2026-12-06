@@ -1,3 +1,4 @@
+import { apiErrorFromResponse } from "@/lib/forms/api-error";
 import type { Return } from "@/lib/types";
 
 interface ReturnApiRow extends Omit<Return, "returnDate"> {
@@ -14,10 +15,9 @@ async function jsonFetch<T = unknown>(url: string, init?: RequestInit): Promise<
     cache: "no-store",
     headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  // VALIDATION_ERROR / INVALID_JSON → the server's localised `message`;
+  // legacy bodies → their `error` (unchanged). `fields` ride on the error.
+  if (!res.ok) throw await apiErrorFromResponse(res);
   return res.status === 204 ? (null as T) : res.json();
 }
 

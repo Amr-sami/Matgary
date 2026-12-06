@@ -5633,6 +5633,12 @@
       "UNKNOWN_FIELD": "Unknown field",
       "INVALID_JSON": "The data sent couldn't be read",
       "INVALID": "This value isn't valid"
+    },
+    "forms": {
+      "dateRangeInverted": "The start date must be on or before the end date",
+      "futureDate": "The date can't be in the future",
+      "fixErrors": "Fix the highlighted fields",
+      "saving": "Saving…"
     }
   },
   "nav": {

@@ -4,6 +4,7 @@
 // is taken TYPE-ONLY from @matgary/api-client/endpoints/collections, so a shape
 // change in spec 05 is a web `tsc` error, not a runtime surprise.
 
+import { apiErrorMessage, apiFieldIssues, isValidationBody, type ApiFieldIssue } from "@/lib/forms/api-error";
 import type * as api from "@matgary/api-client/endpoints/collections";
 import { NO_FEATURES } from "@/components/collections/rules";
 import type {
@@ -37,12 +38,18 @@ export class CollectionsApiError extends Error {
   readonly code: string | null;
   readonly status: number;
   readonly detail: string | undefined;
-  constructor(init: { code: string | null; status: number; detail?: string }) {
+  /** The server's localised `message` for VALIDATION_ERROR / INVALID_JSON. */
+  readonly serverMessage: string | undefined;
+  /** Field-level issues of a VALIDATION_ERROR answer. */
+  readonly fields: ApiFieldIssue[];
+  constructor(init: { code: string | null; status: number; detail?: string; body?: unknown }) {
     super(init.code ?? `HTTP ${init.status}`);
     this.name = "CollectionsApiError";
     this.code = init.code;
     this.status = init.status;
     this.detail = init.detail;
+    this.serverMessage = isValidationBody(init.body) ? apiErrorMessage(init.body, "") || undefined : undefined;
+    this.fields = apiFieldIssues(init.body);
   }
 }
 
@@ -67,7 +74,7 @@ async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string; detail?: string };
-    throw new CollectionsApiError({ code: body.error ?? null, status: res.status, detail: body.detail });
+    throw new CollectionsApiError({ code: body.error ?? null, status: res.status, detail: body.detail, body });
   }
   return (res.status === 204 ? null : await res.json()) as T;
 }

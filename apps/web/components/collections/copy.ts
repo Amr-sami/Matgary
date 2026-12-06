@@ -10,11 +10,21 @@ export function errorCode(e: unknown): string | null {
   return null;
 }
 
+/** The server's localised validation `message` carried by an error (the
+ *  shared VALIDATION_ERROR / INVALID_JSON contract), if any. */
+export function serverMessageOf(e: unknown): string | undefined {
+  if (e instanceof CollectionsApiError) return e.serverMessage;
+  return undefined;
+}
+
 export function errorCopy(
   code: string | null | undefined,
   tables: ReadonlyArray<Record<string, string> | undefined>,
   fallback: string,
+  /** Shown for VALIDATION_ERROR / INVALID_JSON instead of the fallback. */
+  serverMessage?: string,
 ): string {
+  if ((code === "VALIDATION_ERROR" || code === "INVALID_JSON") && serverMessage) return serverMessage;
   if (!code) return fallback;
   for (const t of tables) {
     const v = t?.[code];
