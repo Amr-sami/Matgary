@@ -36,7 +36,9 @@ put() { # local-file remote-key
 }
 
 n=0
-for f in $(ls -tr "$APP_DIR"/backups/*.sql.gz 2>/dev/null); do
+# *.sql.gz.age: dumps encrypted by backup.sh (BACKUP_AGE_RECIPIENT) — R2 then
+# only ever holds ciphertext. Plain *.sql.gz are shipped until that is set.
+for f in $(ls -tr "$APP_DIR"/backups/*.sql.gz "$APP_DIR"/backups/*.sql.gz.age 2>/dev/null); do
   name=$(basename "$f")
   grep -qxF "$name" "$STATE/uploaded.txt" && continue
   put "$f" "db/$name"
