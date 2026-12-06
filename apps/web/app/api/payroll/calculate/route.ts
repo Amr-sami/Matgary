@@ -19,7 +19,7 @@ import { parseMonthParam } from "../_shared";
 
 const schema = z.object({
   employeeId: uuidShape,
-  month: z.string().regex(/^\d{4}-\d{2}$/),
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
 });
 
 export async function POST(req: NextRequest) {

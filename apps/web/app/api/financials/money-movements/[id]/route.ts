@@ -9,12 +9,13 @@ import { requirePermission } from "@/lib/api/auth-helpers";
 import { auditFinancial } from "@/lib/finance/audit";
 import { updateMoneyMovement } from "@/lib/finance/money-movement-mutations";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 const idSchema = z.string().uuid();
 const patchSchema = z.object({
-  description: z.string().max(500).nullable().optional(),
+  description: zText(500).nullable().optional(),
   paymentMethod: z.enum(["cash", "instapay", "wallet", "card", "other"]).nullable().optional(),
-  relatedEntityType: z.string().max(40).nullable().optional(),
+  relatedEntityType: zText(40).nullable().optional(),
   relatedEntityId: z.string().uuid().nullable().optional(),
 });
 

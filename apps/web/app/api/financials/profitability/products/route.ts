@@ -16,12 +16,13 @@ import {
   type DatePresetKey,
 } from "@/lib/finance/dates";
 import { computeProductProfitability } from "@/lib/finance/profitability";
+import { zText } from "@/lib/validation/schemas";
 
 const querySchema = z.object({
   preset: z.string().optional(),
   from: z.string().optional(),
   to: z.string().optional(),
-  search: z.string().max(200).optional(),
+  search: zText(200).optional(),
   sort: z.enum(["revenue", "grossProfit", "margin", "quantity"]).optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
   offset: z.coerce.number().int().min(0).optional(),

@@ -14,12 +14,13 @@ import {
   createCustomCategory,
 } from "@/lib/finance/category-mutations";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 const createSchema = z.object({
   parentId: z.string().uuid(),
-  nameEn: z.string().trim().min(1).max(80),
-  nameAr: z.string().trim().min(1).max(80),
-  slug: z.string().optional(),
+  nameEn: zText(80, 1),
+  nameAr: zText(80, 1),
+  slug: z.string().max(80).optional(), // ignored; bounded only
 });
 
 export async function GET(_req: NextRequest) {

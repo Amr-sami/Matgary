@@ -9,6 +9,7 @@ import {
 import { logActivity } from "@/lib/repo/activity";
 import { getManagedMember } from "@/lib/repo/team";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zDecimal, zMoney } from "@/lib/validation/schemas";
 
 // SEC-11 / A2-07 — salary data is payroll data: read and write need
 // `manage_payroll` (manage_team alone no longer exposes it), the employee
@@ -33,36 +34,32 @@ export async function GET(
 const postSchema = z
   .object({
     payType: z.enum(["fixed", "hourly", "hybrid"]),
-    baseSalaryMonthly: z.number().nonnegative().nullable().optional(),
-    hourlyRate: z.number().nonnegative().nullable().optional(),
-    standardMonthlyHours: z.number().nonnegative().nullable().optional(),
+    // numeric(12,2): ≤ 2 dp, storage ceiling (no business cap defined).
+    baseSalaryMonthly: zMoney().nullable().optional(),
+    hourlyRate: zMoney().nullable().optional(),
+    // numeric(6,2): decimal hours, ≤ 9999.99 (undefined rule 19 — decimals
+    // were always accepted by the server; only the ceiling is new).
+    standardMonthlyHours: zDecimal(2, { max: 9999.99 }).nullable().optional(),
     // V1 payroll — flat % commission on attributed revenue + opt-in bonus flag.
-    commissionRate: z.number().min(0).max(100).optional(),
+    // 0–100; numeric(6,3) keeps 3 decimals, so 3 are accepted.
+    commissionRate: zDecimal(3, { min: 0, max: 100 }).optional(),
     commissionBase: z.enum(["gross_sales", "profit_contribution"]).optional(),
     bonusEligible: z.boolean().optional(),
     effectiveFrom: z.string().datetime().optional(),
   })
   .superRefine((v, ctx) => {
     if (v.payType === "fixed" && (v.baseSalaryMonthly ?? 0) <= 0) {
-      ctx.addIssue({
-        code: "custom",
-        message: "أدخل الراتب الأساسي للنوع الثابت",
-      });
+      ctx.addIssue({ code: "custom", path: ["baseSalaryMonthly"], message: "REQUIRED", params: { code: "REQUIRED" } });
     }
     if (v.payType === "hourly" && (v.hourlyRate ?? 0) <= 0) {
-      ctx.addIssue({
-        code: "custom",
-        message: "أدخل الأجر بالساعة للنوع بالساعة",
-      });
+      ctx.addIssue({ code: "custom", path: ["hourlyRate"], message: "REQUIRED", params: { code: "REQUIRED" } });
     }
     if (
       v.payType === "hybrid" &&
       ((v.baseSalaryMonthly ?? 0) <= 0 || (v.hourlyRate ?? 0) <= 0)
     ) {
-      ctx.addIssue({
-        code: "custom",
-        message: "للنوع المختلط أدخل الراتب الأساسي وأجر الساعة",
-      });
+      const path = (v.baseSalaryMonthly ?? 0) <= 0 ? "baseSalaryMonthly" : "hourlyRate";
+      ctx.addIssue({ code: "custom", path: [path], message: "REQUIRED", params: { code: "REQUIRED" } });
     }
   });
 

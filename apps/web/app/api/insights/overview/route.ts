@@ -45,7 +45,8 @@ const querySchema = z
       if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: "invalid date",
+          message: "INVALID_DATE",
+          params: { code: "INVALID_DATE" },
         });
         return;
       }

@@ -13,11 +13,12 @@ import { withTenant } from "@/lib/db";
 import { tasks } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 const patchSchema = z
   .object({
-    title: z.string().min(1).max(200).optional(),
-    description: z.string().max(2000).nullable().optional(),
+    title: zText(200, 1).optional(),
+    description: zText(2000).nullable().optional(),
     assignedToUserId: z.string().uuid().nullable().optional(),
     priority: z.enum(["low", "normal", "high"]).optional(),
     dueDate: z.string().datetime().nullable().optional(),

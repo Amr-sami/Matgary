@@ -21,12 +21,14 @@ import {
 import { uuidShape } from "@/lib/finance/uuid-shape";
 import { parseMonthParam } from "../_shared";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { MONEY_STORAGE_MAX, zMoney, zText } from "@/lib/validation/schemas";
+import { fieldErrorResponse } from "@/lib/api/validation-response";
 
 const ADJUSTMENT_KINDS = ["bonus", "deduction", "advance_repayment", "correction"] as const;
 
 const listSchema = z.object({
   employeeId: uuidShape,
-  month: z.string().regex(/^\d{4}-\d{2}$/),
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
 });
 
 export async function GET(req: NextRequest) {
@@ -63,10 +65,13 @@ export async function GET(req: NextRequest) {
 
 const createSchema = z.object({
   employeeId: uuidShape,
-  month: z.string().regex(/^\d{4}-\d{2}$/),
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
   kind: z.enum(ADJUSTMENT_KINDS),
-  amount: z.number().refine(Number.isFinite, "amount must be finite"),
-  reason: z.string().max(500).optional().nullable(),
+  // Signed EGP, ≤ 2 dp, within ± the storage ceiling. The sign-per-kind rule
+  // below is unchanged (inventory rule 10 lists it as undefined; the code
+  // already enforces bonus > 0, deduction / advance_repayment < 0).
+  amount: zMoney({ allowNegative: true, min: -MONEY_STORAGE_MAX }),
+  reason: zText(500).optional().nullable(),
 });
 
 export async function POST(req: NextRequest) {
@@ -82,10 +87,10 @@ export async function POST(req: NextRequest) {
   // Client-side sign hygiene before hitting the DB CHECK. Keeps the 409
   // response under our control instead of a Postgres-shaped 500.
   if (kind === "bonus" && amount <= 0) {
-    return NextResponse.json({ error: "bonus must be positive" }, { status: 400 });
+    return fieldErrorResponse([{ path: "amount", code: "TOO_SMALL", min: 0.01 }], req);
   }
   if ((kind === "deduction" || kind === "advance_repayment") && amount >= 0) {
-    return NextResponse.json({ error: `${kind} must be negative` }, { status: 400 });
+    return fieldErrorResponse([{ path: "amount", code: "TOO_LARGE", max: -0.01 }], req);
   }
 
   const periodStart = parseMonthParam(month);

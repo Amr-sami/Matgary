@@ -20,6 +20,7 @@ import {
 import { requireTenant } from "@/lib/api/auth-helpers";
 import { insertActivityRow } from "@/lib/repo/activity";
 import { legacyCodeValidationResponse } from "@/lib/api/validation-response";
+import { zInt, zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,10 +32,10 @@ const upsertSchema = z.object({
   userId: z.string().uuid(),
   shiftStart: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/, "shiftStart must be HH:MM or HH:MM:SS"),
   shiftEnd: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/, "shiftEnd must be HH:MM or HH:MM:SS"),
-  workDays: z.number().int().min(WORK_DAYS_MIN).max(WORK_DAYS_MAX),
-  graceMinutes: z.number().int().min(-1).max(240),
+  workDays: zInt({ min: WORK_DAYS_MIN, max: WORK_DAYS_MAX }),
+  graceMinutes: zInt({ min: -1, allowNegative: true, max: 240 }),
   enabled: z.boolean().optional().default(true),
-  timezoneOverride: z.string().max(60).nullable().optional(),
+  timezoneOverride: zText(60).nullable().optional(),
 });
 
 function canManage(role: string | null, perms: readonly string[]): boolean {

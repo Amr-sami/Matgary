@@ -8,10 +8,11 @@ import {
 } from "@/lib/repo/leave-requests";
 import { logActivity } from "@/lib/repo/activity";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 const schema = z.object({
   status: z.enum(["approved", "rejected"]),
-  note: z.string().max(500).nullable().optional(),
+  note: zText(500).nullable().optional(),
 });
 
 export async function POST(

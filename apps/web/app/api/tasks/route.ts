@@ -12,6 +12,7 @@ import {
   TaskConflictError,
 } from "@/lib/repo/tasks";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 export async function GET(req: NextRequest) {
   const r = await requireTenant();
@@ -32,8 +33,8 @@ export async function GET(req: NextRequest) {
 }
 
 const createSchema = z.object({
-  title: z.string().min(1).max(200),
-  description: z.string().max(2000).nullable().optional(),
+  title: zText(200, 1),
+  description: zText(2000).nullable().optional(),
   assignedToUserId: z.string().uuid().nullable().optional(),
   priority: z.enum(["low", "normal", "high"]).optional(),
   dueDate: z.string().datetime().nullable().optional(),

@@ -15,6 +15,7 @@ import {
 import { logActivity } from "@/lib/repo/activity";
 import { validateGreenApiBaseUrl } from "@/lib/whatsapp/green-api-url";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zDecimal, zText } from "@/lib/validation/schemas";
 
 // Multi-store: settings are per (tenant, branch). Reads + writes are scoped
 // to the active branch from the cookie context, so each branch shows its
@@ -71,60 +72,61 @@ export async function GET() {
 }
 
 const patchSchema = z.object({
-  shopName: z.string().max(120).optional(),
-  shopPhone: z.string().max(40).optional(),
+  shopName: zText(120).optional(),
+  shopPhone: zText(40).optional(),
   autoOpenWhatsApp: z.boolean().optional(),
   messageTemplate: z.string().max(2000).optional(),
   greenApiEnabled: z.boolean().optional(),
-  greenApiInstanceId: z.string().max(80).optional(),
+  greenApiInstanceId: zText(80).optional(),
   greenApiToken: z.string().max(200).optional(),
-  greenApiUrl: z.string().max(200).optional(),
+  greenApiUrl: zText(200).optional(),
   // Meta WhatsApp Cloud API. Phone-number IDs are ~15-17 digits, tokens
   // are JWT-ish blobs that can be quite long — cap generously.
   whatsappCloudEnabled: z.boolean().optional(),
-  whatsappCloudPhoneId: z.string().max(40).optional(),
+  whatsappCloudPhoneId: zText(40).optional(),
   whatsappCloudToken: z.string().max(500).optional(),
-  whatsappCloudBusinessId: z.string().max(40).optional(),
+  whatsappCloudBusinessId: zText(40).optional(),
   // Phase 6 receipt-template selection. Empty string clears.
-  receiptTemplateName: z.string().max(120).optional(),
-  receiptTemplateLanguage: z.string().max(20).optional(),
+  receiptTemplateName: zText(120).optional(),
+  receiptTemplateLanguage: zText(20).optional(),
   sendAsPdf: z.boolean().optional(),
   // Loyalty programme. Rates are clamped server-side too — accept anything
   // a non-negative number can be, server enforces the safe ceiling.
   loyaltyEnabled: z.boolean().optional(),
-  loyaltyPointsPerEgp: z.number().min(0).max(100).optional(),
-  loyaltyEgpPerPoint: z.number().min(0).max(1000).optional(),
+  // numeric(8,4) rates: same 0–100 / 0–1000 limits, ≤ 4 decimals.
+  loyaltyPointsPerEgp: zDecimal(4, { max: 100 }).optional(),
+  loyaltyEgpPerPoint: zDecimal(4, { max: 1000 }).optional(),
   // Receipt customisation
   receiptLogoSize: z.enum(["hidden", "small", "medium", "large"]).optional(),
-  receiptFooterText: z.string().max(500).optional(),
+  receiptFooterText: zText(500).optional(),
   receiptLanguage: z.enum(["ar", "en", "bilingual"]).optional(),
   receiptShowLoyalty: z.boolean().optional(),
   // Receipt designer (0029). The logo URL is a data:image URI; the repo
   // sanitiser caps it at ~256 KB and rejects anything that isn't a known
   // image type so the 500 KB ceiling here is just a defence-in-depth cap.
-  receiptLogoUrl: z.string().max(500_000).optional(),
+  receiptLogoUrl: zText(500_000).optional(),
   // Receipt block order: fixed-block strings OR "custom:<id>" refs. The repo
   // normalises against the known custom IDs and drops anything unrecognised,
   // so the schema here just needs to allow the shape.
-  receiptBlockOrder: z.array(z.string().max(50)).max(64).optional(),
+  receiptBlockOrder: z.array(zText(50)).max(64).optional(),
   receiptFontFamily: z.enum(["cairo", "tajawal", "lemonada"]).optional(),
   receiptCustomBlocks: z
     .record(
       z.string(),
       z.object({
-        text: z.string().max(500),
+        text: zText(500),
         align: z.enum(["right", "center", "left"]),
       }),
     )
     .optional(),
   // Receipt identity (0065). All optional; empty string clears the column
   // so the row disappears from the printed receipt.
-  receiptTaxRegistration: z.string().max(80).optional(),
-  receiptTaxCardNumber: z.string().max(80).optional(),
-  receiptSlogan: z.string().max(200).optional(),
-  receiptReturnPolicy: z.string().max(500).optional(),
-  receiptAddress: z.string().max(200).optional(),
-  receiptReferencePrefix: z.string().max(16).optional(),
+  receiptTaxRegistration: zText(80).optional(),
+  receiptTaxCardNumber: zText(80).optional(),
+  receiptSlogan: zText(200).optional(),
+  receiptReturnPolicy: zText(500).optional(),
+  receiptAddress: zText(200).optional(),
+  receiptReferencePrefix: zText(16).optional(),
   // Per-row visibility toggles (0066).
   receiptShowAddress: z.boolean().optional(),
   receiptShowSlogan: z.boolean().optional(),

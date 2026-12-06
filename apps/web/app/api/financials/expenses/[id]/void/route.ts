@@ -7,10 +7,11 @@ import { z } from "zod";
 import { requirePermission } from "@/lib/api/auth-helpers";
 import { auditFinancial } from "@/lib/finance/audit";
 import { voidFinanceExpense } from "@/lib/finance/expense-mutations";
+import { zText } from "@/lib/validation/schemas";
 
 const idSchema = z.string().uuid();
 const bodySchema = z.object({
-  reason: z.string().max(500).optional(),
+  reason: zText(500).optional(),
 });
 
 interface Params {

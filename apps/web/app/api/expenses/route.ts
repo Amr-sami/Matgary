@@ -12,6 +12,7 @@ import { withTenant } from "@/lib/db";
 import { branches } from "@/lib/db/schema";
 import { checkTenantRateLimit } from "@/lib/api/tenant-rate-limit";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zMoney, zText } from "@/lib/validation/schemas";
 
 export async function GET(req: NextRequest) {
   // `view_expenses` — both clients hide the screen without it (web
@@ -35,14 +36,14 @@ export async function GET(req: NextRequest) {
 }
 
 const schema = z.object({
-  title: z.string().min(1).max(200),
-  amount: z.number().min(0),
+  title: zText(200, 1),
+  amount: zMoney(),
   category: z.enum(["rent", "salaries", "electricity", "water", "internet", "supplier", "other"]),
   supplierId: z.string().uuid().nullable().optional(),
   isRecurring: z.boolean().optional(),
   recurrencePeriod: z.enum(["monthly", "weekly"]).nullable().optional(),
   date: z.string().datetime().optional(),
-  note: z.string().max(500).optional(),
+  note: zText(500).optional(),
   /** Branch this expense is incurred at. Owners may explicitly send `null`
    *  to mark a tenant-wide expense (rare). When the field is omitted we
    *  default to the active branch. */

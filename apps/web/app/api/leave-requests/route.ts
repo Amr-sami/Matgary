@@ -13,6 +13,7 @@ import {
 } from "@/lib/repo/leave-requests";
 import { logActivity } from "@/lib/repo/activity";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 export async function GET(req: NextRequest) {
   const r = await requireTenant();
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest) {
 const createSchema = z.object({
   startDate: z.string().datetime(),
   endDate: z.string().datetime(),
-  reason: z.string().max(500).nullable().optional(),
+  reason: zText(500).nullable().optional(),
 });
 
 export async function POST(req: NextRequest) {

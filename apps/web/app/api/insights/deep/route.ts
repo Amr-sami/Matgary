@@ -16,6 +16,7 @@ import {
   searchDrillableProducts,
 } from "@/lib/repo/insights-deep";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,7 +43,7 @@ const querySchema = z
     to: z.string().datetime({ offset: true }).optional(),
     branchId: z.union([z.string().uuid(), z.literal("all")]).optional(),
     productId: z.string().uuid().optional(),
-    q: z.string().max(120).optional(),
+    q: zText(120).optional(),
   })
   .superRefine((v, ctx) => {
     if ((v.from && !v.to) || (!v.from && v.to)) {

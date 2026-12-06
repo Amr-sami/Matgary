@@ -9,6 +9,7 @@ import {
 } from "@/lib/repo/purchase-orders";
 import { redactPurchaseOrderItems } from "@/lib/finance/visibility";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 export async function GET(
   _req: NextRequest,
@@ -24,7 +25,7 @@ export async function GET(
 }
 
 const patchSchema = z.object({
-  notes: z.string().max(2000).nullable().optional(),
+  notes: zText(2000).nullable().optional(),
 });
 
 export async function PATCH(

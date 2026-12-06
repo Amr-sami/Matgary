@@ -18,12 +18,13 @@ import {
   renameCategory,
 } from "@/lib/finance/category-mutations";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zText } from "@/lib/validation/schemas";
 
 const idSchema = z.string().uuid();
 const patchSchema = z.object({
-  nameEn: z.string().min(1).max(80).optional(),
-  nameAr: z.string().min(1).max(80).optional(),
-  sortOrder: z.number().int().min(0).max(10_000).optional(),
+  nameEn: zText(80, 1).optional(),
+  nameAr: zText(80, 1).optional(),
+  sortOrder: zInt({ max: 10_000 }).optional(),
 });
 
 interface Params {

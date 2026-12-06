@@ -7,14 +7,17 @@ import {
   recordPayment,
 } from "@/lib/repo/purchase-payments";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zMoney, zText } from "@/lib/validation/schemas";
 
 const METHODS = ["cash", "bank", "vfcash", "instapay", "other"] as const;
 
 const createSchema = z.object({
-  amount: z.number().positive(),
+  // > 0, ≤ 2 dp, ≤ storage ceiling. Overpaying the PO stays a client-only
+  // check (undefined rule 11).
+  amount: zMoney({ min: 0.01 }),
   method: z.enum(METHODS).optional(),
   paidAt: z.string().datetime().optional(),
-  notes: z.string().max(500).nullable().optional(),
+  notes: zText(500).nullable().optional(),
 });
 
 export async function GET(

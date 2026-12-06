@@ -8,6 +8,7 @@ import {
   updateSupplier,
 } from "@/lib/repo/suppliers";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 export async function GET(
   _req: NextRequest,
@@ -22,11 +23,11 @@ export async function GET(
 }
 
 const patchSchema = z.object({
-  name: z.string().min(1).max(120).optional(),
-  phone: z.string().max(40).nullable().optional(),
-  email: z.string().email().max(120).nullable().optional().or(z.literal("")),
-  address: z.string().max(255).nullable().optional(),
-  notes: z.string().max(2000).nullable().optional(),
+  name: zText(120, 1).optional(),
+  phone: zText(40).nullable().optional(),
+  email: z.string().trim().email().max(120).nullable().optional().or(z.literal("")),
+  address: zText(255).nullable().optional(),
+  notes: zText(2000).nullable().optional(),
 });
 
 export async function PATCH(
