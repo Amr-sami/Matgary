@@ -4,6 +4,7 @@ import { requireTenantWithBranch } from "@/lib/api/auth-helpers";
 import { grantCredit } from "@/lib/repo/loyalty";
 import { logActivity } from "@/lib/repo/activity";
 import { normalizeEgyptPhone } from "@/lib/validators/egypt";
+import { isDomainError } from "@/lib/errors";
 
 export const runtime = "nodejs";
 
@@ -80,6 +81,12 @@ export async function POST(
     });
     return NextResponse.json(result);
   } catch (err) {
+    // A short balance is a typed LOYALTY_BALANCE_SHORT; keep showing the
+    // owner the same Arabic sentence as before.
+    if (isDomainError(err)) {
+      const msg = typeof err.detail?.message === "string" ? err.detail.message : err.code;
+      return NextResponse.json({ error: msg, code: err.code }, { status: 400 });
+    }
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "خطأ" },
       { status: 400 },
