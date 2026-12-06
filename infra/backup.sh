@@ -34,6 +34,11 @@
 # BACKUP_AGE_IDENTITY=<key file> infra/restore.sh <dump>.sql.gz.age.
 
 set -eu
+# L-B4: a failing pg_dump inside a pipeline must fail the backup. pipefail
+# where the shell has it (bash, busybox ash, dash >= 0.5.11); every stage's
+# exit status is ALSO recorded below, so a shell without it still fails loud.
+# shellcheck disable=SC3040
+(set -o pipefail) 2>/dev/null && set -o pipefail
 # Dumps are readable by the backup user only (was the default umask).
 umask 077
 
@@ -65,9 +70,17 @@ elif [ "${BACKUP_REQUIRE_ENCRYPTION:-0}" = "1" ]; then
   echo "[backup] FAIL: BACKUP_REQUIRE_ENCRYPTION=1 but BACKUP_AGE_RECIPIENT is not set — refusing to write a plaintext dump"
   exit 1
 else
-  echo "[backup] WARN: writing an UNENCRYPTED dump (set BACKUP_AGE_RECIPIENT to encrypt)"
+  echo "[backup] WARN: writing an UNENCRYPTED dump (set BACKUP_AGE_RECIPIENT and BACKUP_REQUIRE_ENCRYPTION=1 to encrypt)"
 fi
 tmp="$target.partial"
+st="$(mktemp -d "${TMPDIR:-/tmp}/backup-status.XXXXXX")"
+cleanup() { rm -rf -- "$st"; rm -f -- "$tmp"; }
+trap cleanup EXIT INT TERM
+
+fail() {
+  echo "[backup] FAIL: $*"
+  exit 1
+}
 
 echo "[backup] dumping ${PGDATABASE} to ${target}"
 
@@ -75,16 +88,40 @@ echo "[backup] dumping ${PGDATABASE} to ${target}"
 # restore, re-run the role grants (infra/init-postgres-prod.sh) and then the
 # migrate service: it re-applies the least-privilege policy for matgary_app
 # (lib/db/role-config.ts) on top of the blanket grants.
+dump() {
+  PGPASSWORD="${PGPASSWORD:-}" pg_dump \
+    -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" \
+    --no-owner --no-privileges --clean --if-exists
+}
 if [ "$encrypt" = "age" ]; then
-  PGPASSWORD="${PGPASSWORD:-}" pg_dump \
-    -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" \
-    --no-owner --no-privileges --clean --if-exists \
-    | gzip -9 | age -r "$BACKUP_AGE_RECIPIENT" > "$tmp"
+  { dump; echo $? > "$st/dump"; } \
+    | { gzip -9; echo $? > "$st/gzip"; } \
+    | { age -r "$BACKUP_AGE_RECIPIENT"; echo $? > "$st/age"; } > "$tmp" || true
 else
-  PGPASSWORD="${PGPASSWORD:-}" pg_dump \
-    -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" \
-    --no-owner --no-privileges --clean --if-exists \
-    | gzip -9 > "$tmp"
+  { dump; echo $? > "$st/dump"; } \
+    | { gzip -9; echo $? > "$st/gzip"; } > "$tmp" || true
+fi
+
+# Every stage must have run AND exited 0 — a missing status file means the
+# stage was killed.
+for stage in dump gzip ${encrypt:+age}; do
+  code="$(cat "$st/$stage" 2>/dev/null || echo missing)"
+  [ "$code" = "0" ] || fail "$stage exited with status $code — dump discarded"
+done
+
+# Verify the archive before it replaces anything.
+if [ "$encrypt" = "age" ]; then
+  head -c 21 "$tmp" | grep -q '^age-encryption.org/v1' || fail "encrypted dump has no age header"
+  # Optional full check when an identity is available on this host (normally
+  # the private key is kept OFF the server; restore drills cover that case).
+  if [ -n "${BACKUP_AGE_VERIFY_IDENTITY:-}" ]; then
+    age -d -i "$BACKUP_AGE_VERIFY_IDENTITY" "$tmp" | gzip -dc | tail -c 4096 \
+      | grep -q 'PostgreSQL database dump complete' || fail "decrypt test did not find the end-of-dump marker"
+  fi
+else
+  gzip -t "$tmp" 2>/dev/null || fail "gzip integrity test failed — dump truncated"
+  gzip -dc "$tmp" | tail -c 4096 | grep -q 'PostgreSQL database dump complete' \
+    || fail "end-of-dump marker missing — dump truncated"
 fi
 
 # Atomically rename so a partial file is never picked up by retention or
@@ -92,7 +129,6 @@ fi
 size="$(wc -c < "$tmp" | tr -d ' ')"
 if [ "$size" -lt 1024 ]; then
   echo "[backup] FAIL: dump is ${size} bytes (sanity threshold 1024)"
-  rm -f "$tmp"
   exit 1
 fi
 mv "$tmp" "$target"
