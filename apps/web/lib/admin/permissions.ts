@@ -65,7 +65,7 @@ export function roleHas(role: AdminRole, permission: AdminPermission): boolean {
 
 export type RequireResult =
   | { ok: true; session: ResolvedAdminSession }
-  | { ok: false; response: NextResponse; reason?: "MUST_ROTATE" };
+  | { ok: false; response: NextResponse; reason?: "MUST_ROTATE" | "MFA_REQUIRED" };
 
 export interface RequireOptions {
   /** Let a session whose admin still carries `must_rotate` through. Only the
@@ -74,6 +74,16 @@ export interface RequireOptions {
    *  a 403 MUST_ROTATE — the same wall the /admin pages put up with their
    *  redirect to /admin/account/password?required=1 (doc 14 §10 B2). */
   allowMustRotate?: boolean;
+  /** SEC-22 — let a session that has not proved a TOTP code through. Only
+   *  the MFA enrolment endpoints and logout set this. */
+  allowMfaPending?: boolean;
+}
+
+function mfaRequiredResponse(): NextResponse {
+  return NextResponse.json(
+    { error: "MFA_REQUIRED", redirectTo: "/admin/account/mfa" },
+    { status: 403 },
+  );
 }
 
 function mustRotateResponse(): NextResponse {
@@ -91,6 +101,12 @@ export async function requireAdmin(opts: RequireOptions = {}): Promise<RequireRe
   const session = await resolveSessionFromCookies();
   if (!session) {
     return { ok: false, response: NextResponse.json({ error: "Not found" }, { status: 404 }) };
+  }
+  // SEC-22 — two-factor wall first: nothing — not even the password
+  // rotation — answers until this session has proved an authenticator code
+  // (an admin with none enrolled is sent to enrol one).
+  if (!session.mfaVerified && !opts.allowMfaPending) {
+    return { ok: false, reason: "MFA_REQUIRED", response: mfaRequiredResponse() };
   }
   if (session.mustRotate && !opts.allowMustRotate) {
     return { ok: false, reason: "MUST_ROTATE", response: mustRotateResponse() };

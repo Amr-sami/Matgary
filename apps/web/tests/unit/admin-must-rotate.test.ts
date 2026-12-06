@@ -36,6 +36,8 @@ function session(over: Partial<ResolvedAdminSession> = {}): ResolvedAdminSession
     mustRotate: false,
     displayName: null,
     expiresAt: new Date(Date.now() + 60_000),
+    mfaVerified: true,
+    mfaEnrolled: true,
     ...over,
   };
 }
@@ -130,7 +132,7 @@ describe("allowMustRotate allowlist", () => {
 
   it("rotate-password, logout and GET account opt in", () => {
     expect(src("auth/rotate-password")).toContain("requireAdmin({ allowMustRotate: true })");
-    expect(src("auth/logout")).toContain("requireAdmin({ allowMustRotate: true })");
+    expect(src("auth/logout")).toContain("requireAdmin({ allowMustRotate: true, allowMfaPending: true })");
     const account = src("account");
     const getBody = account.slice(account.indexOf("export async function GET"), account.indexOf("export async function PATCH"));
     const patchBody = account.slice(account.indexOf("export async function PATCH"));
@@ -157,6 +159,65 @@ describe("allowMustRotate allowlist", () => {
       .filter((p) => readFileSync(p, "utf8").includes("allowMustRotate"))
       .map((p) => p.slice(root.length + 1).replace(/\/route\.ts$/, ""))
       .sort();
-    expect(optedIn).toEqual(["account", "auth/logout", "auth/rotate-password"]);
+    expect(optedIn).toEqual([
+      "account",
+      "auth/logout",
+      "auth/mfa/enable",
+      "auth/mfa/start",
+      "auth/rotate-password",
+    ]);
+  });
+});
+
+/** SEC-22 — the two-factor wall. */
+describe("MFA wall (SEC-22)", () => {
+  it("403 MFA_REQUIRED for a session that has not proved a TOTP code", async () => {
+    resolveSessionFromCookies.mockResolvedValue(session({ mfaVerified: false, mfaEnrolled: false }));
+    const r = await requireAdmin();
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toBe("MFA_REQUIRED");
+    expect(r.response.status).toBe(403);
+    expect((await r.response.json()).redirectTo).toBe("/admin/account/mfa");
+  });
+
+  it("MFA_REQUIRED wins over MUST_ROTATE and over allowMustRotate", async () => {
+    resolveSessionFromCookies.mockResolvedValue(session({ mfaVerified: false, mustRotate: true }));
+    const r = await requireAdmin({ allowMustRotate: true });
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toBe("MFA_REQUIRED");
+  });
+
+  it("requireSuperAdmin / requirePermission inherit it", async () => {
+    resolveSessionFromCookies.mockResolvedValue(session({ mfaVerified: false }));
+    expect((await requireSuperAdmin()).ok).toBe(false);
+    expect((await requirePermission("tenant.read")).ok).toBe(false);
+  });
+
+  it("allowMfaPending lets the enrolment endpoints through", async () => {
+    resolveSessionFromCookies.mockResolvedValue(session({ mfaVerified: false, mfaEnrolled: false }));
+    const r = await requireAdmin({ allowMfaPending: true, allowMustRotate: true });
+    expect(r.ok).toBe(true);
+  });
+
+  it("only the enrolment endpoints and logout opt out of the MFA wall", async () => {
+    const { readdirSync, statSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const root = fileURLToPath(new URL("../../app/api/admin", import.meta.url));
+    const routes: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const p = join(dir, name);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (name === "route.ts") routes.push(p);
+      }
+    };
+    walk(root);
+    const optedIn = routes
+      .filter((p) => readFileSync(p, "utf8").includes("allowMfaPending"))
+      .map((p) => p.slice(root.length + 1).replace(/\/route\.ts$/, ""))
+      .sort();
+    expect(optedIn).toEqual(["auth/logout", "auth/mfa/enable", "auth/mfa/start"]);
   });
 });

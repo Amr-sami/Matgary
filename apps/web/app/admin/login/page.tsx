@@ -2,15 +2,20 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
+import { adminMfaStrings } from "@/lib/admin/mfa-strings";
 import { LangSwitcher } from "@/components/i18n/LangSwitcher";
 
 export default function AdminLoginPage() {
   const router = useRouter();
   const dict = useDictionary();
   const t = dict.app.admin.login;
+  const m = adminMfaStrings(useLocale()).login;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  // SEC-22 — shown once the server answers TOTP_REQUIRED.
+  const [needTotp, setNeedTotp] = useState(false);
+  const [totp, setTotp] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -22,7 +27,7 @@ export default function AdminLoginPage() {
       const res = await fetch("/api/admin/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify(needTotp ? { email, password, totp } : { email, password }),
       });
       if (res.ok) {
         const j = (await res.json()) as { redirectTo?: string };
@@ -32,6 +37,16 @@ export default function AdminLoginPage() {
       }
       if (res.status === 429) {
         setError(t.rateLimited);
+        return;
+      }
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      if (j.error === "TOTP_REQUIRED") {
+        setNeedTotp(true);
+        return;
+      }
+      if (j.error === "INVALID_TOTP") {
+        setTotp("");
+        setError(m.totpInvalid);
         return;
       }
       setError(t.invalidCredentials);
@@ -94,6 +109,30 @@ export default function AdminLoginPage() {
               className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
             />
           </div>
+          {needTotp && (
+            <div>
+              <label
+                htmlFor="totp"
+                className="block text-xs font-medium text-text-secondary mb-1"
+              >
+                {m.totpLabel}
+              </label>
+              <input
+                id="totp"
+                type="text"
+                dir="ltr"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                autoFocus
+                required
+                maxLength={10}
+                value={totp}
+                onChange={(e) => setTotp(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
+              />
+              <p className="text-[11px] text-text-secondary mt-1">{m.totpHint}</p>
+            </div>
+          )}
           {error && (
             <p className="text-xs text-danger bg-danger-light rounded-md px-3 py-2">
               {error}
