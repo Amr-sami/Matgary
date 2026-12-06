@@ -316,7 +316,7 @@ async function collectReferenceCounts(
     .select({ n: sql<number>`count(*)::int` })
     .from(collections)
     .where(eq(collections.branchId, branchId));
-  // Spec 07 step 8c (M2): credits (RLS) and ingest devices (NO RLS → the
+  // Spec 07 step 8c (M2): credits and ingest devices (both RLS; the
   // tenant filter is explicit as well as the branch).
   const [collCreditsCount] = await tx
     .select({ n: sql<number>`count(*)::int` })

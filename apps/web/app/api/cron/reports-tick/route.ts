@@ -19,7 +19,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { eq, sql } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { db, withTenant } from "@/lib/db";
 import { tenantReportSettings, tenants } from "@/lib/db/schema";
 import { guardCronRequest } from "@/lib/cron/auth";
 import { fanoutEvent } from "@/lib/notifications/dispatch";
@@ -175,11 +175,14 @@ export async function POST(req: NextRequest) {
 
         // Config lookup — defaults when no row exists so existing tenants
         // keep working without a backfill.
-        const [cfg] = await db
-          .select()
-          .from(tenantReportSettings)
-          .where(eq(tenantReportSettings.tenantId, t.id))
-          .limit(1);
+        // tenant_report_settings is FORCE-RLS (migration 0082).
+        const [cfg] = await withTenant(t.id, (tx) =>
+          tx
+            .select()
+            .from(tenantReportSettings)
+            .where(eq(tenantReportSettings.tenantId, t.id))
+            .limit(1),
+        );
         const c = cfg ?? DEFAULT_REPORT_CONFIG;
 
         const owners = await listOwnerUserIds(t.id);

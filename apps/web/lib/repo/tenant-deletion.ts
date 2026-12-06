@@ -1,5 +1,5 @@
 import { and, eq, isNotNull, lte, sql } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { db, withTenant } from "@/lib/db";
 import { tenants, tenantDeletions, tenantMembers, users } from "@/lib/db/schema";
 
 // H12 — schedule, cancel, and enforce tenant deletion with a 30-day grace.
@@ -55,8 +55,9 @@ export async function executePendingDeletions(now: Date = new Date()): Promise<{
     .where(isNotNull(tenants.deletionScheduledAt));
   const dueIds: string[] = [];
   for (const t of due) {
-    if (!t.scheduledAt) continue;
-    if (t.scheduledAt.getTime() > now.getTime()) continue;
+    const scheduledAt = t.scheduledAt;
+    if (!scheduledAt) continue;
+    if (scheduledAt.getTime() > now.getTime()) continue;
     // Grab the owner's email as a snapshot. Multi-owner tenants take the
     // earliest-joined owner (their createdAt isn't tracked on tenant_members
     // — use users.createdAt indirectly via the join order; good enough for v1).
@@ -68,12 +69,17 @@ export async function executePendingDeletions(now: Date = new Date()): Promise<{
         sql`${tenantMembers.tenantId} = ${t.id} AND ${tenantMembers.role} = 'owner'`,
       )
       .limit(1);
-    await db.insert(tenantDeletions).values({
-      tenantId: t.id,
-      tenantSlugSnapshot: t.slug,
-      ownerEmailSnapshot: owner?.email ?? null,
-      scheduledAt: t.scheduledAt,
-    });
+    // tenant_deletions is FORCE-RLS (migration 0082): the gravestone is
+    // written in the dying tenant's context and is readable afterwards only
+    // through the admin pool (no live tenant can match its id).
+    await withTenant(t.id, (tx) =>
+      tx.insert(tenantDeletions).values({
+        tenantId: t.id,
+        tenantSlugSnapshot: t.slug,
+        ownerEmailSnapshot: owner?.email ?? null,
+        scheduledAt,
+      }),
+    );
     await db.delete(tenants).where(eq(tenants.id, t.id));
     dueIds.push(t.id);
   }

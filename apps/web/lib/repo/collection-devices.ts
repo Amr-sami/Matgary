@@ -1,17 +1,16 @@
 // Digital collections L2 — ingest devices: create / list / revoke / heartbeat
 // / config / health (spec 07 §4.4, §4.6, §4.8, §4.11; 03 §B.2.5, §E.1).
 //
-// `collection_ingest_devices` has NO RLS (the token lookup runs before the
-// tenant is known, like auth_devices), so EVERY statement here that is not
-// the token lookup filters `tenant_id` explicitly. Statements run inside
-// `withTenant` anyway so the raw-message purge (RLS) shares the transaction.
+// `collection_ingest_devices` is FORCE-RLS since migration 0082 (the
+// pre-tenant token lookup goes through withTokenLookup). EVERY statement
+// here also filters `tenant_id` explicitly and runs inside `withTenant`.
 //
 // The plaintext token exists only in the create (or replay-before-first-use)
 // response: never in Redis, logs, activity metadata or the DB.
 
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { db, withTenant } from "@/lib/db";
+import { withTenant } from "@/lib/db";
 import type { TenantTx } from "@/lib/collections/flags";
 import { resolveCollectionsFeatures, type CollectionsFeatures } from "@/lib/collections/flags";
 import { DomainError } from "@/lib/errors";
@@ -570,7 +569,8 @@ export interface HeartbeatBody {
 export async function recordHeartbeat(dev: IngestDeviceContext, body: HeartbeatBody): Promise<{ configVersion: string }> {
   const serverAt = new Date().toISOString();
   const beat: Record<string, unknown> = { ...body, serverAt };
-  await db.execute(sql`
+  // FORCE-RLS since migration 0082: write inside the device's tenant.
+  await withTenant(dev.tenantId, (tx) => tx.execute(sql`
     UPDATE collection_ingest_devices
        SET last_seen_at = now(),
            last_heartbeat = ${JSON.stringify(beat)}::jsonb,
@@ -578,20 +578,20 @@ export async function recordHeartbeat(dev: IngestDeviceContext, body: HeartbeatB
            os_version = COALESCE(${body.osVersion ?? null}, os_version),
            updated_at = now()
      WHERE tenant_id = ${dev.tenantId} AND id = ${dev.deviceId}
-  `);
+  `));
   const config = await ingestConfigFor(dev);
   return { configVersion: config.configVersion };
 }
 
 /** Device bookkeeping after an ingest batch (§4.7 step 9; 13's silent sweep contract). */
 export async function touchDeviceAfterBatch(dev: IngestDeviceContext, anyRealCredit: boolean): Promise<void> {
-  await db.execute(sql`
+  await withTenant(dev.tenantId, (tx) => tx.execute(sql`
     UPDATE collection_ingest_devices
        SET last_message_at = now(), silent_alerted_at = NULL,
            ${anyRealCredit ? sql`last_credit_at = now(),` : sql``}
            updated_at = now()
      WHERE tenant_id = ${dev.tenantId} AND id = ${dev.deviceId}
-  `);
+  `));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

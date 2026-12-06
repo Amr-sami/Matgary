@@ -51,3 +51,25 @@ export async function withTenant<T>(
     return fn(tx);
   });
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Pre-tenant lookup by a secret token's hash.
+//
+// A few tenant-owned tables are looked up by a bearer secret BEFORE the
+// tenant is known: collection_ingest_devices (ingest token) and
+// billing_pay_links (pay-by-link token). Both are FORCE-RLS (migration 0082)
+// with a SELECT policy that admits a row when its tenant matches
+// app.tenant_id OR its token_hash equals app.token_hash. This helper sets
+// only the latter, transaction-locally, so the lookup sees exactly the one
+// row whose secret the caller holds and nothing else. Writes still need
+// withTenant.
+// ─────────────────────────────────────────────────────────────────────────────
+export async function withTokenLookup<T>(
+  tokenHash: string,
+  fn: (tx: Parameters<Parameters<Db["transaction"]>[0]>[0]) => Promise<T>,
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('app.token_hash', ${tokenHash}, true)`);
+    return fn(tx);
+  });
+}

@@ -8,7 +8,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 
-import { db } from "@/lib/db";
+import { withTenant } from "@/lib/db";
 import { tenantReportSettings } from "@/lib/db/schema";
 import { requireTenant } from "@/lib/api/auth-helpers";
 import { logActivity } from "@/lib/repo/activity";
@@ -50,11 +50,13 @@ export async function GET() {
   const r = await requireTenant();
   if (!r.ok) return r.response;
 
-  const [row] = await db
-    .select()
-    .from(tenantReportSettings)
-    .where(eq(tenantReportSettings.tenantId, r.ctx.tenantId))
-    .limit(1);
+  const [row] = await withTenant(r.ctx.tenantId, (tx) =>
+    tx
+      .select()
+      .from(tenantReportSettings)
+      .where(eq(tenantReportSettings.tenantId, r.ctx.tenantId))
+      .limit(1),
+  );
 
   if (!row) {
     return NextResponse.json({
@@ -110,13 +112,19 @@ export async function PATCH(req: Request) {
     );
   }
 
-  const [existing] = await db
-    .select()
-    .from(tenantReportSettings)
-    .where(eq(tenantReportSettings.tenantId, r.ctx.tenantId))
-    .limit(1);
+  const [existing] = await withTenant(r.ctx.tenantId, (tx) =>
+    tx
+      .select()
+      .from(tenantReportSettings)
+      .where(eq(tenantReportSettings.tenantId, r.ctx.tenantId))
+      .limit(1),
+  );
 
-  const base = existing ?? { tenantId: r.ctx.tenantId, ...DEFAULTS, updatedAt: new Date() };
+  const base = existing ?? {
+    tenantId: r.ctx.tenantId,
+    ...DEFAULTS,
+    updatedAt: new Date(),
+  };
   const next = {
     tenantId: r.ctx.tenantId,
     dailyEnabled: parsed.data.dailyEnabled ?? base.dailyEnabled,
@@ -134,10 +142,30 @@ export async function PATCH(req: Request) {
     updatedAt: new Date(),
   };
 
-  if (existing) {
-    await db
-      .update(tenantReportSettings)
-      .set({
+  // tenant_report_settings is FORCE-RLS (migration 0082).
+  await withTenant(r.ctx.tenantId, async (tx) => {
+    if (existing) {
+      await tx
+        .update(tenantReportSettings)
+        .set({
+          dailyEnabled: next.dailyEnabled,
+          dailyHour: next.dailyHour,
+          dailyMinute: next.dailyMinute,
+          weeklyEnabled: next.weeklyEnabled,
+          weeklyDow: next.weeklyDow,
+          weeklyHour: next.weeklyHour,
+          weeklyMinute: next.weeklyMinute,
+          monthlyEnabled: next.monthlyEnabled,
+          monthlyDay: next.monthlyDay,
+          monthlyHour: next.monthlyHour,
+          monthlyMinute: next.monthlyMinute,
+          recipients: next.recipients as string[],
+          updatedAt: next.updatedAt,
+        })
+        .where(eq(tenantReportSettings.tenantId, r.ctx.tenantId));
+    } else {
+      await tx.insert(tenantReportSettings).values({
+        tenantId: r.ctx.tenantId,
         dailyEnabled: next.dailyEnabled,
         dailyHour: next.dailyHour,
         dailyMinute: next.dailyMinute,
@@ -150,26 +178,9 @@ export async function PATCH(req: Request) {
         monthlyHour: next.monthlyHour,
         monthlyMinute: next.monthlyMinute,
         recipients: next.recipients as string[],
-        updatedAt: next.updatedAt,
-      })
-      .where(eq(tenantReportSettings.tenantId, r.ctx.tenantId));
-  } else {
-    await db.insert(tenantReportSettings).values({
-      tenantId: r.ctx.tenantId,
-      dailyEnabled: next.dailyEnabled,
-      dailyHour: next.dailyHour,
-      dailyMinute: next.dailyMinute,
-      weeklyEnabled: next.weeklyEnabled,
-      weeklyDow: next.weeklyDow,
-      weeklyHour: next.weeklyHour,
-      weeklyMinute: next.weeklyMinute,
-      monthlyEnabled: next.monthlyEnabled,
-      monthlyDay: next.monthlyDay,
-      monthlyHour: next.monthlyHour,
-      monthlyMinute: next.monthlyMinute,
-      recipients: next.recipients as string[],
-    });
-  }
+      });
+    }
+  });
 
   await logActivity({
     tenantId: r.ctx.tenantId,

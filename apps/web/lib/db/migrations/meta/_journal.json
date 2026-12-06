@@ -554,6 +554,13 @@
       "when": 1796550000000,
       "tag": "0081_wa_webhook_events_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1796560000000,
+      "tag": "0082_tenant_table_rls",
+      "breakpoints": true
     }
   ]
 }

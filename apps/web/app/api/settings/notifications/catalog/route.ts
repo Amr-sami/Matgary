@@ -12,7 +12,7 @@
 import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 
-import { db } from "@/lib/db";
+import { withTenant } from "@/lib/db";
 import { tenantNotificationOverrides } from "@/lib/db/schema";
 import { requireTenant } from "@/lib/api/auth-helpers";
 import {
@@ -66,13 +66,15 @@ export async function GET() {
   if (!r.ok) return r.response;
 
   // Tenant-level overrides for every event, resolved once per request.
-  const overrides = await db
-    .select({
-      eventType: tenantNotificationOverrides.eventType,
-      enabled: tenantNotificationOverrides.enabled,
-    })
-    .from(tenantNotificationOverrides)
-    .where(eq(tenantNotificationOverrides.tenantId, r.ctx.tenantId));
+  const overrides = await withTenant(r.ctx.tenantId, (tx) =>
+    tx
+      .select({
+        eventType: tenantNotificationOverrides.eventType,
+        enabled: tenantNotificationOverrides.enabled,
+      })
+      .from(tenantNotificationOverrides)
+      .where(eq(tenantNotificationOverrides.tenantId, r.ctx.tenantId)),
+  );
   const overrideByEvent = new Map(overrides.map((o) => [o.eventType, o.enabled]));
 
   // Collection events are gated by the dispatcher's own collectionsAdmitted

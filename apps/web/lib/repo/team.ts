@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import { and, eq } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { db, withTenant } from "@/lib/db";
 import { finishDeviceRevocations, revokeDevicesCreatedBy } from "@/lib/repo/collection-devices";
 import { users, tenantMembers, tenants } from "@/lib/db/schema";
 import type { Permission } from "@/lib/permissions";
@@ -321,7 +321,9 @@ export async function removeTeamMember(
     throw new TeamConflictError("لا يمكن حذف المالك");
   }
 
-  const revokedDevices = await db.transaction(async (tx) => {
+  // In the member's tenant: collection_ingest_devices is FORCE-RLS (0082),
+  // so the device revocation below sees nothing outside withTenant.
+  const revokedDevices = await withTenant(tenantId, async (tx) => {
     await tx
       .delete(tenantMembers)
       .where(

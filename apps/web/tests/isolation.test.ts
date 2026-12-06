@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { db, withTenant } from "@/lib/db";
+import { db, withTenant, withTokenLookup } from "@/lib/db";
 import {
   tenants,
   tenantMembers,
@@ -387,12 +387,17 @@ describe("collections isolation (0056)", () => {
     expect([r.length, c.length]).toEqual([0, 0]);
   });
 
-  it("collection_ingest_devices has NO RLS by design — code must filter tenant_id", async () => {
+  it("collection_ingest_devices is FORCE-RLS (0082): tenant B cannot see A's device; only its token hash reveals it pre-tenant", async () => {
     const all = await withTenant(tenantB, (tx) => tx.select({ id: collectionIngestDevices.id }).from(collectionIngestDevices));
-    expect(all.map((d) => d.id)).toContain(deviceA); // visible: the token lookup needs this
-    const scoped = await withTenant(tenantB, (tx) => tx.select().from(collectionIngestDevices)
-      .where(eq(collectionIngestDevices.tenantId, tenantB)));
-    expect(scoped).toHaveLength(0);
+    expect(all.map((d) => d.id)).not.toContain(deviceA);
+    const [{ hash }] = (await withTenant(tenantA, (tx) =>
+      tx.select({ hash: collectionIngestDevices.tokenHash }).from(collectionIngestDevices)
+        .where(eq(collectionIngestDevices.id, deviceA)),
+    ));
+    const byToken = await withTokenLookup(hash, (tx) => tx.select({ id: collectionIngestDevices.id }).from(collectionIngestDevices));
+    expect(byToken.map((d) => d.id)).toEqual([deviceA]);
+    const wrongToken = await withTokenLookup("0".repeat(64), (tx) => tx.select({ id: collectionIngestDevices.id }).from(collectionIngestDevices));
+    expect(wrongToken).toHaveLength(0);
   });
 
   it("an OTP row can never carry a body (collection_raw_messages_otp_no_body_chk)", async () => {

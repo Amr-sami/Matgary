@@ -13,7 +13,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 
-import { db } from "@/lib/db";
+import { withTenant } from "@/lib/db";
 import {
   notificationPreferences,
   tenantNotificationOverrides,
@@ -47,21 +47,23 @@ export async function GET() {
   const r = await requireTenant();
   if (!r.ok) return r.response;
 
-  const [userRows, tenantRows] = await Promise.all([
-    db
-      .select()
-      .from(notificationPreferences)
-      .where(
-        and(
-          eq(notificationPreferences.tenantId, r.ctx.tenantId),
-          eq(notificationPreferences.userId, r.ctx.userId),
+  const [userRows, tenantRows] = await withTenant(r.ctx.tenantId, (tx) =>
+    Promise.all([
+      tx
+        .select()
+        .from(notificationPreferences)
+        .where(
+          and(
+            eq(notificationPreferences.tenantId, r.ctx.tenantId),
+            eq(notificationPreferences.userId, r.ctx.userId),
+          ),
         ),
-      ),
-    db
-      .select()
-      .from(tenantNotificationOverrides)
-      .where(eq(tenantNotificationOverrides.tenantId, r.ctx.tenantId)),
-  ]);
+      tx
+        .select()
+        .from(tenantNotificationOverrides)
+        .where(eq(tenantNotificationOverrides.tenantId, r.ctx.tenantId)),
+    ]),
+  );
 
   return NextResponse.json({
     tenantId: r.ctx.tenantId,
@@ -121,41 +123,46 @@ export async function PATCH(req: Request) {
       );
     }
 
-    // Read current state for the audit trail.
-    const [existing] = await db
-      .select({ enabled: tenantNotificationOverrides.enabled })
-      .from(tenantNotificationOverrides)
-      .where(
-        and(
-          eq(tenantNotificationOverrides.tenantId, r.ctx.tenantId),
-          eq(tenantNotificationOverrides.eventType, eventType),
-        ),
-      )
-      .limit(1);
-
-    // UPSERT the override row.
-    if (existing) {
-      await db
-        .update(tenantNotificationOverrides)
-        .set({
-          enabled: parsed.data.enabled,
-          updatedByUserId: r.ctx.userId,
-          updatedAt: new Date(),
-        })
+    const enabled: boolean = parsed.data.enabled;
+    // Read current state for the audit trail, then UPSERT — one tenant tx
+    // (tenant_notification_overrides is FORCE-RLS since migration 0082).
+    const existing = await withTenant(r.ctx.tenantId, async (tx) => {
+      const [existing] = await tx
+        .select({ enabled: tenantNotificationOverrides.enabled })
+        .from(tenantNotificationOverrides)
         .where(
           and(
             eq(tenantNotificationOverrides.tenantId, r.ctx.tenantId),
             eq(tenantNotificationOverrides.eventType, eventType),
           ),
-        );
-    } else {
-      await db.insert(tenantNotificationOverrides).values({
-        tenantId: r.ctx.tenantId,
-        eventType,
-        enabled: parsed.data.enabled,
-        updatedByUserId: r.ctx.userId,
-      });
-    }
+        )
+        .limit(1);
+
+      // UPSERT the override row.
+      if (existing) {
+        await tx
+          .update(tenantNotificationOverrides)
+          .set({
+            enabled,
+            updatedByUserId: r.ctx.userId,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(tenantNotificationOverrides.tenantId, r.ctx.tenantId),
+              eq(tenantNotificationOverrides.eventType, eventType),
+            ),
+          );
+      } else {
+        await tx.insert(tenantNotificationOverrides).values({
+          tenantId: r.ctx.tenantId,
+          eventType,
+          enabled,
+          updatedByUserId: r.ctx.userId,
+        });
+      }
+      return existing;
+    });
 
     await logActivity({
       tenantId: r.ctx.tenantId,
@@ -182,57 +189,63 @@ export async function PATCH(req: Request) {
   const systemDefault = DEFAULT_EVENT_PREFERENCE[role][eventType];
   const defaultPush = (DEFAULT_PUSH[role] ?? DEFAULT_PUSH.staff)[eventType];
 
-  const [existing] = await db
-    .select()
-    .from(notificationPreferences)
-    .where(
-      and(
-        eq(notificationPreferences.tenantId, r.ctx.tenantId),
-        eq(notificationPreferences.userId, r.ctx.userId),
-        eq(notificationPreferences.eventType, eventType),
-      ),
-    )
-    .limit(1);
-
-  // Compose the new row — unspecified channels fall back to the existing row
-  // if any, else the system default. This lets the UI toggle one channel at
-  // a time without round-tripping the whole shape.
-  const next = {
-    inApp: parsed.data.inApp ?? existing?.inApp ?? systemDefault.inApp,
-    push: parsed.data.push ?? existing?.push ?? defaultPush,
-    email: parsed.data.email ?? existing?.email ?? systemDefault.email,
-    digestMode:
-      parsed.data.digestMode ?? (existing?.digestMode === "digest" ? "digest" : "instant"),
-  };
-
-  if (existing) {
-    await db
-      .update(notificationPreferences)
-      .set({
-        inApp: next.inApp,
-        push: next.push,
-        email: next.email,
-        digestMode: next.digestMode,
-        updatedAt: new Date(),
-      })
+  // notification_preferences is FORCE-RLS: read and write inside the
+  // caller's tenant tx (the plain pool saw no rows and the insert failed).
+  const { existing, next } = await withTenant(r.ctx.tenantId, async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(notificationPreferences)
       .where(
         and(
           eq(notificationPreferences.tenantId, r.ctx.tenantId),
           eq(notificationPreferences.userId, r.ctx.userId),
           eq(notificationPreferences.eventType, eventType),
         ),
-      );
-  } else {
-    await db.insert(notificationPreferences).values({
-      tenantId: r.ctx.tenantId,
-      userId: r.ctx.userId,
-      eventType,
-      inApp: next.inApp,
-      push: next.push,
-      email: next.email,
-      digestMode: next.digestMode,
-    });
-  }
+      )
+      .limit(1);
+
+    // Compose the new row — unspecified channels fall back to the existing row
+    // if any, else the system default. This lets the UI toggle one channel at
+    // a time without round-tripping the whole shape.
+    const next = {
+      inApp: parsed.data.inApp ?? existing?.inApp ?? systemDefault.inApp,
+      push: parsed.data.push ?? existing?.push ?? defaultPush,
+      email: parsed.data.email ?? existing?.email ?? systemDefault.email,
+      digestMode:
+        parsed.data.digestMode ??
+        (existing?.digestMode === "digest" ? "digest" : "instant"),
+    };
+
+    if (existing) {
+      await tx
+        .update(notificationPreferences)
+        .set({
+          inApp: next.inApp,
+          push: next.push,
+          email: next.email,
+          digestMode: next.digestMode,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(notificationPreferences.tenantId, r.ctx.tenantId),
+            eq(notificationPreferences.userId, r.ctx.userId),
+            eq(notificationPreferences.eventType, eventType),
+          ),
+        );
+    } else {
+      await tx.insert(notificationPreferences).values({
+        tenantId: r.ctx.tenantId,
+        userId: r.ctx.userId,
+        eventType,
+        inApp: next.inApp,
+        push: next.push,
+        email: next.email,
+        digestMode: next.digestMode,
+      });
+    }
+    return { existing, next };
+  });
 
   await logActivity({
     tenantId: r.ctx.tenantId,

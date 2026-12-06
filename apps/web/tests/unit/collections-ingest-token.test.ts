@@ -78,6 +78,8 @@ vi.mock("@/lib/db", () => {
   return {
     db: { execute: exec },
     withTenant: async (_t: string, fn: (tx: typeof builder) => unknown) => fn(builder),
+    // 0082: the pre-tenant token lookup runs in a token-hash-scoped tx.
+    withTokenLookup: async (_h: string, fn: (tx: typeof builder) => unknown) => fn(builder),
   };
 });
 
