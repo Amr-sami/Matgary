@@ -1,3 +1,4 @@
+import { internalErrorResponse } from "@/lib/api/safe-error";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePermissionWithBranch } from "@/lib/api/auth-helpers";
@@ -123,13 +124,7 @@ export async function POST(req: NextRequest) {
     // useful (rather than a generic "تعذر تسجيل الدفعة" fallback). 500
     // responses with no error body are the hardest class of bugs to
     // chase down in production.
-    console.error("[/api/sales/settle] unexpected error:", err);
-    return NextResponse.json(
-      {
-        error: "INTERNAL",
-        detail: err instanceof Error ? err.message : String(err),
-      },
-      { status: 500 },
-    );
+    // SEC-24: the request id correlates the client toast with the log.
+    return internalErrorResponse(err, "sales.settle.failed");
   }
 }

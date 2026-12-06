@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "@/lib/api/safe-error";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePermissionAudited } from "@/lib/api/auth-helpers";
@@ -71,7 +72,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(domainErrorBody(err), { status: err.httpStatus });
     }
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "خطأ" },
+      { error: publicErrorMessage(err, "خطأ", "returns.record.failed") },
       { status: 400 },
     );
   }

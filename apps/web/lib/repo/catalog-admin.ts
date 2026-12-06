@@ -1,3 +1,4 @@
+import { ownsAttribute } from "./tenant-refs";
 import { and, asc, count, eq } from "drizzle-orm";
 import { withTenant } from "@/lib/db";
 import {
@@ -237,8 +238,12 @@ export async function addAttributeValue(
   branchId: string,
   attributeId: string,
   input: { key: string; label: string; position?: number },
-): Promise<{ id: string }> {
+): Promise<{ id: string } | null> {
   const result = await withTenant(tenantId, async (tx) => {
+    // SEC-28 / A1-06: the path id must be one of THIS tenant's attributes.
+    // The FK check bypasses RLS, and the (attribute_id, key) unique index is
+    // global, so a foreign id would let one tenant squat another's keys.
+    if (!(await ownsAttribute(tx, tenantId, attributeId))) return null;
     const [created] = await tx
       .insert(categoryAttributeValues)
       .values({
@@ -252,7 +257,7 @@ export async function addAttributeValue(
       .returning({ id: categoryAttributeValues.id });
     return { id: created.id };
   });
-  await bustCatalogCache(tenantId);
+  if (result) await bustCatalogCache(tenantId);
   return result;
 }
 

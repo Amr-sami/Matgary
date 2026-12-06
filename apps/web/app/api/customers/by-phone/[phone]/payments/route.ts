@@ -1,3 +1,4 @@
+import { can } from "@/lib/permissions";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { requireTenantWithBranch } from "@/lib/api/auth-helpers";
@@ -30,6 +31,10 @@ export async function GET(
 ) {
   const r = await requireTenantWithBranch();
   if (!r.ok) return r.response;
+  // SEC-28 / A1-07: customer PII / ledger reads need view_customers.
+  if (!can(r.ctx, "view_customers")) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   const { phone } = await params;
   const normalised = normalizeEgyptPhone(phone);

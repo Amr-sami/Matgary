@@ -6,7 +6,8 @@ export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ employeeId: string }> },
 ) {
-  // Per-employee gross pay: manage_payroll, like /api/payroll/* (audit B6).
+  // SEC-28 / A1-04: gross pay and compensation are payroll data —
+  // `manage_payroll`, not `manage_team` (lib/permissions.ts keeps them apart).
   const r = await requirePermission("manage_payroll");
   if (!r.ok) return r.response;
   const { employeeId } = await params;

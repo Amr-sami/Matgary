@@ -117,17 +117,15 @@ export async function loginAction(formData: FormData): Promise<LoginResult> {
     return { ok: true };
   } catch (err) {
     // CredentialsSignin is the expected wrong-password error. Anything else
-    // (DB down, env missing) gets surfaced verbatim so we don't pretend it's
-    // a credential issue.
+    // (DB down, env missing) gets a generic "could not sign in" so we don't
+    // pretend it's a credential issue, without echoing internals.
     const name = (err as { name?: string } | undefined)?.name ?? "";
     if (name === "CredentialsSignin" || name === "CallbackRouteError") {
       return { ok: false, error: "البريد أو كلمة المرور غير صحيحة" };
     }
-    console.error("[login] unexpected error", err);
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : "تعذر تسجيل الدخول",
-    };
+    console.error("[login] unexpected error", (err as { name?: string })?.name ?? "Error");
+    // SEC-24: never surface driver / env text on the public login form.
+    return { ok: false, error: "تعذر تسجيل الدخول" };
   }
 }
 

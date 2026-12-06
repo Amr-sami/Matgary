@@ -13,6 +13,7 @@ import {
   type ShopSettingsDto,
 } from "@/lib/repo/settings";
 import { logActivity } from "@/lib/repo/activity";
+import { validateGreenApiBaseUrl } from "@/lib/whatsapp/green-api-url";
 
 // Multi-store: settings are per (tenant, branch). Reads + writes are scoped
 // to the active branch from the cookie context, so each branch shows its
@@ -159,6 +160,27 @@ export async function PATCH(req: NextRequest) {
   // the page shows, but never the credentials.
   if (!can(r.ctx, "manage_whatsapp")) {
     for (const k of WHATSAPP_CREDENTIAL_KEYS) delete parsed.data[k];
+  }
+  // SEC-03: the Green API base URL is fetched server-side, so only the
+  // documented Green API hosts over https are accepted (validated again
+  // before every request). Stored in canonical `https://<host>` form.
+  // The placeholder is the repo's "no change" marker, like the tokens.
+  if (
+    parsed.data.greenApiUrl !== undefined &&
+    parsed.data.greenApiUrl !== TOKEN_PLACEHOLDER &&
+    parsed.data.greenApiUrl.trim() !== ""
+  ) {
+    const v = validateGreenApiBaseUrl(parsed.data.greenApiUrl);
+    if (!v.ok) {
+      return NextResponse.json(
+        {
+          code: v.code,
+          error: "رابط Green API غير مسموح — استخدم الرابط من لوحة Green API مثل https://7105.api.greenapi.com",
+        },
+        { status: 400 },
+      );
+    }
+    parsed.data.greenApiUrl = v.base;
   }
   // receiptBlockOrder is widened to string[] by the zod schema (so it can
   // accept "custom:<id>" entries without enumerating them); the repo

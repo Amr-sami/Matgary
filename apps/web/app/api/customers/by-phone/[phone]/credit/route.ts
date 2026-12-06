@@ -1,3 +1,4 @@
+import { publicErrorMessage } from "@/lib/api/safe-error";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireTenantWithBranch } from "@/lib/api/auth-helpers";
@@ -88,7 +89,7 @@ export async function POST(
       return NextResponse.json({ error: msg, code: err.code }, { status: 400 });
     }
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "خطأ" },
+      { error: publicErrorMessage(err, "خطأ", "customers.credit.failed") },
       { status: 400 },
     );
   }

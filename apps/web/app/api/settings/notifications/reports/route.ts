@@ -4,6 +4,7 @@
 // PATCH → owner / manage_settings only. Any subset of the fields. Writes an
 //        audit trail entry before returning.
 
+import { can } from "@/lib/permissions";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
@@ -90,10 +91,10 @@ export async function PATCH(req: Request) {
   if (!r.ok) return r.response;
 
   const canManage =
-    r.ctx.role === "owner" || r.ctx.permissions.includes("view_settings");
+    can(r.ctx, "manage_digest_settings");
   if (!canManage) {
     return NextResponse.json(
-      { error: "FORBIDDEN", reason: "view_settings required" },
+      { error: "FORBIDDEN", reason: "manage_digest_settings required" },
       { status: 403 },
     );
   }

@@ -9,6 +9,8 @@ export interface SendResult {
   ok: boolean;
   idMessage?: string;
   error?: string;
+  /** Stable machine code for a failed send (e.g. INVALID_GREEN_API_URL). */
+  code?: string;
   status?: number;
 }
 

@@ -16,6 +16,7 @@
 // No branch awareness anywhere. New rows omit the legacy FK column so
 // Postgres fills NULL (the column has no default and is nullable).
 
+import { ownsSupplier } from "@/lib/repo/tenant-refs";
 import "server-only";
 
 import { and, eq, gte, lte, sql, desc, asc, or, ilike, inArray } from "drizzle-orm";
@@ -239,6 +240,14 @@ export class CategoryNotFoundError extends Error {
   }
 }
 
+/** SEC-28 / A1-06: the body's supplierId is not a supplier of this tenant. */
+export class SupplierNotFoundError extends Error {
+  constructor() {
+    super("SUPPLIER_NOT_FOUND");
+    this.name = "SupplierNotFoundError";
+  }
+}
+
 /** Thrown when a manual expense under the People group would double-count
  *  a month that already has a finalized payroll sheet. See `PEOPLE_GROUP_ID`
  *  for the rationale. Carries the offending month so the UI can jump the
@@ -296,6 +305,9 @@ export async function createFinanceExpense(
       }
     }
 
+    if (input.supplierId && !(await ownsSupplier(tx, tenantId, input.supplierId))) {
+      throw new SupplierNotFoundError();
+    }
     const [created] = await tx
       .insert(expensesTable)
       .values({
@@ -348,7 +360,7 @@ export async function updateFinanceExpense(
     note?: string | null;
     supplierId?: string | null;
   },
-): Promise<{ ok: true } | { ok: false; reason: "NOT_FOUND" | "VOIDED" | "CATEGORY_NOT_FOUND" }> {
+): Promise<{ ok: true } | { ok: false; reason: "NOT_FOUND" | "VOIDED" | "CATEGORY_NOT_FOUND" | "SUPPLIER_NOT_FOUND" }> {
   return withTenant(tenantId, async (tx) => {
     const [existing] = await tx
       .select({ status: expensesTable.status })
@@ -390,7 +402,12 @@ export async function updateFinanceExpense(
     if (patch.paymentMethod !== undefined) updates.paymentMethod = patch.paymentMethod;
     if (patch.referenceNumber !== undefined) updates.referenceNumber = patch.referenceNumber;
     if (patch.note !== undefined) updates.note = patch.note;
-    if (patch.supplierId !== undefined) updates.supplierId = patch.supplierId;
+    if (patch.supplierId !== undefined) {
+      if (patch.supplierId && !(await ownsSupplier(tx, tenantId, patch.supplierId))) {
+        return { ok: false, reason: "SUPPLIER_NOT_FOUND" } as const;
+      }
+      updates.supplierId = patch.supplierId;
+    }
 
     if (Object.keys(updates).length === 0) return { ok: true } as const; // nothing to do
 

@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { recordCronRun } from "@/lib/it/telemetry";
-import { timingSafeEqual } from "node:crypto";
+import { guardCronRequest } from "@/lib/cron/auth";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { db, withTenant } from "@/lib/db";
 import {
@@ -8,7 +7,6 @@ import {
   tenants,
   users,
 } from "@/lib/db/schema";
-import { rateLimit } from "@/lib/ratelimit";
 import { sendMail } from "@/lib/mailer";
 import { logger } from "@/lib/logger";
 import {
@@ -16,7 +14,6 @@ import {
   type EventPayloadMap,
 } from "@/lib/notifications/dispatch";
 import { EVENT_LABELS, isNotificationEventType } from "@/lib/notifications/event-types";
-import { clientIp } from "@/lib/request-ip";
 import { withCronLock } from "@/lib/cron/lock";
 
 // Daily digest cron. Drains `notification_digest_queue` — every row is a
@@ -37,34 +34,14 @@ const RATE_WINDOW_SEC = 60 * 60;
 // re-runs shortly enough that draining across two ticks is fine.
 const MAX_ROWS_PER_RUN = 5000;
 
-function bearerToken(req: NextRequest): string | null {
-  const auth = req.headers.get("authorization") ?? "";
-  if (!auth.toLowerCase().startsWith("bearer ")) return null;
-  return auth.slice(7).trim();
-}
-
-function checkSecret(provided: string | null): boolean {
-  const expected = process.env.CRON_SECRET ?? "";
-  if (!expected || !provided) return false;
-  const a = Buffer.from(expected, "utf8");
-  const b = Buffer.from(provided, "utf8");
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
-}
-
 export async function POST(req: NextRequest) {
-  const ip = clientIp(req);
-  const limit = await rateLimit("cron.notifications_digest", ip, {
+  // Secret checked before the rate limit (lib/cron/auth.ts, audit SEC-03).
+  const denied = await guardCronRequest(req, {
+    bucket: "cron.notifications_digest",
     limit: RATE_LIMIT,
     windowSec: RATE_WINDOW_SEC,
   });
-  if (!limit.ok) {
-    return NextResponse.json({ error: "rate limited" }, { status: 429 });
-  }
-  if (!checkSecret(bearerToken(req))) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
-  void recordCronRun(req.nextUrl.pathname);
+  if (denied) return denied;
   // One run at a time (audit 2026-12, P2): the jobs below send messages or
   // write data with check-then-act dedupe, so an overlapping run could repeat
   // them. Lease renewed every 60 s while alive; expires 10 min after a crash.

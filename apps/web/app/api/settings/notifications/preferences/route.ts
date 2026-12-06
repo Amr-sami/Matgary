@@ -9,6 +9,7 @@
 // Every PATCH emits an activity_logs row so the owner can see who changed
 // what.
 
+import { can } from "@/lib/permissions";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
@@ -106,13 +107,14 @@ export async function PATCH(req: Request) {
   }
   const eventType = parsed.data.eventType as NotificationEventType;
 
-  // Tenant-scope writes require manage_settings (or owner).
+  // SEC-28 / A2-13: tenant-wide overrides silence alerts for EVERY member,
+  // so they need a manage permission (owner always), not view_settings.
   if (parsed.data.scope === "tenant") {
     const canManage =
-      r.ctx.role === "owner" || r.ctx.permissions.includes("view_settings");
+      can(r.ctx, "manage_digest_settings");
     if (!canManage) {
       return NextResponse.json(
-        { error: "FORBIDDEN", reason: "view_settings required" },
+        { error: "FORBIDDEN", reason: "manage_digest_settings required" },
         { status: 403 },
       );
     }

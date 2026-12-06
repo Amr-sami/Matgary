@@ -26,5 +26,6 @@ export async function POST(
     return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
   }
   const result = await addAttributeValue(r.ctx.tenantId, r.ctx.branchId, id, parsed.data);
+  if (!result) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
   return NextResponse.json(result, { status: 201 });
 }

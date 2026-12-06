@@ -74,7 +74,7 @@ async function seed(label: string, n: number): Promise<T> {
 }
 
 async function call(t: T, qs: string) {
-  ctx.value = { tenantId: t.tenantId, branchId: t.branchId };
+  ctx.value = { tenantId: t.tenantId, branchId: t.branchId, role: "owner", permissions: [] };
   const res = await GET(new NextRequest(`http://localhost/api/customers/records${qs}`));
   expect(res.status).toBe(200);
   return JSON.parse(await res.text()).data; // over the wire, like the browser
@@ -176,7 +176,7 @@ describe.skipIf(!hasTestDb)("customer summaries = the old browser-side computati
   });
 
   it("rejects an empty or oversized key", async () => {
-    ctx.value = { tenantId: tenantsMade[0]!.tenantId, branchId: tenantsMade[0]!.branchId };
+    ctx.value = { tenantId: tenantsMade[0]!.tenantId, branchId: tenantsMade[0]!.branchId, role: "owner", permissions: [] };
     expect((await GET(new NextRequest("http://localhost/api/customers/records?key="))).status).toBe(400);
     expect((await GET(new NextRequest(`http://localhost/api/customers/records?key=${"x".repeat(301)}`))).status).toBe(400);
   });

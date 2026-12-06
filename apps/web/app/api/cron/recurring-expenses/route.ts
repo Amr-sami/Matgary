@@ -1,12 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { recordCronRun } from "@/lib/it/telemetry";
-import { timingSafeEqual } from "node:crypto";
+import { guardCronRequest } from "@/lib/cron/auth";
 import { db } from "@/lib/db";
 import { tenants } from "@/lib/db/schema";
 import { materializeDueRecurringExpenses } from "@/lib/repo/operations";
-import { rateLimit } from "@/lib/ratelimit";
 import { logActivity } from "@/lib/repo/activity";
-import { clientIp } from "@/lib/request-ip";
 
 // Periodic sweep that spawns any due recurring-expense child rows for every
 // tenant. Designed to be poked by an external scheduler (the docker-compose
@@ -29,39 +26,14 @@ export const dynamic = "force-dynamic";
 const RATE_LIMIT = 6;
 const RATE_WINDOW_SEC = 60 * 60;
 
-function bearerToken(req: NextRequest): string | null {
-  const auth = req.headers.get("authorization") ?? "";
-  if (!auth.toLowerCase().startsWith("bearer ")) return null;
-  return auth.slice(7).trim();
-}
-
-function checkSecret(provided: string | null): boolean {
-  const expected = process.env.CRON_SECRET ?? "";
-  if (!expected) return false;
-  if (!provided) return false;
-  // Constant-time comparison guards against timing oracles. Buffers must be
-  // identical length, so first compare lengths cheaply (still constant-time
-  // because the early return doesn't depend on which bytes differ).
-  const a = Buffer.from(expected, "utf8");
-  const b = Buffer.from(provided, "utf8");
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
-}
-
 export async function POST(req: NextRequest) {
-  const ip = clientIp(req);
-  const limit = await rateLimit("cron.recurring_expenses", ip, {
+  // Secret checked before the rate limit (lib/cron/auth.ts, audit SEC-03).
+  const denied = await guardCronRequest(req, {
+    bucket: "cron.recurring_expenses",
     limit: RATE_LIMIT,
     windowSec: RATE_WINDOW_SEC,
   });
-  if (!limit.ok) {
-    return NextResponse.json({ error: "rate limited" }, { status: 429 });
-  }
-
-  if (!checkSecret(bearerToken(req))) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
-  void recordCronRun(req.nextUrl.pathname);
+  if (denied) return denied;
 
   // Fetch every tenant — there's no "active" flag today. If we add one later
   // (for cancelled/expired tenants we no longer want to bill or process),

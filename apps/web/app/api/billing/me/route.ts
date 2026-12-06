@@ -14,7 +14,10 @@ export async function GET() {
   if (!r.ok) return r.response;
 
   const sub = await ensureSubscription(r.ctx.tenantId);
-  const history = await listPaymentAttempts(r.ctx.tenantId, 30);
+  // SEC-28 / A1-07: every member may see the subscription state (staff on a
+  // lapsed store land on /billing), but payment history is owner-only like
+  // the rest of billing.
+  const history = r.ctx.role === "owner" ? await listPaymentAttempts(r.ctx.tenantId, 30) : [];
 
   return NextResponse.json({
     ...sub,

@@ -1,3 +1,4 @@
+import { domainErrorBody, isDomainError } from "@/lib/errors";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePermissionAudited } from "@/lib/api/auth-helpers";
@@ -58,7 +59,13 @@ export async function PATCH(
   // form field) is dropped — the stored cost is kept, never wiped.
   const patch = { ...parsed.data };
   if (!seesCost(r.ctx)) delete patch.costPrice;
-  if (!(await updateProduct(r.ctx.tenantId, id, patch))) return notFound();
+  try {
+    if (!(await updateProduct(r.ctx.tenantId, id, patch))) return notFound();
+  } catch (err) {
+    // SEC-28: a foreign categoryId / supplierId → 400.
+    if (isDomainError(err)) return NextResponse.json(domainErrorBody(err), { status: err.httpStatus });
+    throw err;
+  }
   logActivity({
     tenantId: r.ctx.tenantId,
     actorUserId: r.ctx.userId,

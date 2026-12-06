@@ -6,7 +6,6 @@ import { ADMIN_SESSION_COOKIE } from "./cookie";
 import { clientIp } from "@/lib/request-ip";
 
 const ALLOWLIST = parseAllowlist(process.env.ADMIN_IP_ALLOWLIST);
-const BYPASS_USER_HEADER_TAG = process.env.ADMIN_IP_ALLOWLIST_BYPASS_USER || null;
 
 /** Returns null when the request is allowed to pass; returns a 404 response
  *  when the URL space should pretend not to exist. */
@@ -15,9 +14,11 @@ export function gateAdminRequest(req: NextRequest): NextResponse | null {
 
   // IP allowlist gate. Empty allowlist = no gate.
   if (ALLOWLIST && ALLOWLIST.length > 0) {
+    // SEC-27: the `x-admin-bypass` header escape hatch is gone — a header any
+    // client can send must never skip the allowlist. Lockout recovery is an
+    // env change on the server (ADMIN_IP_ALLOWLIST).
     const allowed = isIpInAllowlist(ip, ALLOWLIST);
-    const bypassed = isBypassed(req);
-    if (!allowed && !bypassed) {
+    if (!allowed) {
       return hardNotFound();
     }
   }
@@ -102,14 +103,4 @@ function ipv4ToInt(ip: string): number | null {
     v = (v << 8) | n;
   }
   return v >>> 0;
-}
-
-function isBypassed(req: NextRequest): boolean {
-  // Allow one specific admin to bypass the allowlist. The mechanism here is
-  // deliberately humble — a header set in front of the proxy (nginx) keyed
-  // to the bypass email. Internal-only knob; documented in .env.example as
-  // a lockout-escape hatch.
-  if (!BYPASS_USER_HEADER_TAG) return false;
-  const tag = req.headers.get("x-admin-bypass");
-  return !!tag && tag === BYPASS_USER_HEADER_TAG;
 }

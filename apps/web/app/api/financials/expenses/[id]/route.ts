@@ -70,6 +70,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       return NextResponse.json({ error: "VOIDED" }, { status: 409 });
     if (result.reason === "CATEGORY_NOT_FOUND")
       return NextResponse.json({ error: "CATEGORY_NOT_FOUND" }, { status: 400 });
+    if (result.reason === "SUPPLIER_NOT_FOUND")
+      return NextResponse.json({ error: "SUPPLIER_NOT_FOUND" }, { status: 400 });
   }
 
   await auditFinancial({

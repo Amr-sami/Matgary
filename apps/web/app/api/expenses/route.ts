@@ -1,3 +1,4 @@
+import { domainErrorBody, isDomainError } from "@/lib/errors";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
@@ -90,16 +91,23 @@ export async function POST(req: NextRequest) {
     resolvedBranchId = r.ctx.branchId;
   }
 
-  const result = await addExpense(r.ctx.tenantId, {
-    ...parsed.data,
-    supplierId: parsed.data.supplierId ?? null,
-    isRecurring: parsed.data.isRecurring ?? false,
-    recurrencePeriod: parsed.data.recurrencePeriod ?? null,
-    date: parsed.data.date ? new Date(parsed.data.date) : undefined,
-    branchId: resolvedBranchId,
-    recordedByUserId: r.ctx.userId,
-    recordedByRole: r.ctx.role === "owner" ? "owner" : "staff",
-  });
+  let result: Awaited<ReturnType<typeof addExpense>>;
+  try {
+    result = await addExpense(r.ctx.tenantId, {
+      ...parsed.data,
+      supplierId: parsed.data.supplierId ?? null,
+      isRecurring: parsed.data.isRecurring ?? false,
+      recurrencePeriod: parsed.data.recurrencePeriod ?? null,
+      date: parsed.data.date ? new Date(parsed.data.date) : undefined,
+      branchId: resolvedBranchId,
+      recordedByUserId: r.ctx.userId,
+      recordedByRole: r.ctx.role === "owner" ? "owner" : "staff",
+    });
+  } catch (err) {
+    // SEC-28: a supplierId from another tenant → 400 SUPPLIER_NOT_FOUND.
+    if (isDomainError(err)) return NextResponse.json(domainErrorBody(err), { status: err.httpStatus });
+    throw err;
+  }
   logActivity({
     tenantId: r.ctx.tenantId,
     actorUserId: r.ctx.userId,

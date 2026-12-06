@@ -8,12 +8,13 @@
 //   - Constant-time bearer-token compare against the Authorization header.
 //   - POST only — GET is browsable / cacheable / loggable, POST is not.
 //   - Rate-limited per source IP so a leaked secret can't be used to
-//     hammer the route into expensive work.
+//     hammer the route into expensive work. The secret is checked BEFORE
+//     the limit so unauthenticated calls never consume the bucket.
 //   - 401 returned without leaking *why* it was rejected.
 
 import { NextRequest, NextResponse } from "next/server";
 import { recordCronRun } from "@/lib/it/telemetry";
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { rateLimit } from "@/lib/ratelimit";
 import { clientIp } from "@/lib/request-ip";
 
@@ -27,13 +28,15 @@ function bearerToken(req: NextRequest): string | null {
   return auth.slice(7).trim();
 }
 
-function checkSecret(provided: string | null): boolean {
+/** Constant-time compare of the bearer against CRON_SECRET. Both sides are
+ *  hashed first so the comparison length never depends on the input (no
+ *  length oracle) and timingSafeEqual always gets equal-length buffers. */
+export function checkCronSecret(provided: string | null): boolean {
   const expected = process.env.CRON_SECRET ?? "";
   if (!expected) return false;
   if (!provided) return false;
-  const a = Buffer.from(expected, "utf8");
-  const b = Buffer.from(provided, "utf8");
-  if (a.length !== b.length) return false;
+  const a = createHash("sha256").update(expected, "utf8").digest();
+  const b = createHash("sha256").update(provided, "utf8").digest();
   return timingSafeEqual(a, b);
 }
 
@@ -52,6 +55,13 @@ export async function guardCronRequest(
   req: NextRequest,
   opts: CronGuardOpts,
 ): Promise<NextResponse | null> {
+  // Secret FIRST (audit SEC-03 / G-4): an unauthenticated caller — including
+  // an SSRF self-request, which shares the real cron container's "unknown"
+  // IP bucket — must not consume the bucket and lock the real jobs out.
+  if (!checkCronSecret(bearerToken(req))) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+  // The limit then only caps a leaked-secret holder.
   const ip = clientIp(req);
   const limit = await rateLimit(opts.bucket, ip, {
     limit: opts.limit ?? 6,
@@ -59,9 +69,6 @@ export async function guardCronRequest(
   });
   if (!limit.ok) {
     return NextResponse.json({ error: "rate limited" }, { status: 429 });
-  }
-  if (!checkSecret(bearerToken(req))) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   void recordCronRun(req.nextUrl.pathname);
   return null;

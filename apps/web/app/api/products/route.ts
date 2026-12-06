@@ -1,3 +1,4 @@
+import { domainErrorBody, isDomainError } from "@/lib/errors";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
@@ -71,7 +72,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "رابط الصورة غير صالح" }, { status: 400 });
   }
   // Multi-store: the product is born at the active branch and stays there.
-  const { id } = await addProduct(r.ctx.tenantId, r.ctx.branchId, parsed.data);
+  let id: string;
+  try {
+    ({ id } = await addProduct(r.ctx.tenantId, r.ctx.branchId, parsed.data));
+  } catch (err) {
+    // SEC-28: a foreign categoryId / supplierId → 400.
+    if (isDomainError(err)) return NextResponse.json(domainErrorBody(err), { status: err.httpStatus });
+    throw err;
+  }
   logActivity({
     tenantId: r.ctx.tenantId,
     actorUserId: r.ctx.userId,

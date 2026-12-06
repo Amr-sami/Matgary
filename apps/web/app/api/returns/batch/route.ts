@@ -3,6 +3,7 @@
 // capped at sold − already returned, and any failure rolls the whole return
 // back (lib/repo/operations recordReturns). Same permission as POST /api/returns.
 
+import { publicErrorMessage } from "@/lib/api/safe-error";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePermissionAudited } from "@/lib/api/auth-helpers";
@@ -47,6 +48,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
     if (isDomainError(err)) return NextResponse.json(domainErrorBody(err), { status: err.httpStatus });
-    return NextResponse.json({ error: err instanceof Error ? err.message : "خطأ" }, { status: 400 });
+    return NextResponse.json({ error: publicErrorMessage(err, "خطأ", "returns.batch.failed") }, { status: 400 });
   }
 }

@@ -1,14 +1,9 @@
 import type { Product, Sale } from "./types";
 import { CATEGORY_LABELS, GENDER_LABELS } from "./types";
+import { csvCell } from "./csv-cell";
 
-function escapeCsv(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  const s = String(value);
-  if (/[",\n\r]/.test(s)) {
-    return `"${s.replace(/"/g, '""')}"`;
-  }
-  return s;
-}
+// SEC-28: shared encoder — quotes AND neutralises formula-leading text.
+const escapeCsv = csvCell;
 
 /**
  * `includeCost` (SEC-09): false drops the cost, unit-profit and margin

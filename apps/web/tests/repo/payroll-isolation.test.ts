@@ -129,15 +129,17 @@ describe("tenant isolation — writes", () => {
     expect(aSheet?.lifecycle).toBe("FINALIZED");
   });
 
-  it("createPayrollAdjustment(B, empA, ...) stores under B's tenant and is invisible to A", async () => {
-    await createPayrollAdjustment(B.tenantId, {
-      employeeId: empA,
-      periodStart: new Date("2026-04-01T00:00:00Z"),
-      kind: "bonus",
-      amount: 999,
-      reason: "cross-tenant insert attempt",
-      createdByUserId: B.ownerId,
-    });
+  it("createPayrollAdjustment(B, empA, ...) is refused (SEC-28) and A is untouched", async () => {
+    await expect(
+      createPayrollAdjustment(B.tenantId, {
+        employeeId: empA,
+        periodStart: new Date("2026-04-01T00:00:00Z"),
+        kind: "bonus",
+        amount: 999,
+        reason: "cross-tenant insert attempt",
+        createdByUserId: B.ownerId,
+      }),
+    ).rejects.toMatchObject({ name: "PayrollLifecycleError", code: "NOT_FOUND" });
     const aRows = await listPayrollAdjustments(
       A.tenantId,
       empA,

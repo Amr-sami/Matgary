@@ -3,6 +3,8 @@ import { withTenant } from "@/lib/db";
 import { branches, shopSettings, tenants } from "@/lib/db/schema";
 import { DEFAULT_MESSAGE_TEMPLATE } from "@/lib/settings.defaults";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
+import { DomainError } from "@/lib/errors";
+import { validateGreenApiBaseUrl } from "@/lib/whatsapp/green-api-url";
 import { cacheDel, cacheRemember, tenantKey } from "@/lib/cache";
 
 // 5 min: settings change rarely, and saveShopSettings busts the key anyway,
@@ -459,8 +461,17 @@ export async function saveShopSettings(
         set.greenApiToken = encryptSecret(patch.greenApiToken);
       }
     }
-    if (patch.greenApiUrl !== undefined)
-      set.greenApiUrl = patch.greenApiUrl || null;
+    if (patch.greenApiUrl !== undefined && patch.greenApiUrl !== TOKEN_PLACEHOLDER) {
+      // SEC-03 defence in depth: never persist a non-Green-API destination,
+      // whichever caller reaches this repo.
+      const raw = (patch.greenApiUrl || "").trim();
+      if (!raw) set.greenApiUrl = null;
+      else {
+        const v = validateGreenApiBaseUrl(raw);
+        if (!v.ok) throw new DomainError("INVALID_GREEN_API_URL", 400);
+        set.greenApiUrl = v.base;
+      }
+    }
     if (patch.whatsappCloudEnabled !== undefined)
       set.whatsappCloudEnabled = patch.whatsappCloudEnabled;
     if (patch.whatsappCloudPhoneId !== undefined)

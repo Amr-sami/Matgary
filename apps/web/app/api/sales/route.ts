@@ -1,3 +1,4 @@
+import { internalErrorResponse } from "@/lib/api/safe-error";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
@@ -155,9 +156,7 @@ export async function POST(req: NextRequest) {
     if (isDomainError(err)) {
       return NextResponse.json(domainErrorBody(err), { status: err.httpStatus });
     }
-    return NextResponse.json(
-      { error: "INTERNAL", detail: err instanceof Error ? err.message : String(err) },
-      { status: 500 },
-    );
+    // SEC-24: no driver text (SQL + bound customer values) to clients.
+    return internalErrorResponse(err, "sales.create.failed");
   }
 }

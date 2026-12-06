@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { recordCronRun } from "@/lib/it/telemetry";
-import { timingSafeEqual } from "node:crypto";
+import { guardCronRequest } from "@/lib/cron/auth";
 
 import { cleanupIdleDemoClones } from "@/lib/demo/clone-tenant";
-import { rateLimit } from "@/lib/ratelimit";
-import { clientIp } from "@/lib/request-ip";
 
 // Sweep ephemeral demo tenants that nobody's touched for the idle window.
 // Visitors who close the tab without clicking "خروج" would otherwise leave
@@ -24,21 +21,6 @@ const DEFAULT_IDLE_MINUTES = 60;
 const MIN_IDLE_MINUTES = 5;
 const MAX_IDLE_MINUTES = 24 * 60;
 
-function bearerToken(req: NextRequest): string | null {
-  const auth = req.headers.get("authorization") ?? "";
-  if (!auth.toLowerCase().startsWith("bearer ")) return null;
-  return auth.slice(7).trim();
-}
-
-function checkSecret(provided: string | null): boolean {
-  const expected = process.env.CRON_SECRET ?? "";
-  if (!expected || !provided) return false;
-  const a = Buffer.from(expected, "utf8");
-  const b = Buffer.from(provided, "utf8");
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
-}
-
 function resolveIdleMinutes(req: NextRequest): number {
   const raw = req.nextUrl.searchParams.get("idleMinutes");
   if (!raw) return DEFAULT_IDLE_MINUTES;
@@ -48,18 +30,13 @@ function resolveIdleMinutes(req: NextRequest): number {
 }
 
 export async function POST(req: NextRequest) {
-  const rl = await rateLimit("cron.demo-cleanup", clientIp(req), {
+  // Secret checked before the rate limit (lib/cron/auth.ts, audit SEC-03).
+  const denied = await guardCronRequest(req, {
+    bucket: "cron.demo-cleanup",
     limit: RATE_LIMIT,
     windowSec: RATE_WINDOW_SEC,
   });
-  if (!rl.ok) {
-    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
-  }
-
-  if (!checkSecret(bearerToken(req))) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
-  void recordCronRun(req.nextUrl.pathname);
+  if (denied) return denied;
 
   const idleMinutes = resolveIdleMinutes(req);
   const deleted = await cleanupIdleDemoClones(idleMinutes * 60 * 1000);

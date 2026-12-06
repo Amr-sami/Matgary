@@ -1,3 +1,4 @@
+import { domainErrorBody, isDomainError } from "@/lib/errors";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePermission } from "@/lib/api/auth-helpers";
@@ -86,7 +87,9 @@ export async function POST(
       { status: 400 },
     );
   }
-  const row = await createCompensation(r.ctx.tenantId, {
+  let row: Awaited<ReturnType<typeof createCompensation>>;
+  try {
+    row = await createCompensation(r.ctx.tenantId, {
     employeeId: userId,
     payType: parsed.data.payType,
     baseSalaryMonthly: parsed.data.baseSalaryMonthly ?? null,
@@ -99,7 +102,12 @@ export async function POST(
       ? new Date(parsed.data.effectiveFrom)
       : new Date(),
     createdByUserId: r.ctx.userId,
-  });
+    });
+  } catch (err) {
+    // SEC-28: a userId outside this tenant → 404 (repo membership check).
+    if (isDomainError(err)) return NextResponse.json(domainErrorBody(err), { status: err.httpStatus });
+    throw err;
+  }
   logActivity({
     tenantId: r.ctx.tenantId,
     actorUserId: r.ctx.userId,
