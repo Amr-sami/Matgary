@@ -20,6 +20,7 @@ import { reserveLoginAttempt, reserveTotpAttempt } from "./auth-throttle";
 import { isLegacyTotpSecret, openTotpSecret, sealTotpSecret } from "./totp-secret";
 import { findRecoveryCodeIndex } from "./totp";
 import { verifyTotpOnce } from "./totp-replay";
+import { isDemoTemplateMember } from "./auth-demo-template";
 import { logger } from "./logger";
 import { UNKNOWN_IP, clientIp } from "@/lib/request-ip";
 
@@ -492,6 +493,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           user?.passwordHash ?? DUMMY_BCRYPT_HASH,
         );
         if (!user || !user.passwordHash || !ok) return null;
+
+        // M-6 — the demo template is a data source, never a session. Same
+        // generic failure as a wrong password; the attempt stays spent.
+        if (await isDemoTemplateMember(user.id)) {
+          logger.warn({ event: "auth.demo_template_login_refused", userId: user.id });
+          return null;
+        }
 
         // ── 2FA gate ──────────────────────────────────────────────────
         // If the user has TOTP enrolled, the password is necessary but not
