@@ -64,6 +64,11 @@ export const PERMISSION_GROUPS = (): { title: string; permissions: string[] }[] 
     title: t("app.permissions.groups.collections"),
     permissions: ["view_collections", "confirm_collections", "manage_collection_accounts"],
   },
+  {
+    // Owner-granted exceptions: never part of a level preset (server: OWNER_GRANTED_PERMISSIONS).
+    title: t("app.permissions.groups.ownerExceptions"),
+    permissions: ["view_cost", "override_price", "backdate_sales", "oversell"],
+  },
 ];
 
 export function permissionLabel(p: string): string {

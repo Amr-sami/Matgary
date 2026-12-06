@@ -1060,9 +1060,14 @@
         "confirm_collections": "تأكيد ورفض التحويلات",
         "manage_collection_accounts": "إدارة حسابات الاستلام",
         "receive_all_alerts": "استقبال كل الإشعارات",
-        "use_ai_agent": "المساعد الذكي"
+        "use_ai_agent": "المساعد الذكي",
+        "view_cost": "عرض سعر التكلفة والهامش",
+        "override_price": "البيع بسعر مختلف عن سعر المنتج",
+        "backdate_sales": "تسجيل بيع بتاريخ سابق",
+        "oversell": "البيع بأكثر من الكمية المتاحة"
       },
       "groups": {
+        "ownerExceptions": "استثناءات يمنحها المالك",
         "pages": "الوصول للصفحات",
         "edit": "صلاحيات التعديل",
         "suppliersPurchases": "الموردين والمشتريات",

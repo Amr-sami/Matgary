@@ -1060,9 +1060,14 @@
         "confirm_collections": "Confirm or reject transfers",
         "manage_collection_accounts": "Manage receiving accounts",
         "receive_all_alerts": "Receive every alert",
-        "use_ai_agent": "AI assistant"
+        "use_ai_agent": "AI assistant",
+        "view_cost": "View cost prices and margins",
+        "override_price": "Sell at a price other than the list price",
+        "backdate_sales": "Record backdated sales",
+        "oversell": "Sell more than the stock on hand"
       },
       "groups": {
+        "ownerExceptions": "Owner-granted exceptions",
         "pages": "Page access",
         "edit": "Edit permissions",
         "suppliersPurchases": "Suppliers & purchases",

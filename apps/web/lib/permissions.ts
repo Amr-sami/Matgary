@@ -70,7 +70,18 @@ export type Permission =
   | "manage_recurring_expenses"
   | "manage_money_movements"
   // The AI agent (chat, voice, insights it reads): admin level and owner only.
-  | "use_ai_agent";
+  | "use_ai_agent"
+  // ── Owner-granted exceptions (security remediation SEC-06 / SEC-09) ──────
+  // Never part of a staff level preset (not even admin): the owner holds
+  // them implicitly and may grant one to a trusted employee explicitly.
+  // view_cost: see cost prices, cost-at-sale, COGS and margins.
+  // override_price: sell at a unit price other than the product's list price.
+  // backdate_sales: record a sale dated outside the normal entry window.
+  // oversell: sell more units than the authoritative stock on hand.
+  | "view_cost"
+  | "override_price"
+  | "backdate_sales"
+  | "oversell";
 
 export const ALL_PERMISSIONS: Permission[] = [
   "view_dashboard",
@@ -112,6 +123,18 @@ export const ALL_PERMISSIONS: Permission[] = [
   "manage_recurring_expenses",
   "manage_money_movements",
   "use_ai_agent",
+  "view_cost",
+  "override_price",
+  "backdate_sales",
+  "oversell",
+];
+
+/** Granted only explicitly by the owner — excluded from every level preset. */
+export const OWNER_GRANTED_PERMISSIONS: Permission[] = [
+  "view_cost",
+  "override_price",
+  "backdate_sales",
+  "oversell",
 ];
 
 export const PERMISSION_LABELS: Record<Permission, string> = {
@@ -154,6 +177,10 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   manage_recurring_expenses: "إدارة المصاريف الدورية",
   manage_money_movements: "إدارة الحركات المالية",
   use_ai_agent: "المساعد الذكي",
+  view_cost: "عرض سعر التكلفة والهامش",
+  override_price: "البيع بسعر مختلف عن سعر المنتج",
+  backdate_sales: "تسجيل بيع بتاريخ سابق",
+  oversell: "البيع بأكثر من الكمية المتاحة",
 };
 
 export interface PermissionGroup {
@@ -235,6 +262,10 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       "manage_money_movements",
       "use_ai_agent",
     ],
+  },
+  {
+    title: "استثناءات يمنحها المالك",
+    permissions: ["view_cost", "override_price", "backdate_sales", "oversell"],
   },
 ];
 
@@ -320,7 +351,9 @@ const SUPERVISOR: Permission[] = [
 export const LEVEL_PERMISSIONS: Record<StaffLevel, Permission[]> = {
   cashier: CASHIER,
   supervisor: SUPERVISOR,
-  admin: [...ALL_PERMISSIONS],
+  // Admin = every permission except the owner-granted exceptions, so admin
+  // staff created before those keys existed still match the preset.
+  admin: ALL_PERMISSIONS.filter((p) => !OWNER_GRANTED_PERMISSIONS.includes(p)),
 };
 
 /** The level whose permission set matches exactly, or null for a custom set. */
