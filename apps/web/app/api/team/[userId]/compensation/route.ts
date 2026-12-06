@@ -11,7 +11,8 @@ export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ userId: string }> },
 ) {
-  const r = await requirePermission("manage_team");
+  // Salary data: manage_payroll ("compensation edits", lib/permissions.ts), not manage_team (audit B6).
+  const r = await requirePermission("manage_payroll");
   if (!r.ok) return r.response;
   const { userId } = await params;
   const history = await listCompensationHistory(r.ctx.tenantId, userId);
@@ -58,7 +59,8 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ userId: string }> },
 ) {
-  const r = await requirePermission("manage_team");
+  // Salary data: manage_payroll ("compensation edits", lib/permissions.ts), not manage_team (audit B6).
+  const r = await requirePermission("manage_payroll");
   if (!r.ok) return r.response;
   const { userId } = await params;
   const body = await req.json().catch(() => null);
