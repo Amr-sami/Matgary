@@ -21,6 +21,10 @@ import { money, shortDate } from "@/lib/format";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
 import { SkeletonListRow } from "@/components/ui/skeleton";
+import { EXPENSE } from "@/lib/field-rules";
+import { validationErrorText } from "@/lib/server-validation";
+import { NUMBER_TEXT_MAX, numberFieldError, parseNumberField, sanitizeNumberField } from "@/lib/number-field";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 
 /**
  * The expense categories, in the web's own order.
@@ -62,6 +66,8 @@ const CATEGORY = (): Record<string, string> => ({
 function errorMessage(error: unknown, fallback: string): string {
   if (!(error instanceof ApiError)) return fallback;
   if (error.code && /[؀-ۿ]/.test(error.code)) return error.code;
+  const contract = validationErrorText(error, t);
+  if (contract) return contract;
   switch (error.kind) {
     case "offline":
       return t("mobile.common.offline");
@@ -167,8 +173,10 @@ function ExpenseFormSheet({
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const amountValue = Number(amount.trim());
-  const amountValid = amount.trim().length > 0 && Number.isFinite(amountValue) && amountValue > 0;
+  // Shared parser (Number() rejected Arabic digits with a generic error).
+  const amountR = parseNumberField(amount, EXPENSE.amount);
+  const amountValue = amountR.ok && amountR.value !== null ? amountR.value : NaN;
+  const amountValid = amountR.ok;
   const canSubmit = title.trim().length > 0 && amountValid;
 
   const reset = () => {
@@ -179,6 +187,7 @@ function ExpenseFormSheet({
     setError(null);
   };
 
+  const once = useSingleFlight();
   const create = useMutation({
     mutationFn: () =>
       catalog.createExpense(api, {
@@ -208,7 +217,7 @@ function ExpenseFormSheet({
       testID="expense-form"
       primaryAction={{
         label: t("app.expenses.form.submit"),
-        onPress: () => create.mutate(),
+        onPress: () => void once(() => create.mutateAsync()),
         disabled: !canSubmit,
         loading: create.isPending,
         testID: "expense-form-submit",
@@ -219,14 +228,19 @@ function ExpenseFormSheet({
         label={t("app.expenses.form.titleLabel")}
         value={title}
         onChangeText={setTitle}
+        maxLength={EXPENSE.TITLE_MAX}
         placeholder={t("app.expenses.form.titlePlaceholder")}
       />
       <Field
         label={t("app.expenses.form.amountLabel")}
         value={amount}
-        onChangeText={setAmount}
+        onChangeText={(v) => setAmount(sanitizeNumberField(v, EXPENSE.amount))}
         placeholder="0.00"
         keyboardType="decimal-pad"
+        maxLength={NUMBER_TEXT_MAX}
+        autoCorrect={false}
+        ltr
+        error={amount.trim() ? numberFieldError(amountR, t) : null}
       />
 
       <View>
@@ -251,6 +265,7 @@ function ExpenseFormSheet({
         label={t("app.expenses.form.noteLabel")}
         value={note}
         onChangeText={setNote}
+        maxLength={EXPENSE.NOTE_MAX}
         placeholder={t("app.expenses.form.notePlaceholder")}
       />
 

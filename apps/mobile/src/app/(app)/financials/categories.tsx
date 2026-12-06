@@ -28,6 +28,7 @@ import { useSession } from "@/stores/session";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
 import { t } from "@/i18n";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 
 export default function CategoriesScreen() {
   const me = useSession((s) => s.me);
@@ -198,6 +199,8 @@ function CreateCategorySheet({
     [categories],
   );
 
+  const once = useSingleFlight();
+
   const onSave = async () => {
     if (!canSave) return;
     try {
@@ -225,7 +228,7 @@ function CreateCategorySheet({
       testID="category-create"
       primaryAction={{
         label: t("mobile.financials.expenses.save"),
-        onPress: onSave,
+        onPress: () => void once(onSave),
         loading: createMut.isPending,
         disabled: !canSave,
       }}
@@ -297,6 +300,8 @@ function RenameCategorySheet({
     nameAr.trim().length > 0 &&
     !renameMut.isPending;
 
+  const once = useSingleFlight();
+
   const onSave = async () => {
     if (!target || !canSave) return;
     try {
@@ -319,7 +324,7 @@ function RenameCategorySheet({
       testID="category-rename"
       primaryAction={{
         label: t("mobile.financials.expenses.save"),
-        onPress: onSave,
+        onPress: () => void once(onSave),
         loading: renameMut.isPending,
         disabled: !canSave,
       }}
