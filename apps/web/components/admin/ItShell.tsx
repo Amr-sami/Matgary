@@ -1,6 +1,7 @@
 "use client";
 
 import { ReactNode, useEffect, useState } from "react";
+import { clearUserDeviceData } from "@/lib/offline/device-session";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LogOut, Menu, PanelRightClose, PanelRightOpen, ShieldCheck, type LucideIcon } from "@/lib/icons";
@@ -69,6 +70,8 @@ export function ItShell({
     });
 
   const signOut = async () => {
+    // SEC-26: a platform admin may have impersonated a store on this browser.
+    await clearUserDeviceData().catch(() => undefined);
     await fetch("/api/admin/auth/logout", { method: "POST" });
     router.push("/admin/login");
     router.refresh();

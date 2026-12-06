@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Check, DollarSign, Globe, LogOut, ShieldCheck } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 import { logoutAction } from "@/app/[lang]/(auth)/actions";
+import { prepareSignOut } from "@/lib/offline/device-session";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import type { Locale } from "@/lib/i18n/config";
 
@@ -42,13 +43,10 @@ export function UserMenu({ collapsed }: Props) {
 
   const signOut = () => {
     startTransition(async () => {
-      try {
-        window.localStorage.removeItem("shop:settings:v1");
-        window.localStorage.removeItem("branches:v1");
-      } catch {}
-      // The offline product snapshot belongs to this user (A-5): never leave
-      // it for whoever signs in next on this browser.
-      await import("@/lib/offline/snapshot").then((m) => m.clearOfflineCatalog()).catch(() => undefined);
+      // SEC-26: warn about this user's unsent sales, then clear everything
+      // of this account from the browser (offline catalogue, page caches,
+      // store settings, AI chat) before the session ends.
+      if (!(await prepareSignOut(activeLocale))) return;
       await logoutAction();
     });
   };

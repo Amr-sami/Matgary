@@ -56,6 +56,15 @@ if (process.env.EAS_BUILD === "true") {
   }
 }
 
+// Release-bundle env guard (audit: a local `eas update` must not inline dev
+// .env values — dev credentials, a LAN API URL — into a production update).
+// Refuses only when NODE_ENV=production (expo export / eas update / Release
+// bundling) or on a preview/production EAS build; `expo start` is untouched.
+// Never prints values. See release-env-guard.cjs.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const releaseEnvGuard: { assertReleaseEnv(env: NodeJS.ProcessEnv): void } = require("./release-env-guard.cjs");
+releaseEnvGuard.assertReleaseEnv(process.env);
+
 const config: ExpoConfig = {
   name: "ستورو",
   slug: "matgary",

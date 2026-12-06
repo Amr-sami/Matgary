@@ -112,10 +112,13 @@ describe("no offline sale or stock change from cached data (source guards)", () 
   });
 
   it("logout clears the offline catalogue in both sign-out paths", () => {
+    // SEC-26: both buttons go through prepareSignOut → clearUserDeviceData,
+    // which calls clearOfflineCatalog (device-session.ts).
     for (const f of ["components/layout/UserMenu.tsx", "components/layout/MobileBottomNav.tsx"]) {
       const src = read(f);
-      expect(src.indexOf("clearOfflineCatalog")).toBeGreaterThan(-1);
-      expect(src.indexOf("clearOfflineCatalog")).toBeLessThan(src.indexOf("await logoutAction()"));
+      expect(src.indexOf("prepareSignOut(")).toBeGreaterThan(-1);
+      expect(src.indexOf("prepareSignOut(")).toBeLessThan(src.indexOf("await logoutAction()"));
     }
+    expect(read("lib/offline/device-session.ts")).toContain("clearOfflineCatalog()");
   });
 });

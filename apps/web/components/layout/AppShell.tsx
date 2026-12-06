@@ -2,7 +2,6 @@
 
 import { ReactNode, useEffect, useState } from "react";
 import { Sidebar } from "./Sidebar";
-import { Header } from "./Header";
 import { MobileBottomNav } from "./MobileBottomNav";
 import { OnboardingReminder } from "./OnboardingReminder";
 import { DemoBanner } from "./DemoBanner";
@@ -10,6 +9,9 @@ import { CatalogProvider } from "@/components/catalog-context";
 import { SettingsProvider } from "@/components/settings-context";
 import { ImpersonationBanner } from "@/components/broadcasts/ImpersonationBanner";
 import { SaleAlertToaster } from "@/components/notifications/SaleAlertToaster";
+import { SwRegister } from "@/components/offline/SwRegister";
+import { OfflineIndicator } from "@/components/offline/OfflineIndicator";
+import { AccountGuard } from "@/components/offline/AccountGuard";
 
 interface AppShellProps {
   children: ReactNode;
@@ -86,6 +88,16 @@ export function AppShell({ children, title }: AppShellProps) {
           the bar clear of the notch when a notched phone is held sideways. */}
       <div className="lg:hidden fixed bottom-0 inset-x-0 z-50 no-print pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
         <MobileBottomNav />
+      </div>
+
+      {/* Offline (SEC-07 / SEC-26). These used to live in Header, which was
+          never rendered, so the service worker never registered and nobody
+          saw a stuck or refused queued sale. SwRegister and AccountGuard
+          render nothing; the queue pill hides itself when all is well. */}
+      <SwRegister />
+      <AccountGuard />
+      <div className="fixed top-[calc(env(safe-area-inset-top)+0.5rem)] end-3 z-40 no-print">
+        <OfflineIndicator />
       </div>
 
       {/* Sale alerts (doc 16 §6): toast + cha-ching for sales rung on other

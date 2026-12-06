@@ -14,7 +14,7 @@ vi.mock("@/lib/offline/snapshot", () => ({ decrementSnapshotStock: () => decreme
 
 import { recordCartSaleOfflineAware } from "@/lib/offline/recordCartSale";
 
-const ctx = { tenantId: "t1", branchId: "b1" };
+const ctx = { tenantId: "t1", branchId: "b1", userId: "u1", actor: "self" as const };
 const lines = [{ productId: "p1", quantity: 2, pricePerUnit: 75 }];
 const PARTS = [
   { accountId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", amount: 100, payerPhoneLast4: "1234" },

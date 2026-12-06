@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useSession } from "next-auth/react";
+import { clearUserDeviceData } from "@/lib/offline/device-session";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
 import { Zap, X } from "@/lib/icons";
 
@@ -20,11 +21,17 @@ export function DemoBanner() {
 
   const onExit = () => {
     setPending(true);
-    const form = document.createElement("form");
-    form.method = "POST";
-    form.action = "/api/demo/exit";
-    document.body.appendChild(form);
-    form.submit();
+    // SEC-26: the demo store's data is cleared before the session ends;
+    // SEC-28: exit is a POST (no GET side effect).
+    void clearUserDeviceData()
+      .catch(() => undefined)
+      .finally(() => {
+        const form = document.createElement("form");
+        form.method = "POST";
+        form.action = "/api/demo/exit";
+        document.body.appendChild(form);
+        form.submit();
+      });
   };
 
   return (

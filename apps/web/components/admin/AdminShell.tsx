@@ -1,6 +1,7 @@
 "use client";
 
 import { ReactNode } from "react";
+import { clearUserDeviceData } from "@/lib/offline/device-session";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -61,6 +62,8 @@ export function AdminShell({ account, children }: AdminShellProps) {
   const t = dict.app.admin.shell;
 
   const signOut = async () => {
+    // SEC-26: a platform admin may have impersonated a store on this browser.
+    await clearUserDeviceData().catch(() => undefined);
     await fetch("/api/admin/auth/logout", { method: "POST" });
     router.push("/admin/login");
     router.refresh();
@@ -68,6 +71,7 @@ export function AdminShell({ account, children }: AdminShellProps) {
 
   const signOutEverywhere = async () => {
     if (!window.confirm(t.signOutEverywhereConfirm)) return;
+    await clearUserDeviceData().catch(() => undefined);
     await fetch("/api/admin/auth/sign-out-everywhere", { method: "POST" });
     router.push("/admin/login");
     router.refresh();

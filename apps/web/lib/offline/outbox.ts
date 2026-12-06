@@ -1,215 +1,292 @@
 "use client";
 
-import {
-  getOfflineDb,
-  type OutboxRow,
-  type OutboxStatus,
-} from "./db";
+import { getOfflineDb } from "./db";
 import { outboxReplayHeaders } from "@/lib/sale-alerts/origin";
+import {
+  REQUEST_TIMEOUT_MS,
+  adoptLegacyRow,
+  discardRow,
+  drain,
+  identityFromSession,
+  queueView,
+  retryRow,
+  withDrainLock,
+  type DrainResult,
+  type OutboxIdentity,
+  type OutboxRow,
+  type OutboxStore,
+  type QueueView,
+} from "./outbox-core";
 
-// Outbox client — the only sanctioned path for queueing and draining
-// offline mutations. Components never touch Dexie directly; they call
-// these helpers so the shape, status transitions, and retry semantics
-// stay in one place.
-//
-// Sync semantics:
-//   - `pending`  → fresh, never tried yet.
-//   - `syncing`  → an in-flight POST is racing for it. Drainer claims the
-//                  row by transitioning to syncing before sending so a
-//                  second drain cycle can't double-post.
-//   - `synced`   → server returned 2xx. Kept around for ~1 minute so the
-//                  UI can confirm; then purged in the next drain.
-//   - `failed`   → server returned 4xx (non-retryable). Kept until the
-//                  owner manually inspects + clears.
+// Outbox client — the only sanctioned path for queueing and draining offline
+// sales. Components never touch Dexie directly. The rules (who may send what,
+// how each server answer is handled, leases, quarantine) are in
+// outbox-core.ts; this file binds them to IndexedDB, fetch and the browser.
 
-const SYNCED_TTL_MS = 60_000; // keep "synced" rows for 60s for UI confirmation
-const MAX_ATTEMPTS = 8;
+export type { OutboxIdentity, QueueView, DrainResult };
 
-// A queued cart sale's payload carries the digital-collection fields too
-// (collectionAccountId, payerPhoneLast4, payerReference, collectionParts —
-// doc 15 03 §B.17). It is re-posted verbatim, so it must stay byte-identical
-// across retries under its Idempotency-Key. The server never answers 4xx for a
-// collection problem (03 §C.1 "book and flag"): a queued digital sale cannot
-// land in `failed` because its account was archived or deleted meanwhile.
+/** Fired on window whenever the queue may have changed (UI refresh hint). */
+export const OUTBOX_CHANGED_EVENT = "storo:outbox-changed";
+
+function notifyChanged(): void {
+  try {
+    window.dispatchEvent(new Event(OUTBOX_CHANGED_EVENT));
+  } catch {
+    /* no window (tests) */
+  }
+}
+
+// ── IndexedDB store ─────────────────────────────────────────────────────────
+
+const dexieStore: OutboxStore = {
+  all: () => getOfflineDb().outbox.toArray(),
+  get: (id) => getOfflineDb().outbox.get(id),
+  add: (row) => getOfflineDb().outbox.add(row),
+  async casUpdate(id, pred, patch) {
+    const db = getOfflineDb();
+    // One readwrite transaction: IndexedDB serialises it against every other
+    // tab's transaction on this store, so the check-and-set is atomic.
+    return db.transaction("rw", db.outbox, async () => {
+      const cur = await db.outbox.get(id);
+      if (!cur || !pred(cur)) return false;
+      await db.outbox.put({ ...cur, ...patch, id });
+      return true;
+    });
+  },
+  async update(id, patch) {
+    const db = getOfflineDb();
+    await db.transaction("rw", db.outbox, async () => {
+      const cur = await db.outbox.get(id);
+      if (cur) await db.outbox.put({ ...cur, ...patch, id });
+    });
+  },
+  delete: (id) => getOfflineDb().outbox.delete(id),
+};
+
+// ── session identity (trusted: the server's own session endpoint) ──────────
+
+/** Who the server says is signed in on this browser right now. Null when
+ *  signed out, offline, or the answer is unusable. */
+export async function fetchCurrentIdentity(): Promise<OutboxIdentity | null> {
+  try {
+    const res = await fetch("/api/auth/session", {
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return null;
+    return identityFromSession(await res.json().catch(() => null));
+  } catch {
+    return null;
+  }
+}
+
+// Sign-out / account switch in ANY tab bumps the epoch; a running drain
+// stops before its next row.
+let sessionEpoch = 0;
+const EPOCH_CHANNEL = "storo:session";
+let channel: BroadcastChannel | null = null;
+function ensureChannel(): void {
+  if (channel || typeof BroadcastChannel === "undefined") return;
+  try {
+    channel = new BroadcastChannel(EPOCH_CHANNEL);
+    channel.onmessage = () => {
+      sessionEpoch += 1;
+      notifyChanged();
+    };
+  } catch {
+    channel = null;
+  }
+}
+
+/** Called by every sign-out / account-switch path. */
+export function bumpSessionEpoch(): void {
+  sessionEpoch += 1;
+  ensureChannel();
+  try {
+    channel?.postMessage({ type: "session-changed" });
+  } catch {
+    /* ignore */
+  }
+}
+
+// ── enqueue ────────────────────────────────────────────────────────────────
+
 export interface EnqueueInput {
   type: "sale";
+  /** Fixed for the life of the row; the server dedupes on it. */
   idempotencyKey: string;
   tenantId: string;
   branchId: string;
+  /** The session the sale is rung up under (SEC-07). Required. */
+  identity: OutboxIdentity;
   payload: unknown;
 }
 
 /** Append a row to the outbox in `pending` state. Returns the row id. */
 export async function enqueue(input: EnqueueInput): Promise<number> {
-  const db = getOfflineDb();
+  if (input.identity.tenantId !== input.tenantId) {
+    throw new Error("OUTBOX_IDENTITY_MISMATCH");
+  }
   const now = Date.now();
-  return db.outbox.add({
+  const id = await dexieStore.add({
     type: input.type,
     idempotencyKey: input.idempotencyKey,
     tenantId: input.tenantId,
     branchId: input.branchId,
+    userId: input.identity.userId,
+    actor: input.identity.actor,
     payload: input.payload,
     status: "pending",
     attempts: 0,
     createdAt: now,
     updatedAt: now,
   });
+  notifyChanged();
+  return id;
 }
 
-/** Count rows by status — drives the topbar badge. */
-export async function counts(): Promise<Record<OutboxStatus, number>> {
-  const db = getOfflineDb();
-  const all = await db.outbox.toArray();
-  const out: Record<OutboxStatus, number> = {
-    pending: 0,
-    syncing: 0,
-    synced: 0,
-    failed: 0,
-  };
-  for (const r of all) out[r.status] += 1;
-  return out;
-}
+// ── drain ──────────────────────────────────────────────────────────────────
 
-/** All rows, newest first — used by the offline-indicator dropdown. */
-export async function listAll(): Promise<OutboxRow[]> {
-  const db = getOfflineDb();
-  return db.outbox.orderBy("createdAt").reverse().toArray();
-}
-
-interface SyncOptions {
-  /** Optional override (mainly for tests). Defaults to navigator.onLine. */
-  isOnline?: boolean;
-}
-
-interface DrainResult {
-  attempted: number;
-  synced: number;
-  failed: number;
-}
-
-/**
- * Drain pending outbox rows by POSTing each one to the server. Idempotent
- * across calls — concurrent invocations both no-op safely because we
- * claim a row by atomically transitioning `pending → syncing` first.
- *
- * Caller is expected to invoke this on:
- *   - `online` window event,
- *   - `visibilitychange` (focus),
- *   - and a polling tick (every ~30s) as belt-and-braces.
- */
-export async function drainOutbox(
-  opts: SyncOptions = {},
-): Promise<DrainResult> {
-  const isOnline = opts.isOnline ?? navigator.onLine;
-  if (!isOnline) return { attempted: 0, synced: 0, failed: 0 };
-
-  const db = getOfflineDb();
-  // Garbage-collect old `synced` rows first.
-  const cutoff = Date.now() - SYNCED_TTL_MS;
-  await db.outbox.where("status").equals("synced").and((r) => r.updatedAt < cutoff).delete();
-
-  const pending = await db.outbox
-    .where("status")
-    .equals("pending")
-    .sortBy("createdAt");
-
-  let synced = 0;
-  let failed = 0;
-
-  for (const row of pending) {
-    if (row.id == null) continue;
-    // Claim the row so a second drainer can't double-post.
-    const claimed = await db.outbox
-      .where({ id: row.id, status: "pending" })
-      .modify({ status: "syncing", updatedAt: Date.now() });
-    if (claimed === 0) continue; // another tab grabbed it
-
-    const url = endpointFor(row.type);
-    try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Idempotency-Key": row.idempotencyKey,
-          // Server validates the cookie still names this tenant + branch;
-          // in multi-store the cashier could have switched branches mid-
-          // shift, so we also tag the request with the branch the sale
-          // was actually rung up at and the route refuses on mismatch.
-          "X-Outbox-Branch": row.branchId,
-          // Doc 16 §1-2: a sync, not a live sale — an old saleDate gets the
-          // "recorded offline at …" suffix instead of being dropped as
-          // back-dated; and this tab stays silent for its own sale.
-          ...outboxReplayHeaders(),
-        },
-        body: JSON.stringify(row.payload),
-      });
-      if (res.ok || res.status === 200) {
-        const body = await res.json().catch(() => null);
-        await db.outbox.update(row.id, {
-          status: "synced",
-          syncedResponse: body,
-          updatedAt: Date.now(),
-        });
-        synced += 1;
-      } else if (res.status >= 400 && res.status < 500) {
-        // 4xx = client error, no point retrying. Stash and surface to UI.
-        const body = await res.json().catch(() => ({}));
-        await db.outbox.update(row.id, {
-          status: "failed",
-          attempts: row.attempts + 1,
-          lastError:
-            (body as { error?: string }).error ?? `HTTP ${res.status}`,
-          updatedAt: Date.now(),
-        });
-        failed += 1;
-      } else {
-        // 5xx / network error — bump attempts, reset to pending. Capped
-        // attempt count so a permanently broken row doesn't loop forever.
-        const attempts = row.attempts + 1;
-        await db.outbox.update(row.id, {
-          status: attempts >= MAX_ATTEMPTS ? "failed" : "pending",
-          attempts,
-          lastError: `HTTP ${res.status}`,
-          updatedAt: Date.now(),
-        });
-        if (attempts >= MAX_ATTEMPTS) failed += 1;
-      }
-    } catch (err) {
-      // Network failure — same backoff as 5xx.
-      const attempts = row.attempts + 1;
-      await db.outbox.update(row.id, {
-        status: attempts >= MAX_ATTEMPTS ? "failed" : "pending",
-        attempts,
-        lastError: err instanceof Error ? err.message : "network error",
-        updatedAt: Date.now(),
-      });
-      if (attempts >= MAX_ATTEMPTS) failed += 1;
-    }
-  }
-
-  return { attempted: pending.length, synced, failed };
-}
-
-/** Drop a single row (used by the UI's "discard failed sale" action). */
-export async function discard(id: number): Promise<void> {
-  const db = getOfflineDb();
-  await db.outbox.delete(id);
-}
-
-/** Reset a `failed` row back to pending (for the manual retry button). */
-export async function retry(id: number): Promise<void> {
-  const db = getOfflineDb();
-  await db.outbox.update(id, {
-    status: "pending",
-    attempts: 0,
-    lastError: undefined,
-    updatedAt: Date.now(),
-  });
-}
+const OWNER_ID =
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `tab-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 function endpointFor(type: OutboxRow["type"]): string {
   switch (type) {
     case "sale":
       return "/api/sales/cart";
+  }
+}
+
+async function sendRow(row: OutboxRow): Promise<{ status: number; body: unknown; retryAfter: string | null }> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(endpointFor(row.type), {
+      method: "POST",
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: ctrl.signal,
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": row.idempotencyKey,
+        // The store the sale was rung up at; the route refuses a mismatch.
+        "X-Outbox-Branch": row.branchId,
+        // Who rang it up. The drain only sends a row under its own user, so
+        // this always equals the session user; a server that checks it can
+        // refuse a mismatch outright (defence in depth, SEC-07).
+        "X-Outbox-User": row.userId ?? "",
+        // Doc 16 §1-2: a sync, not a live sale.
+        ...outboxReplayHeaders(),
+      },
+      body: JSON.stringify(row.payload),
+    });
+    const body = await res.json().catch(() => null);
+    return { status: res.status, body, retryAfter: res.headers.get("Retry-After") };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Send the signed-in user's due rows. Safe to call from anywhere, any number
+ * of times: only one tab drains at a time and every row claim is atomic.
+ * Returns null when another tab holds the drain lock.
+ */
+export async function drainOutbox(): Promise<DrainResult | null> {
+  if (typeof window === "undefined") return null;
+  ensureChannel();
+  const nav = navigator as Navigator & { locks?: unknown };
+  let storage: Storage | null = null;
+  try {
+    storage = window.localStorage;
+  } catch {
+    storage = null;
+  }
+  try {
+    const result = await withDrainLock(
+      {
+        locks: (nav.locks as Parameters<typeof withDrainLock>[0]["locks"]) ?? null,
+        storage,
+        now: () => Date.now(),
+        sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+        ownerId: OWNER_ID,
+      },
+      (renew) =>
+        drain({
+          store: dexieStore,
+          currentIdentity: fetchCurrentIdentity,
+          send: sendRow,
+          now: () => Date.now(),
+          sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+          isOnline: () => navigator.onLine,
+          sessionEpoch: () => sessionEpoch,
+          heartbeat: renew,
+        }),
+    );
+    return result;
+  } finally {
+    notifyChanged();
+  }
+}
+
+// ── queue view + user actions ──────────────────────────────────────────────
+
+/** What the queue UI may show to `me` (null = signed out / unknown: only the
+ *  count of rows waiting for some account). */
+export async function readQueue(me: OutboxIdentity | null): Promise<QueueView> {
+  return queueView(await dexieStore.all(), me);
+}
+
+/** Retry one of the CURRENT server-side user's own rows. */
+export async function retry(id: number): Promise<boolean> {
+  const me = await fetchCurrentIdentity();
+  if (!me) return false;
+  const ok = await retryRow(dexieStore, id, me, Date.now());
+  notifyChanged();
+  if (ok) void drainOutbox();
+  return ok;
+}
+
+/** Discard (after the UI's confirmation) one of the current user's own unsent
+ *  rows, or a quarantined legacy row of the same store. */
+export async function discard(id: number): Promise<boolean> {
+  const me = await fetchCurrentIdentity();
+  if (!me) return false;
+  const ok = await discardRow(dexieStore, id, me);
+  notifyChanged();
+  return ok;
+}
+
+/** Take over a quarantined legacy row ("send under my account"). */
+export async function adoptLegacy(id: number): Promise<boolean> {
+  const me = await fetchCurrentIdentity();
+  if (!me) return false;
+  const ok = await adoptLegacyRow(dexieStore, id, me, Date.now());
+  notifyChanged();
+  if (ok) void drainOutbox();
+  return ok;
+}
+
+/** Sign-out retention: synced rows have nothing left to do; delete them now.
+ *  Unsent rows stay, bound to the account that rang them up. */
+export async function purgeSyncedRows(): Promise<void> {
+  try {
+    const db = getOfflineDb();
+    await db.outbox.where("status").equals("synced").delete();
+  } catch {
+    /* IndexedDB unavailable */
+  }
+}
+
+/** Unsent rows of a given identity (the sign-out warning). */
+export async function unsentCountFor(me: OutboxIdentity): Promise<number> {
+  try {
+    const v = queueView(await dexieStore.all(), me);
+    return v.mine.filter((r) => r.status !== "synced").length;
+  } catch {
+    return 0;
   }
 }

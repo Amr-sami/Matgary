@@ -3,7 +3,9 @@
  * (apps/mobile/src/app/(app)/ai-chat.tsx + src/lib/chatState.ts) so a store
  * owner gets the same thread behaviour on both surfaces:
  *
- *   • history persisted per tenant (localStorage here, MMKV on mobile),
+ *   • history persisted per tenant + user (localStorage here, MMKV on
+ *     mobile) — SEC-26: the web key is `chatStorageScope(tenant, user)`,
+ *     never the tenant alone, and every sign-out removes all of it,
  *     capped at MAX_MESSAGES so the request body stays small;
  *   • a per-tenant conversation id (uuid v4) the server keys its context
  *     store by — rotated on "new chat";
@@ -20,8 +22,19 @@ import type {
 } from "@matgary/api-client/endpoints/ai";
 
 export const MAX_MESSAGES = 30;
-export const HISTORY_KEY_PREFIX = "ai-chat:history:v2:";
-export const CONVERSATION_KEY_PREFIX = "ai-chat:conversationId:";
+// v3 (SEC-26): keyed by `${tenantId}:${userId}`. The v2 / unversioned keys
+// were per tenant only; they are never read again and are purged at sign-out
+// (lib/offline/device-session.ts removes every key starting with "ai-chat:").
+export const HISTORY_KEY_PREFIX = "ai-chat:history:v3:";
+export const CONVERSATION_KEY_PREFIX = "ai-chat:conversationId:v3:";
+/** Prefix shared by every AI chat key, past and present. */
+export const AI_CHAT_KEY_PREFIX = "ai-chat:";
+
+/** The storage scope of one account on one store, or null when either is
+ *  unknown (then nothing is persisted). */
+export function chatStorageScope(tenantId: string | null, userId: string | null): string | null {
+  return tenantId && userId ? `${tenantId}:${userId}` : null;
+}
 /** Same version string as mobile AiConsent — bump both together. */
 export const AI_CONSENT_VERSION = "2026-12-01";
 

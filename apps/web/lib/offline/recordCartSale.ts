@@ -6,6 +6,7 @@ import type {
 } from "@/lib/types";
 import type { CartOptions } from "@matgary/api-client/endpoints/sales";
 import { enqueue } from "./outbox";
+import type { OutboxActor } from "./outbox-core";
 import { alertOriginHeaders } from "@/lib/sale-alerts/origin";
 import { decrementSnapshotStock } from "./snapshot";
 
@@ -60,6 +61,10 @@ export interface OfflineCartOptions {
 export interface OfflineCartContext {
   tenantId: string;
   branchId: string;
+  /** The signed-in user and session kind (SEC-07). A queued sale is bound
+   *  to them and only ever replayed under that same identity. */
+  userId: string;
+  actor: OutboxActor;
 }
 
 export interface OfflineCartResult {
@@ -177,6 +182,7 @@ export async function recordCartSaleOfflineAware(
     idempotencyKey,
     tenantId: ctx.tenantId,
     branchId: ctx.branchId,
+    identity: { tenantId: ctx.tenantId, userId: ctx.userId, actor: ctx.actor },
     payload,
   });
   for (const l of lines) {

@@ -2,7 +2,8 @@
 
 import { useEffect } from "react";
 
-// Mounts once at the root of the authed app shell. Idempotent: registering
+// Mounted by components/layout/AppShell.tsx on every signed-in page (it used
+// to sit in Header, which nothing rendered — so no worker ever registered). Idempotent: registering
 // the same worker twice is a no-op. Skipped in dev (HMR + service workers
 // don't mix without a fight). The worker file lives at /public/sw.js so
 // the browser can fetch it from the root scope.
@@ -17,7 +18,9 @@ export function SwRegister() {
 
     const onLoad = () => {
       navigator.serviceWorker
-        .register("/sw.js", { scope: "/" })
+        // updateViaCache "none": a changed worker (e.g. the storo-v2 one that
+        // drops the old shared page cache) is picked up on the next load.
+        .register("/sw.js", { scope: "/", updateViaCache: "none" })
         .catch((err) => {
           console.warn("[sw] registration failed:", err);
         });
