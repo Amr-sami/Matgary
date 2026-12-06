@@ -80,6 +80,8 @@ export function useProducts() {
     loading: query.isPending,
     /** When the list was last confirmed with the server (ms epoch); 0 = never. */
     dataUpdatedAt: query.dataUpdatedAt,
+    /** Failed attempts of the current fetch (TanStack retries before `error`). */
+    failureCount: query.failureCount,
     error: query.error ? query.error.message : null,
     refresh,
   };

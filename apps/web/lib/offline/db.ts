@@ -59,6 +59,10 @@ export interface SnapshotRow {
   /** Whatever shape `/api/pos/bootstrap` returns — kept untyped here so
    *  the schema doesn't need to bump on every payload tweak. */
   payload: unknown;
+  /** The user the snapshot was loaded for (audit 2026-12, A-5). Rows without
+   *  it predate the offline reload and are never shown. Not indexed, so no
+   *  Dexie version bump. */
+  userId?: string;
 }
 
 class MatgaryOfflineDb extends Dexie {

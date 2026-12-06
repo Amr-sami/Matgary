@@ -46,6 +46,9 @@ export function UserMenu({ collapsed }: Props) {
         window.localStorage.removeItem("shop:settings:v1");
         window.localStorage.removeItem("branches:v1");
       } catch {}
+      // The offline product snapshot belongs to this user (A-5): never leave
+      // it for whoever signs in next on this browser.
+      await import("@/lib/offline/snapshot").then((m) => m.clearOfflineCatalog()).catch(() => undefined);
       await logoutAction();
     });
   };

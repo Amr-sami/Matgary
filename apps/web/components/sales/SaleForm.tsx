@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useSession } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
 import { ProductSearchSelect } from "./ProductSearchSelect";
@@ -18,6 +18,8 @@ import { useOrderAdjustments } from "@/hooks/useOrderAdjustments";
 import { useCustomerPayment } from "@/hooks/useCustomerPayment";
 import { useProducts } from "@/hooks/useProducts";
 import { useCategories } from "@/hooks/useCategories";
+import { usePosCatalog } from "@/hooks/usePosCatalog";
+import { OfflineCatalogPanel } from "./OfflineCatalogPanel";
 import { useCustomersData } from "@/hooks/useCustomersData";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { buildWhatsAppLink, substitute } from "@/lib/settings";
@@ -137,8 +139,24 @@ export function SaleForm({
   // cashier later switches branches mid-shift.
   const { data: session } = useSession();
   const tenantId = session?.user?.tenantId ?? null;
-  const { current: activeBranch } = useBranches();
+  const { current: activeBranch, confirmed: branchConfirmed } = useBranches();
   const branchId = activeBranch?.id ?? null;
+  const userId = session?.user?.id ?? null;
+
+  // Offline reload (audit 2026-12, final phase — A-5). The live session's
+  // identity decides whose snapshot may ever be shown on this browser; a
+  // different user or tenant signing in purges everyone else's snapshots.
+  // Only a branch the server confirmed for this session (not the cached
+  // seed, which may belong to the previous account on this browser).
+  const liveIdentity = useMemo(
+    () => (userId && tenantId && branchId && branchConfirmed ? { userId, tenantId, branchId } : null),
+    [userId, tenantId, branchId, branchConfirmed],
+  );
+  useEffect(() => {
+    if (!liveIdentity) return;
+    void import("@/lib/offline/snapshot").then((m) => m.rememberOfflineIdentity(liveIdentity));
+  }, [liveIdentity]);
+  const catalog = usePosCatalog(liveIdentity);
 
   // Keep the offline snapshot warm: while online, write the product list
   // this page already loaded (useProducts) to IndexedDB, at most every
@@ -155,7 +173,7 @@ export function SaleForm({
   }, [products, categories, productsUpdatedAt, branchName]);
   const snapshotReady = productsUpdatedAt > 0 && !categoriesLoading;
   useEffect(() => {
-    if (!tenantId || !branchId || !snapshotReady) return;
+    if (!tenantId || !branchId || !userId || !branchConfirmed || !snapshotReady) return;
     let cancelled = false;
     const write = async () => {
       if (cancelled) return;
@@ -176,6 +194,8 @@ export function SaleForm({
             products: cur.products,
             categories: cur.categories,
           }),
+          cur.productsUpdatedAt,
+          userId,
         );
       } catch {
         // Best-effort: a failed write just leaves the previous snapshot
@@ -188,7 +208,7 @@ export function SaleForm({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [tenantId, branchId, snapshotReady]);
+  }, [tenantId, branchId, userId, branchConfirmed, snapshotReady]);
 
   // Cart + line builder state. Extracted to hooks/useCart so the cart
   // logic is independently testable and the SaleForm orchestrator can
@@ -855,6 +875,14 @@ export function SaleForm({
       onPrintLastInvoice(lastInvoice);
     }
   };
+
+
+  // No live product list and the request is failing: the read-only offline
+  // catalogue instead of the cart. Nothing below (cart, add, submit) renders,
+  // so no sale and no stock change can come from cached data (A-5).
+  if (catalog.mode === "offline" || (catalog.mode === "unavailable" && catalog.reason !== "checking")) {
+    return <OfflineCatalogPanel catalog={catalog} />;
+  }
 
   return (
     <div className="bg-white rounded-xl p-5 shadow-sm border border-border">

@@ -12,22 +12,31 @@ import { getOfflineDb } from "./db";
 // snapshot — the catalogs are isolated, multi-store style.
 
 import type { PosSnapshot } from "./snapshot-shape";
+import {
+  SNAPSHOT_TTL_MS, // 24h — useful even after a long offline shift
+  isIdentity,
+  judgeSnapshotRow,
+  sameIdentity,
+  type OfflineIdentity,
+  type SnapshotVerdict,
+} from "./snapshot-guard";
 export type { PosSnapshot, SnapshotCategory, SnapshotProduct } from "./snapshot-shape";
 
-const SNAPSHOT_TTL_MS = 24 * 60 * 60 * 1000; // 24h — useful even after a long offline shift
 
 function snapshotKey(tenantId: string, branchId: string): string {
   return `${tenantId}:${branchId}`;
 }
 
-/** Store a snapshot for (tenant, branch). The web POS calls this with a
- *  snapshot built from the product list it already holds (buildPosSnapshot),
- *  instead of downloading the same catalogue a second time. */
+/** Store a snapshot for (tenant, branch), stamped with the user it was
+ *  loaded for. The web POS calls this with a snapshot built from the
+ *  product list it already holds (buildPosSnapshot), instead of downloading
+ *  the same catalogue a second time. */
 export async function writeSnapshot(
   tenantId: string,
   branchId: string,
   payload: PosSnapshot,
   fetchedAt: number = payload.fetchedAt,
+  userId?: string,
 ): Promise<void> {
   const db = getOfflineDb();
   await db.snapshot.put({
@@ -36,7 +45,74 @@ export async function writeSnapshot(
     branchId,
     fetchedAt,
     payload,
+    ...(userId ? { userId } : {}),
   });
+}
+
+// ── Offline reload (audit 2026-12, final phase — A-5) ──────────────────────
+
+const IDENTITY_KEY = "storo:offline-identity:v1";
+
+/** The last signed-in identity on this browser profile, set only while a
+ *  live session is present and cleared at logout. Offline, the session
+ *  cannot be checked, so this is what decides whose snapshot may show. */
+export function readOfflineIdentity(): OfflineIdentity | null {
+  try {
+    const raw = window.localStorage.getItem(IDENTITY_KEY);
+    const v = raw ? JSON.parse(raw) : null;
+    return isIdentity(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Record the live session's identity. A different user or tenant than the
+ *  last one → every snapshot that is not theirs is deleted first. */
+export async function rememberOfflineIdentity(identity: OfflineIdentity): Promise<void> {
+  const prev = readOfflineIdentity();
+  if (!prev || !sameIdentity(prev, identity)) {
+    try {
+      const db = getOfflineDb();
+      const rows = await db.snapshot.toArray();
+      const foreign = rows
+        .filter((r) => r.tenantId !== identity.tenantId || (r as { userId?: string }).userId !== identity.userId)
+        .map((r) => r.key);
+      if (foreign.length) await db.snapshot.bulkDelete(foreign);
+    } catch {
+      // IndexedDB unavailable: nothing stored, nothing to purge.
+    }
+  }
+  try {
+    window.localStorage.setItem(IDENTITY_KEY, JSON.stringify(identity));
+  } catch {
+    // Private mode / storage full: offline reload simply stays unavailable.
+  }
+}
+
+/** Logout: forget the identity and delete every snapshot (catalogue and
+ *  collections). The outbox is left alone — it may hold sales that have not
+ *  reached the server yet. */
+export async function clearOfflineCatalog(): Promise<void> {
+  try {
+    window.localStorage.removeItem(IDENTITY_KEY);
+  } catch {
+    /* ignore */
+  }
+  try {
+    await getOfflineDb().snapshot.clear();
+  } catch {
+    /* ignore */
+  }
+}
+
+/** The snapshot this identity may see right now, or why there is none. */
+export async function readPosSnapshot(identity: OfflineIdentity, now = Date.now()): Promise<SnapshotVerdict> {
+  try {
+    const row = await getOfflineDb().snapshot.get(snapshotKey(identity.tenantId, identity.branchId));
+    return judgeSnapshotRow(row ?? null, identity, now);
+  } catch {
+    return { ok: false, reason: "unavailable" };
+  }
 }
 
 /**

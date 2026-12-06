@@ -72,6 +72,12 @@ export function useBranches() {
   }));
   const [loading, setLoading] = useState(() => seed === null);
   const [error, setError] = useState<string | null>(null);
+  // True once /api/branches answered in this mount. The localStorage seed is
+  // not tagged with a tenant, so right after another account signed in on
+  // this browser it can name that account's branch; code that persists data
+  // under a branch id (the offline POS snapshot, audit 2026-12 A-5) waits
+  // for the server's answer.
+  const [confirmed, setConfirmed] = useState(false);
 
   const refresh = useCallback(async () => {
     setError(null);
@@ -90,6 +96,7 @@ export function useBranches() {
         throw new Error(`failed (${res.status})`);
       }
       const json = (await res.json()) as BranchesResponse;
+      setConfirmed(true);
       setState({
         branches: json.data,
         currentId: json.currentBranchId,
@@ -122,5 +129,5 @@ export function useBranches() {
 
   const current = branches.find((b) => b.id === currentId) ?? branches[0] ?? null;
 
-  return { branches, current, loading, error, refresh, switchTo };
+  return { branches, current, loading, error, refresh, switchTo, confirmed };
 }

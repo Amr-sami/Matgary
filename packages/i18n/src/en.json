@@ -653,6 +653,19 @@
           "notFoundAddCta": "Add product",
           "scannedAlreadyInCart": "Already in cart: {name}"
         },
+        "offlineCatalog": {
+          "title": "Offline — view only",
+          "body": "Products from the last sync at {time}. Prices and stock may be out of date, and no sale can be recorded until the connection is back.",
+          "searchPlaceholder": "Search by name, brand or barcode…",
+          "stockAsOfSync": "Stock at last sync: {n}",
+          "noMatch": "No product matches in the last sync",
+          "countLabel": "{n} products in the last sync",
+          "retrying": "Trying to reconnect…",
+          "unavailableTitle": "Offline",
+          "unavailableMissing": "There is no saved product list on this device. Open the sales page while online at least once.",
+          "unavailableExpired": "The saved product list is older than 24 hours, so it is not shown. Connect to the internet to refresh it.",
+          "unavailableBroken": "The saved product list on this device is damaged or unavailable."
+        },
         "quickAddProduct": {
           "title": "Add new product to inventory",
           "name": "Product name",

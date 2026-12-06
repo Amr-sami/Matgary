@@ -154,6 +154,8 @@ export function MobileBottomNav() {
         window.localStorage.removeItem("shop:settings:v1");
         window.localStorage.removeItem("branches:v1");
       } catch {}
+      // The offline product snapshot belongs to this user (A-5).
+      await import("@/lib/offline/snapshot").then((m) => m.clearOfflineCatalog()).catch(() => undefined);
       await logoutAction();
     });
   };

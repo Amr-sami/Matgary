@@ -153,6 +153,11 @@ const PUBLIC_PATHS = new Set<string>([
   // upstream check without a session cookie. Both routes are no-tenant.
   "/healthz",
   "/readyz",
+  // The offline service worker (public/sw.js: static, no data). Browsers may
+  // fetch a worker script without cookies, and a redirect to /login makes
+  // registration fail, so offline POS reload (audit 2026-12, A-5) never had
+  // a worker to serve the cached page. Exact match only.
+  "/sw.js",
   // Platform-admin Spec 03 — the suspended-tenant landing. Public so a
   // signed-in user whose tenant just got paused can read the message
   // (their session may be revoked before this redirect fires).
