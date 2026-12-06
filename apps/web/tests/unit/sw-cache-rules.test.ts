@@ -80,7 +80,7 @@ function makeSw(opts: { network: (req: Request) => Promise<Response>; session: (
   async function dispatch(url: string, init: { mode?: string; method?: string } = {}) {
     const req = new Request(`https://shop.test${url}`, { method: init.method ?? "GET" });
     Object.defineProperty(req, "mode", { value: init.mode ?? "cors" });
-    let responded: Promise<Response> | null = null;
+    let responded = null as Promise<Response> | null;
     const waits: Promise<unknown>[] = [];
     listeners.fetch({
       request: req,
@@ -90,7 +90,7 @@ function makeSw(opts: { network: (req: Request) => Promise<Response>; session: (
       waitUntil: (p: Promise<unknown>) => waits.push(p),
     });
     if (!responded) return null;
-    const res = await responded;
+    const res: Response = await (responded as Promise<Response>);
     await Promise.all(waits);
     return res;
   }
