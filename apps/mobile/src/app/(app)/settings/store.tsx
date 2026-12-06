@@ -26,6 +26,9 @@ import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
 import { SkeletonFormField } from "@/components/ui/skeleton";
 import { t } from "@/i18n";
+import { loyaltyRateRules } from "@/lib/field-rules";
+import { NUMBER_TEXT_MAX, numberFieldError, parseNumberField, sanitizeNumberField } from "@/lib/number-field";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 
 /**
  * Store info — the "Shop info" + "Loyalty programme" sections of the web
@@ -60,17 +63,12 @@ const pickDraft = (s: ShopSettings): Draft => ({
   loyaltyEgpPerPoint: s.loyaltyEgpPerPoint,
 });
 
-/**
- * "0.1" → 0.1; "" / garbage → 0. Deliberately does NOT clamp to the server
- * ceiling: the TextInput keeps the raw text, so a silent clamp would show
- * "150" while saving 100. Values above LOYALTY_*_MAX are flagged inline and
- * block Save instead (the web relies on the number input's own validation).
- */
-const parseRate = (raw: string) => {
-  const n = Number(raw.replace(/[^\d.]/g, ""));
-  if (!Number.isFinite(n) || n < 0) return 0;
-  return n;
-};
+// Loyalty rates go through the shared parser (the old [^\d.] strip turned
+// "٠٫٥" into 0 and dropped a "-" silently). Nothing is clamped or zeroed: a
+// bad value is flagged inline and blocks Save; the draft only takes a value
+// that parsed.
+const POINTS_RULES = loyaltyRateRules(settings.LOYALTY_POINTS_PER_EGP_MAX);
+const EGP_RULES = loyaltyRateRules(settings.LOYALTY_EGP_PER_POINT_MAX);
 
 export default function StoreSettingsScreen() {
   const qc = useQueryClient();
@@ -116,6 +114,7 @@ export default function StoreSettingsScreen() {
   const update = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((d) => (d ? { ...d, [key]: value } : d));
 
+  const once = useSingleFlight();
   const save = useMutation({
     mutationFn: async () => {
       if (!server || !draft) return;
@@ -171,9 +170,12 @@ export default function StoreSettingsScreen() {
   // Server ceilings (PATCH rejects anything above them). Checked regardless of
   // the toggle: a rate typed while loyalty was on is still sent after it is
   // switched off, so Save must stay blocked until it is fixed.
-  const pointsTooHigh = !!draft && draft.loyaltyPointsPerEgp > settings.LOYALTY_POINTS_PER_EGP_MAX;
-  const egpTooHigh = !!draft && draft.loyaltyEgpPerPoint > settings.LOYALTY_EGP_PER_POINT_MAX;
-  const rateInvalid = pointsTooHigh || egpTooHigh;
+  // The text fields hold what was typed; empty text is "not edited yet".
+  const pointsR = pointsText.trim() ? parseNumberField(pointsText, POINTS_RULES) : null;
+  const egpR = egpText.trim() ? parseNumberField(egpText, EGP_RULES) : null;
+  const pointsError = pointsR ? numberFieldError(pointsR, t) : null;
+  const egpError = egpR ? numberFieldError(egpR, t) : null;
+  const rateInvalid = pointsError !== null || egpError !== null;
 
   // Same worked example as the web: a 100 EGP invoice.
   const earned = draft ? Math.floor(100 * draft.loyaltyPointsPerEgp) : 0;
@@ -304,39 +306,35 @@ export default function StoreSettingsScreen() {
                 <Field
                   label={t("app.settingsPage.loyalty.pointsPerEgp")}
                   value={pointsText}
-                  onChangeText={(v) => {
+                  onChangeText={(raw) => {
+                    const v = sanitizeNumberField(raw, POINTS_RULES);
                     setPointsText(v);
-                    update("loyaltyPointsPerEgp", parseRate(v));
+                    const r = parseNumberField(v, POINTS_RULES);
+                    update("loyaltyPointsPerEgp", r.ok && r.value !== null ? r.value : 0);
                   }}
                   placeholder={t("app.settingsPage.loyalty.pointsPerEgpPlaceholder")}
                   keyboardType="decimal-pad"
+                  maxLength={NUMBER_TEXT_MAX}
+                  autoCorrect={false}
                   ltr
+                  error={pointsError}
                 />
-                {pointsTooHigh ? (
-                  <Text style={styles.fieldError}>
-                    {t("mobile.settings.loyaltyRateMax", {
-                      max: String(settings.LOYALTY_POINTS_PER_EGP_MAX),
-                    })}
-                  </Text>
-                ) : null}
                 <Field
                   label={t("app.settingsPage.loyalty.egpPerPoint")}
                   value={egpText}
-                  onChangeText={(v) => {
+                  onChangeText={(raw) => {
+                    const v = sanitizeNumberField(raw, EGP_RULES);
                     setEgpText(v);
-                    update("loyaltyEgpPerPoint", parseRate(v));
+                    const r = parseNumberField(v, EGP_RULES);
+                    update("loyaltyEgpPerPoint", r.ok && r.value !== null ? r.value : 0);
                   }}
                   placeholder={t("app.settingsPage.loyalty.egpPerPointPlaceholder")}
                   keyboardType="decimal-pad"
+                  maxLength={NUMBER_TEXT_MAX}
+                  autoCorrect={false}
                   ltr
+                  error={egpError}
                 />
-                {egpTooHigh ? (
-                  <Text style={styles.fieldError}>
-                    {t("mobile.settings.loyaltyRateMax", {
-                      max: String(settings.LOYALTY_EGP_PER_POINT_MAX),
-                    })}
-                  </Text>
-                ) : null}
 
                 <View style={styles.example}>
                   <Text style={styles.exampleLabel}>
@@ -387,7 +385,7 @@ export default function StoreSettingsScreen() {
                 label={t("app.settingsPage.save")}
                 disabled={!dirty || rateInvalid || save.isPending}
                 loading={save.isPending}
-                onPress={() => save.mutate()}
+                onPress={() => void once(() => save.mutateAsync())}
               />
             </View>
           </View>

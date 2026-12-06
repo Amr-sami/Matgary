@@ -109,3 +109,23 @@ test("fieldErrorsFromServer maps paths to form fields; the rest is kept", () => 
   assert.equal(byField.lines, "TOO_MANY_DECIMALS:2");
   assert.deepEqual(rest, ["INVALID"]);
 });
+
+test("a route keeping its own code (INVALID_REQUEST) but sending fields is still rendered per field", async () => {
+  const e = await failWith(400, {
+    error: "INVALID_REQUEST",
+    message: "The maximum is 60",
+    fields: [{ path: "label", code: "TOO_LONG", max: 60 }],
+  });
+  assert.equal(e.code, "INVALID_REQUEST");
+  assert.equal(e.message, "The maximum is 60");
+  assert.equal(e.isValidationContract, true);
+  assert.equal(validationErrorText(e, t), "TOO_LONG:60");
+});
+
+test("team username is now a 400 field error (was a 409 Arabic sentence) — both shapes handled", async () => {
+  const now = await failWith(400, { error: "VALIDATION_ERROR", message: "x", fields: [{ path: "username", code: "INVALID_FORMAT" }] });
+  assert.equal(now.fieldIssue("username")?.code, "INVALID_FORMAT");
+  const before = await failWith(409, { error: "اسم المستخدم مستخدم بالفعل" });
+  assert.equal(before.kind, "conflict");
+  assert.equal(before.fields.length, 0);
+});

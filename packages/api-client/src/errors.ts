@@ -117,7 +117,7 @@ export class ApiError extends Error {
 
   /** True for the shared 400 contract (VALIDATION_ERROR / INVALID_JSON). */
   get isValidationContract(): boolean {
-    return this.code !== null && VALIDATION_CODES.has(this.code);
+    return (this.code !== null && VALIDATION_CODES.has(this.code)) || this.fields.length > 0;
   }
 
   /** First issue whose path is `path` or starts with `path.`. */

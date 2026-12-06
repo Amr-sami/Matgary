@@ -55,10 +55,10 @@ export const RETURN_REASON_MAX = 500;
 
 // ---- Customer settle / partial pay (POST /api/sales/settle) ----
 /**
- * `amount positive max 10_000_000`. The sheets keep their explicit,
+ * `amount positive max 10_000_000` (≥ 0.01). The sheets keep their explicit,
  * announced clamp to the balance ("we won't credit the excess").
  */
-export const SETTLE_AMOUNT: NumberFieldRules = { kind: "money", max: 10_000_000 };
+export const SETTLE_AMOUNT: NumberFieldRules = { kind: "money", min: 0.01, max: 10_000_000 };
 
 // ---- Suppliers (POST/PATCH /api/suppliers) — phone stays free text (rule 14) ----
 export const SUPPLIER = {
@@ -130,3 +130,9 @@ export const PAYROLL = {
 
 /** POST/PATCH /api/tasks: title 1–200, description ≤ 2000. */
 export const TASK = { TITLE_MAX: 200, DESCRIPTION_MAX: 2000 } as const;
+
+// ---- Store settings (PATCH /api/settings) ----
+/** Loyalty rates: numeric(8,4), server 0–100 / 0–1000, ≤ 4 decimals. */
+export function loyaltyRateRules(max: number): NumberFieldRules {
+  return { kind: "decimal", decimals: 4, min: 0, max };
+}

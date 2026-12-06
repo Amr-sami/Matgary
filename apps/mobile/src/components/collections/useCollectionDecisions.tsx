@@ -11,6 +11,7 @@ import { ReopenSheet } from "@/components/collections/ReopenSheet";
 import { t } from "@/i18n";
 import { errorText } from "@/lib/errors";
 import { useOffline } from "@/stores/offline";
+import { validationErrorText } from "@/lib/server-validation";
 
 type Collection = collections.CollectionDTO;
 export type DecisionKind = "confirm" | "reject" | "reopen";
@@ -21,6 +22,11 @@ export type DecisionKind = "confirm" | "reject" | "reopen";
  * generic 403 copy, since SELF_CONFIRM_FORBIDDEN is a 403), else errorText().
  */
 export function collectionErrorText(e: unknown): string {
+  // INVALID_REQUEST with the contract's `fields`: the field's own sentence.
+  if (e instanceof ApiError && e.code === "INVALID_REQUEST") {
+    const contract = validationErrorText(e, t);
+    if (contract) return contract;
+  }
   const key = collectionErrorKey(e instanceof ApiError ? e.code : null);
   return key ? t(key) : errorText(e, t("app.collections.detail.actionFailed"));
 }

@@ -421,7 +421,10 @@ function readErrorMessage(payload: unknown): string | null {
   if (payload && typeof payload === "object" && "message" in payload) {
     const code = readErrorCode(payload);
     const value = (payload as { message: unknown }).message;
-    if (code && VALIDATION_CODES.has(code) && typeof value === "string" && value.trim()) return value;
+    // …and routes that keep their own code (collections' INVALID_REQUEST)
+    // but add the contract's message + fields.
+    const hasFields = Array.isArray((payload as { fields?: unknown }).fields);
+    if (code && (VALIDATION_CODES.has(code) || hasFields) && typeof value === "string" && value.trim()) return value;
   }
   return null;
 }

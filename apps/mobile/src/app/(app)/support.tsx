@@ -15,6 +15,8 @@ import { useSession } from "@/stores/session";
 import { colors, fonts, spacing } from "@/theme/tokens";
 import { RTL_TEXT } from "@/theme/rtl";
 import { t } from "@/i18n";
+import { textError } from "@/lib/text-rules";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 
 /**
  * Contact support, inside the app. Subject + message go to
@@ -38,6 +40,7 @@ export default function SupportScreen() {
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
 
+  const once = useSingleFlight();
   const send = useMutation({
     mutationFn: () =>
       api.request<{ ok: true }>("/api/support/contact", {
@@ -92,6 +95,7 @@ export default function SupportScreen() {
               onChangeText={setSubject}
               maxLength={150}
               returnKeyType="next"
+              error={subject.trim() ? textError(subject, { min: MIN_SUBJECT, max: 150 }, t) : null}
               testID="support-subject"
             />
             <Field
@@ -101,6 +105,7 @@ export default function SupportScreen() {
               onChangeText={setMessage}
               multiline
               maxLength={5000}
+              error={message.trim() ? textError(message, { min: MIN_MESSAGE, max: 5000 }, t) : null}
               testID="support-message"
             />
             <Text style={styles.hint}>{t("mobile.support.replyHint", { email })}</Text>
@@ -111,7 +116,7 @@ export default function SupportScreen() {
             ) : null}
             <Button
               label={t("mobile.support.send")}
-              onPress={() => send.mutate()}
+              onPress={() => void once(() => send.mutateAsync())}
               loading={send.isPending}
               disabled={!canSend}
               testID="support-send"

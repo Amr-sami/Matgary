@@ -28,10 +28,12 @@ const CONTRACT = new Set(["VALIDATION_ERROR", "INVALID_JSON"]);
  * then fall back to their existing copy).
  */
 export function validationErrorText(error: ValidationErrorLike, t: Translate): string | null {
+  const first = error.fields?.[0];
+  // A route that keeps its own code (collections' INVALID_REQUEST) but adds
+  // `fields` is rendered the same way.
+  if (first && error.code !== "INVALID_JSON") return validationIssueText(first, t);
   if (!error.code || !CONTRACT.has(error.code)) return null;
   if (error.code === "INVALID_JSON") return t("common.validation.INVALID_JSON");
-  const first = error.fields?.[0];
-  if (first) return validationIssueText(first, t);
   return error.message && error.message !== error.code ? error.message : t("common.validation.INVALID");
 }
 

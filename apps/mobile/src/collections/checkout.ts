@@ -466,12 +466,12 @@ export function asciiDigits(s: string): string {
   return normalizeDigits(s ?? "");
 }
 
-/** Cart transfer parts: `amount positive max 10_000_000` (sales/cart/route.ts). */
+/** Cart transfer parts: `amount positive (≥ 0.01) max 10_000_000` (sales/cart/route.ts). */
 export const TRANSFER_PART_MAX = 10_000_000;
 
 /** The shared money parse of a typed part amount (for the inline error). */
 export function parseAmountField(s: string): NumberParse {
-  return parseMoneyInput(s, { max: TRANSFER_PART_MAX });
+  return parseMoneyInput(s, { min: 0.01, max: TRANSFER_PART_MAX });
 }
 
 /**
