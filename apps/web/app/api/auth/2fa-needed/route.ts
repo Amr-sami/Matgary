@@ -38,6 +38,7 @@ export async function POST(req: NextRequest) {
   const rl = await rateLimit("auth.2fa_needed", ip, {
     limit: RL_LIMIT,
     windowSec: RL_WINDOW_SEC,
+    failClosed: true,
   });
   if (!rl.ok) {
     return NextResponse.json({ needsTotp: false });

@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ code: "invalid_code" }, { status: 400 });
   }
   const ip = requestIp(await headers());
-  const rl = await rateLimit("pwd.code.verify", ip, { limit: IP_LIMIT, windowSec: WINDOW_SEC });
+  const rl = await rateLimit("pwd.code.verify", ip, { limit: IP_LIMIT, windowSec: WINDOW_SEC, failClosed: true });
   if (!rl.ok) return NextResponse.json({ code: "rate_limited" }, { status: 429 });
 
   const res = await verifyResetCode(parsed.data.email, parsed.data.code);

@@ -54,7 +54,7 @@ export async function POST(req: Request) {
   const h = await headers();
   const ip = clientIp(h);
 
-  const byIp = await rateLimit("2fa.ip", ip, { limit: 10, windowSec: 900 });
+  const byIp = await rateLimit("2fa.ip", ip, { limit: 10, windowSec: 900, failClosed: true });
   if (!byIp.ok) {
     return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429 });
   }

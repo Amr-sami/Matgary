@@ -1,9 +1,11 @@
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { cacheDel, cacheGet, cacheSet, globalKey } from "@/lib/cache";
-import { isCacheEnabled } from "@/lib/redis";
+import { isCacheEnabled, redis } from "@/lib/redis";
+import { reserveTotpAttempt } from "@/lib/auth-throttle";
+import { isLegacyTotpSecret, openTotpSecret, sealTotpSecret } from "@/lib/totp-secret";
 import { findRecoveryCodeIndex, verifyTotp } from "@/lib/totp";
 import {
   CHALLENGE_TTL_SEC,
@@ -49,6 +51,10 @@ interface ChallengeRecord {
 
 function challengeKey(jti: string): string {
   return globalKey("auth", "2fa", jti);
+}
+
+function attemptsKey(jti: string): string {
+  return globalKey("auth", "2fa", jti, "n");
 }
 
 /**
@@ -97,13 +103,39 @@ export async function redeemTwoFactorChallenge(
   if (record) {
     // A record under this jti for another user cannot happen without a key
     // collision; refuse rather than reason about it.
-    if (record.userId !== claims.sub || record.attempts >= CHALLENGE_MAX_ATTEMPTS) {
+    if (record.userId !== claims.sub) {
       await cacheDel(key);
       return EXPIRED;
     }
   } else if (isCacheEnabled()) {
     // Consumed, dead, or past its TTL. (Without Redis there is no record to
     // miss — see the module note.)
+    return EXPIRED;
+  }
+
+  // SEC-15 / F-05 — per-USER second-factor budget, shared with the web
+  // credentials step (`auth.totp`), reserved atomically BEFORE the code is
+  // checked. Minting a fresh challenge (a correct password) or rotating IPs
+  // does not reset it. Fails closed on a Redis error.
+  const userAttempt = await reserveTotpAttempt(claims.sub);
+  if (!userAttempt.ok) return { ok: false, error: "INVALID_CODE", attemptsLeft: 0 };
+
+  // Per-challenge counter, atomic INCR before the check (the old
+  // read-then-write let parallel guesses share one count).
+  let attempts = 0;
+  if (redis) {
+    try {
+      attempts = await redis.incr(attemptsKey(claims.jti));
+      if (attempts === 1) await redis.expire(attemptsKey(claims.jti), CHALLENGE_TTL_SEC);
+    } catch {
+      return EXPIRED; // fail closed
+    }
+  } else {
+    // No direct client (cache layer only): count on the record itself.
+    attempts = (record?.attempts ?? 0) + 1;
+  }
+  if (attempts > CHALLENGE_MAX_ATTEMPTS) {
+    await cacheDel(key);
     return EXPIRED;
   }
 
@@ -128,36 +160,55 @@ export async function redeemTwoFactorChallenge(
     return EXPIRED;
   }
 
-  let passed = verifyTotp(code, u.totpSecret);
+  let passed = verifyTotp(code, openTotpSecret(u.totpSecret));
+  if (passed && isLegacyTotpSecret(u.totpSecret)) {
+    await db
+      .update(users)
+      .set({ totpSecret: sealTotpSecret(u.totpSecret) })
+      .where(eq(users.id, u.id));
+  }
   if (!passed) {
     const hashes = (u.recoveryCodesHash ?? []) as string[];
     const idx = await findRecoveryCodeIndex(code, hashes);
     if (idx >= 0) {
-      await db
+      // Single use even under concurrency: remove that exact hash, only if
+      // it is still there.
+      const used = hashes[idx];
+      const consumed = await db
         .update(users)
-        .set({ recoveryCodesHash: hashes.filter((_, i) => i !== idx) })
-        .where(eq(users.id, u.id));
-      passed = true;
+        .set({ recoveryCodesHash: sql`array_remove(${users.recoveryCodesHash}, ${used})` })
+        .where(and(eq(users.id, u.id), sql`${used} = ANY(${users.recoveryCodesHash})`))
+        .returning({ id: users.id });
+      passed = consumed.length > 0;
     }
   }
 
   if (!passed) {
-    const attempts = (record?.attempts ?? 0) + 1;
     const attemptsLeft = Math.max(0, CHALLENGE_MAX_ATTEMPTS - attempts);
     if (attemptsLeft === 0) {
       await cacheDel(key);
-    } else {
+    } else if (!redis && record) {
       // Keep the record's life pinned to the token's, not restarted per try.
-      // `exp` is whole seconds; rounding now UP keeps the record from ever
-      // outliving the token by the fractional part.
       const ttl = claims.exp - Math.ceil(Date.now() / 1000);
       await cacheSet(key, { userId: u.id, attempts }, Math.max(1, ttl));
     }
     return { ok: false, error: "INVALID_CODE", attemptsLeft };
   }
 
-  // One-shot: gone before the tokens exist, so a concurrent replay of the
-  // same challenge finds nothing.
-  await cacheDel(key);
+  // One-shot: the record is deleted atomically and only the request that
+  // actually deleted it wins, so a concurrent replay of the same challenge
+  // finds nothing.
+  if (redis) {
+    let deleted = 0;
+    try {
+      deleted = await redis.del(key);
+    } catch {
+      deleted = 0;
+    }
+    if (deleted === 0) return EXPIRED;
+  } else {
+    await cacheDel(key);
+  }
+  await userAttempt.release();
   return { ok: true, user: { id: u.id, email: u.email, name: u.name } };
 }

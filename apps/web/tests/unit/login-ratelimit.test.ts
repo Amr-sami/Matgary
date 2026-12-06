@@ -28,50 +28,40 @@ function at(needle: string): number {
   return i;
 }
 
+const throttle = readFileSync(
+  fileURLToPath(new URL("../../lib/auth-throttle.ts", import.meta.url)),
+  "utf8",
+);
+
+// SEC-15 superseded the M4 "peek, compare, consume on failure" shape: a peek
+// lets N concurrent requests all see an empty bucket. The attempt is now
+// RESERVED atomically before bcrypt and RELEASED after a correct password —
+// which keeps M4's property (honest sign-ins never spend the budget) without
+// the race. The behaviour under a real parallel burst is exercised in
+// auth-throttle-burst.test.ts; these pins keep the order of calls.
 describe("POST /api/v1/auth/login rate limits", () => {
-  it("D11: login.ip is 30 per 15 minutes; login.email stays 5", () => {
+  it("D11: login.ip is 30 per 15 minutes; per-account buckets live in lib/auth-throttle.ts", () => {
     expect(src).toContain("const LOGIN_IP_LIMIT = 30;");
-    expect(src).toContain("const LOGIN_EMAIL_LIMIT = 5;");
-    expect(src).toContain("const LOGIN_WINDOW_SEC = 15 * 60;");
-    // No literal buckets survive — the constants are the single source.
-    expect(src).not.toMatch(/rateLimit\("login\.ip",[^)]*limit:\s*10\b/);
-    expect(src).not.toMatch(/rateLimit\("login\.email",[^)]*limit:\s*5\b/);
+    expect(throttle).toContain("export const LOGIN_WINDOW_SEC = 15 * 60;");
+    expect(throttle).toContain("export const LOGIN_ACCOUNT_IP_LIMIT = 5;");
+    expect(throttle).toContain("export const LOGIN_ACCOUNT_LIMIT = 30;");
+    expect(throttle).toContain("failClosed: true");
   });
 
-  it("M4: both limiters PEEK (commit:false) before the password check", () => {
-    const ipPeek = at('rateLimit("login.ip", ip, {');
-    const ipBlock = src.slice(ipPeek, src.indexOf("});", ipPeek));
-    expect(ipBlock).toContain("commit: false");
-
-    const emailPeek = at('rateLimit("login.email", identifier, {');
-    const emailBlock = src.slice(emailPeek, src.indexOf("});", emailPeek));
-    expect(emailBlock).toContain("commit: false");
-
+  it("SEC-15: the attempt is reserved BEFORE the password check", () => {
+    const reserve = at("reserveLoginAttempt(identifier, ip, LOGIN_IP_LIMIT)");
     const compare = at("bcrypt.compare(body.password");
-    expect(ipPeek).toBeLessThan(compare);
-    expect(emailPeek).toBeLessThan(compare);
+    expect(reserve).toBeLessThan(compare);
+    expect(src).not.toContain("commit: false");
+    expect(src).not.toContain("rateLimitConsume(");
   });
 
-  it("M4: rateLimitConsume for both buckets runs only inside the failed-password branch", () => {
-    expect(src).toContain('import { rateLimit, rateLimitConsume } from "@/lib/ratelimit";');
+  it("M4: only a correct password releases the reserved slots", () => {
     const failBranch = at("if (!user || !ok) {");
     const failEnd = src.indexOf("}", src.indexOf("status: 401", failBranch));
-    const branch = src.slice(failBranch, failEnd);
-    expect(branch).toContain('rateLimitConsume("login.ip", ip,');
-    expect(branch).toContain('rateLimitConsume("login.email", identifier,');
-    expect(branch).toContain("INVALID_CREDENTIALS");
-    // Exactly two consumes in the whole file, both in that branch.
-    expect(src.match(/rateLimitConsume\(/g)?.length).toBe(2);
-    // The consume awaits before the 401 is returned.
-    expect(branch.indexOf("rateLimitConsume")).toBeLessThan(branch.indexOf("status: 401"));
-  });
-
-  it("a successful password never consumes a bucket", () => {
-    const failBranch = at("if (!user || !ok) {");
-    const afterFail = src.slice(src.indexOf("status: 401", failBranch));
-    expect(afterFail).not.toContain("rateLimitConsume(");
-    // And nothing consumes before the compare either.
-    const beforeCompare = src.slice(0, at("bcrypt.compare(body.password"));
-    expect(beforeCompare.replace(/import[^\n]*\n/g, "")).not.toContain("rateLimitConsume(");
+    expect(src.slice(failBranch, failEnd)).not.toContain("release()");
+    const release = at("await attempt.release();");
+    expect(release).toBeGreaterThan(failEnd);
+    expect(src.match(/attempt\.release\(\)/g)?.length).toBe(1);
   });
 });

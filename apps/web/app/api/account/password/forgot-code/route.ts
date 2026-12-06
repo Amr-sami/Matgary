@@ -38,14 +38,14 @@ export async function POST(req: NextRequest) {
   const email = parsed.data.email.trim().toLowerCase();
 
   const ip = requestIp(await headers());
-  const ipRl = await rateLimit("pwd.code", ip, { limit: IP_LIMIT, windowSec: WINDOW_SEC });
+  const ipRl = await rateLimit("pwd.code", ip, { limit: IP_LIMIT, windowSec: WINDOW_SEC, failClosed: true });
   if (!ipRl.ok) return NextResponse.json({ ok: true });
   const emailHash = crypto.createHash("sha256").update(email).digest("hex");
-  const cooldown = await rateLimit("pwd.code.email.cool", emailHash, { limit: 1, windowSec: EMAIL_COOLDOWN_SEC });
+  const cooldown = await rateLimit("pwd.code.email.cool", emailHash, { limit: 1, windowSec: EMAIL_COOLDOWN_SEC, failClosed: true });
   if (!cooldown.ok) return NextResponse.json({ ok: true });
-  const emailRl = await rateLimit("pwd.code.email", emailHash, { limit: EMAIL_LIMIT, windowSec: WINDOW_SEC });
+  const emailRl = await rateLimit("pwd.code.email", emailHash, { limit: EMAIL_LIMIT, windowSec: WINDOW_SEC, failClosed: true });
   if (!emailRl.ok) return NextResponse.json({ ok: true });
-  const dailyRl = await rateLimit("pwd.code.email.day", emailHash, { limit: EMAIL_DAILY_LIMIT, windowSec: 24 * 60 * 60 });
+  const dailyRl = await rateLimit("pwd.code.email.day", emailHash, { limit: EMAIL_DAILY_LIMIT, windowSec: 24 * 60 * 60, failClosed: true });
   if (!dailyRl.ok) return NextResponse.json({ ok: true });
 
   const issued = await issueResetCode(email);

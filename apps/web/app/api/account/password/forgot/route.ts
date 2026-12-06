@@ -49,6 +49,7 @@ export async function POST(req: NextRequest) {
   const ipRl = await rateLimit("pwd.forgot", ip, {
     limit: FORGOT_LIMIT,
     windowSec: FORGOT_WINDOW_SEC,
+    failClosed: true,
   });
   if (!ipRl.ok) {
     return NextResponse.json({ ok: true });
@@ -61,6 +62,7 @@ export async function POST(req: NextRequest) {
   const emailRl = await rateLimit("pwd.forgot.email", hashEmail(email), {
     limit: FORGOT_EMAIL_LIMIT,
     windowSec: FORGOT_EMAIL_WINDOW_SEC,
+    failClosed: true,
   });
   if (!emailRl.ok) {
     return NextResponse.json({ ok: true });
