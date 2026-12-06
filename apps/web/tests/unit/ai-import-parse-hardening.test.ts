@@ -238,7 +238,7 @@ describe("size limits", () => {
 /** Rewrite xl/worksheets/sheet1.xml inside an xlsx written by SheetJS. */
 function withSheetXml(xlsx: Buffer, edit: (xml: string) => string): Buffer {
   const cfb = XLSX.CFB.read(xlsx, { type: "buffer" });
-  const idx = cfb.FullPaths.findIndex((p) => p.endsWith("xl/worksheets/sheet1.xml"));
+  const idx = cfb.FullPaths.findIndex((p: string) => p.endsWith("xl/worksheets/sheet1.xml"));
   const entry = cfb.FileIndex[idx]!;
   const content = Buffer.from(edit(Buffer.from(entry.content as Uint8Array).toString("utf8")));
   entry.content = content;
