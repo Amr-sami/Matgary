@@ -179,7 +179,15 @@ function SalesPageInner() {
     if (page !== 1) params.set("p", String(page));
     if (pageSize !== 50) params.set("ps", String(pageSize));
     const qs = params.toString();
-    router.replace(qs ? `/sales?${qs}` : "/sales", { scroll: false });
+    // Shallow URL sync (native history API, which the Next router tracks).
+    // router.replace() re-fetched the RSC payload on every mount; offline
+    // that fetch fails, Next falls back to a full navigation, the service
+    // worker serves the cached POS shell again and the page reloaded in a
+    // loop (~11 navigations/s). Only write when the URL actually differs.
+    const next = qs ? `/sales?${qs}` : "/sales";
+    if (`${window.location.pathname}${window.location.search}` !== next) {
+      window.history.replaceState(window.history.state, "", next);
+    }
   }, [
     selectedCategory,
     selectedGender,
