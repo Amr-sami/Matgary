@@ -25,6 +25,8 @@
 import { and, eq, ilike, or, sql } from "drizzle-orm";
 
 import { withTenant } from "@/lib/db";
+import { moneyVisibility } from "@/lib/finance/visibility";
+import { can } from "@/lib/permissions";
 import { suppliers, tenantMembers, users } from "@/lib/db/schema";
 import {
   computeDeadStockProducts,
@@ -276,6 +278,12 @@ export const getShopPulse: Tool = {
       typeof args.window_days === "number" && args.window_days >= 7
         ? Math.floor(args.window_days)
         : 60;
+    // Second review M-3: valuation at cost and the dead-stock "tied-up value"
+    // (Σ qty × cost) are unit-cost figures. redactToolResult strips cost KEYS
+    // only, so a number inside message text would survive it — without
+    // view_cost those figures are never computed, put in a message, or used
+    // to pick a severity.
+    const seesCostHere = moneyVisibility(ctx).cost;
 
     // Run the sub-queries in parallel — they're all independent, tenant-scoped,
     // and read-only. This keeps the one-tool-call user experience snappy.
@@ -310,7 +318,7 @@ export const getShopPulse: Tool = {
         thresholdDays: windowDays,
         limit: 25,
       }),
-      computeInventoryValue(ctx.tenantId, {}),
+      seesCostHere ? computeInventoryValue(ctx.tenantId, {}) : Promise.resolve(null),
       (async () => {
         const now = new Date();
         const start = new Date(now);
@@ -351,12 +359,23 @@ export const getShopPulse: Tool = {
     }
 
     if (dead.rows.length > 0) {
+      const baseAr = `${dead.totalCount} منتج مش بيتحرك من ${windowDays} يوم (${dead.neverSoldCount} عمرهم ما اتباعوا).`;
+      const baseEn = `${dead.totalCount} products unsold for ${windowDays}+ days (${dead.neverSoldCount} never sold).`;
       signals.push({
         key: "dead_stock",
-        severity: dead.tiedUpValue >= 10_000 ? "high" : "attention",
+        // Without view_cost the severity cannot depend on a cost figure.
+        severity: seesCostHere
+          ? dead.tiedUpValue >= 10_000
+            ? "high"
+            : "attention"
+          : "attention",
         count: dead.totalCount,
-        message_ar: `${dead.totalCount} منتج مش بيتحرك من ${windowDays} يوم (${dead.neverSoldCount} عمرهم ما اتباعوا). قيمة البضاعة النايمة ≈ ${dead.tiedUpValue.toLocaleString("en-US")} جنيه.`,
-        message_en: `${dead.totalCount} products unsold for ${windowDays}+ days (${dead.neverSoldCount} never sold). Tied-up value ≈ EGP ${dead.tiedUpValue.toLocaleString("en-US")}.`,
+        message_ar: seesCostHere
+          ? `${baseAr} قيمة البضاعة النايمة ≈ ${dead.tiedUpValue.toLocaleString("en-US")} جنيه.`
+          : baseAr,
+        message_en: seesCostHere
+          ? `${baseEn} Tied-up value ≈ EGP ${dead.tiedUpValue.toLocaleString("en-US")}.`
+          : baseEn,
         examples: dead.rows.slice(0, 5).map((r) => ({
           productId: r.productId,
           productName: r.productName,
@@ -385,7 +404,10 @@ export const getShopPulse: Tool = {
       });
     }
 
-    if (inactive.count > 0) {
+    // Same sweep: each signal stays behind the permission its drill-down
+    // tool needs (customer lifetime value → view_customers; supplier
+    // payable → view_suppliers), not just view_insights.
+    if (inactive.count > 0 && can(ctx, "view_customers")) {
       signals.push({
         key: "inactive_customers",
         severity: inactive.count >= 10 ? "attention" : "info",
@@ -404,7 +426,9 @@ export const getShopPulse: Tool = {
 
     // Supplier payable (sum of balances across every supplier) — served from
     // the authoritative `suppliers.balance` column.
-    const payable = await withTenant(ctx.tenantId, async (tx) => {
+    const payable = !can(ctx, "view_suppliers")
+      ? { total: 0, suppliersOwed: 0 }
+      : await withTenant(ctx.tenantId, async (tx) => {
       const [row] = await tx
         .select({
           total: sql<string>`coalesce(sum(${suppliers.balance}), 0)::text`,
@@ -453,7 +477,7 @@ export const getShopPulse: Tool = {
     // Report inventory value as an 'info' signal even when nothing's wrong —
     // the Agent can decide whether to mention it depending on the user's
     // exact ask.
-    signals.push({
+    if (inventorySnapshot) signals.push({
       key: "inventory_value",
       severity: "info",
       count: inventorySnapshot.productCount,
