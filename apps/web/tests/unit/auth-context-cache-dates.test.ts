@@ -22,7 +22,14 @@ vi.mock("@/lib/cache", () => ({
     return JSON.parse(cached as string);
   }),
   cacheBustPrefix: vi.fn(async () => {}),
-  cacheGet: vi.fn(async () => null),
+  // The user-context loader reads the cache with cacheGet (SEC-14 refill-race
+  // guard): a hit on the context key is the JSON round trip, exactly what
+  // Redis hands back; bust stamps are absent.
+  cacheGet: vi.fn(async (key: string) =>
+    cached !== null && key.startsWith("g:userctx:") && !key.startsWith("g:userctx:bust:")
+      ? JSON.parse(cached as string)
+      : null,
+  ),
   cacheSet: vi.fn(async () => {}),
   cacheDel: vi.fn(async () => {}),
   globalKey: (...parts: (string | number)[]) => ["g", ...parts.map(String)].join(":"),
@@ -59,7 +66,7 @@ describe("resolveTenantContext on a cache hit (B2)", () => {
       isDemo: false,
     });
     const ctx = await resolveTenantContext("u1");
-    expect(vi.mocked(cache.cacheRemember)).toHaveBeenCalled();
+    expect(vi.mocked(cache.cacheGet)).toHaveBeenCalledWith("g:userctx:u1");
     expect(ctx.tenantSuspendedAt).toBeInstanceOf(Date);
     expect(ctx.tenantSuspendedAt?.toISOString()).toBe(SUSPENDED_AT.toISOString());
     expect(ctx.tenantSuspendedReason).toBe("unpaid");
