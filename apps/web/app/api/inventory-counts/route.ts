@@ -21,11 +21,12 @@ import {
   type CountStatus,
 } from "@/lib/repo/inventory-counts";
 import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 const createSchema = z.object({
   scope: z.object({
     kind: z.enum(["all", "category", "brand"]),
-    value: z.string().nullable().optional(),
+    value: zText(120).nullable().optional(), // category id / brand name; bounded
   }),
 });
 
