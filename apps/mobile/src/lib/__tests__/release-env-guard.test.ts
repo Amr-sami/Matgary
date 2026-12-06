@@ -68,11 +68,27 @@ test("preview / production EAS builds are release bundles; the development profi
 });
 
 test("the local escape hatch never applies on EAS or for preview/production channels", () => {
-  const bad = { NODE_ENV: "production", EXPO_PUBLIC_DEV_PASSWORD: SECRET, EXPO_PUBLIC_API_URL: "https://x.test", STORO_ALLOW_DEV_ENV_IN_RELEASE: "1" };
-  assert.doesNotThrow(() => guard.assertReleaseEnv(bad));
-  assert.throws(() => guard.assertReleaseEnv({ ...bad, EAS_BUILD: "true", EAS_BUILD_PROFILE: "production" }));
-  assert.throws(() => guard.assertReleaseEnv({ ...bad, EAS_UPDATE_CHANNEL: "production" }));
-  assert.throws(() => guard.assertReleaseEnv({ ...bad, STORO_UPDATE_CHANNEL: "preview" }));
+  const localHttp = { NODE_ENV: "production", EXPO_PUBLIC_API_URL: "http://192.168.1.5:3000", STORO_ALLOW_DEV_ENV_IN_RELEASE: "1", STORO_UPDATE_CHANNEL: "local" };
+  assert.doesNotThrow(() => guard.assertReleaseEnv(localHttp));
+  assert.throws(() => guard.assertReleaseEnv({ ...localHttp, EAS_BUILD: "true", EAS_BUILD_PROFILE: "production" }));
+  assert.throws(() => guard.assertReleaseEnv({ ...localHttp, EAS_UPDATE_CHANNEL: "production" }));
+  assert.throws(() => guard.assertReleaseEnv({ ...localHttp, STORO_UPDATE_CHANNEL: "preview" }));
+});
+
+test("L-D4: the escape hatch fails closed — no declared dev channel, or dev credentials, are refused", () => {
+  const hatch = { NODE_ENV: "production", EXPO_PUBLIC_API_URL: "http://192.168.1.5:3000", STORO_ALLOW_DEV_ENV_IN_RELEASE: "1" };
+  // Channel env vars are optional in `eas update`: a missing one is not "safe".
+  assert.throws(() => guard.assertReleaseEnv(hatch));
+  assert.throws(() => guard.assertReleaseEnv({ ...hatch, STORO_UPDATE_CHANNEL: "" }));
+  assert.throws(() => guard.assertReleaseEnv({ ...hatch, STORO_UPDATE_CHANNEL: "local", EAS_BUILD_PROFILE: "staging" }));
+  // Dev credentials are never waived, even on a declared local channel.
+  assert.throws(
+    () => guard.assertReleaseEnv({ ...hatch, STORO_UPDATE_CHANNEL: "local", EXPO_PUBLIC_DEV_PASSWORD: SECRET }),
+    (e: Error) => !e.message.includes(SECRET),
+  );
+  assert.throws(() =>
+    guard.assertReleaseEnv({ NODE_ENV: "production", EXPO_PUBLIC_API_URL: "https://x.test", EXPO_PUBLIC_DEV_PASSWORD: SECRET, STORO_ALLOW_DEV_ENV_IN_RELEASE: "1", STORO_UPDATE_CHANNEL: "local" }),
+  );
 });
 
 test("app.config.ts runs the guard before building the config", () => {
