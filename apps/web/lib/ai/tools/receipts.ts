@@ -68,7 +68,8 @@ export const previewUpdateReceiptSettings: Tool = {
   name: "preview_update_receipt_settings",
   description:
     "PREVIEW a change to the store's receipt-identity settings (slogan, address, tax registration/card, return policy, reference prefix, per-row show/hide). Writes nothing; returns a confirmation block the user taps to execute. Changes take effect on the NEXT printed/shared receipt; historical sales are not revalued.",
-  requiredPermission: "view_settings",
+  // L-C7: same gate as PATCH /api/settings (the REST write path).
+  requiredPermission: "manage_whatsapp",
   parameters: {
     type: "object",
     properties: {
