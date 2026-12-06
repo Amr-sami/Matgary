@@ -150,7 +150,14 @@ export async function listPayrollMonth(
 ): Promise<PayrollRegisterRow[]> {
   const { periodStart: ps, periodEnd: pe } = normalizeMonth(periodStart);
 
-  return withTenant(tenantId, async (tx) => {
+  // Audit 2026-12 follow-up: read the members and live rows in one short
+  // transaction, then compute OUTSIDE it. computePayrollForEmployee opens its
+  // own transaction; calling it while this one was still open held one pooled
+  // connection while waiting for a second, so 10 concurrent register loads
+  // deadlocked the whole process's pool (tests/unit/payroll-pool-deadlock-repo).
+  // Both are read-only READ COMMITTED transactions, so every statement sees
+  // the same committed data as before; the compute is untouched.
+  const loaded = await withTenant(tenantId, async (tx) => {
     // Every tenant member. Membership is the gate for "gets a sheet".
     const memberRows = await tx
       .select({
@@ -164,7 +171,7 @@ export async function listPayrollMonth(
       .where(eq(tenantMembers.tenantId, tenantId))
       .orderBy(sql`coalesce(${tenantMembers.displayName}, ${users.name}) asc`);
 
-    if (memberRows.length === 0) return [];
+    if (memberRows.length === 0) return null;
 
     const memberIds = memberRows.map((m) => m.userId);
 
@@ -181,28 +188,30 @@ export async function listPayrollMonth(
           sql`${payrollPeriods.status} <> 'voided'`,
         ),
       );
-    const byEmployee = new Map(liveRows.map((r) => [r.employeeId, r]));
-
-    // Compute live snapshots sequentially (small N; per-employee read).
-    const out: PayrollRegisterRow[] = [];
-    for (const m of memberRows) {
-      const row = byEmployee.get(m.userId) ?? null;
-      const live = await computePayrollForEmployee(tenantId, m.userId, ps, pe);
-      out.push(
-        rowToView({
-          row,
-          liveSnapshot: live.snapshot,
-          liveComp: live.compensationSnapshot,
-          employeeId: m.userId,
-          employeeName: m.displayName ?? m.userName,
-          role: m.role,
-          periodStart: ps,
-          periodEnd: pe,
-        }),
-      );
-    }
-    return out;
+    return { memberRows, byEmployee: new Map(liveRows.map((r) => [r.employeeId, r])) };
   });
+  if (!loaded) return [];
+  const { memberRows, byEmployee } = loaded;
+
+  // Compute live snapshots sequentially (small N; per-employee read).
+  const out: PayrollRegisterRow[] = [];
+  for (const m of memberRows) {
+    const row = byEmployee.get(m.userId) ?? null;
+    const live = await computePayrollForEmployee(tenantId, m.userId, ps, pe);
+    out.push(
+      rowToView({
+        row,
+        liveSnapshot: live.snapshot,
+        liveComp: live.compensationSnapshot,
+        employeeId: m.userId,
+        employeeName: m.displayName ?? m.userName,
+        role: m.role,
+        periodStart: ps,
+        periodEnd: pe,
+      }),
+    );
+  }
+  return out;
 }
 
 export async function getEmployeePayrollMonth(
@@ -212,7 +221,8 @@ export async function getEmployeePayrollMonth(
 ): Promise<PayrollSheetView | null> {
   const { periodStart: ps, periodEnd: pe } = normalizeMonth(periodStart);
 
-  return withTenant(tenantId, async (tx) => {
+  // Same as listPayrollMonth: no compute while this transaction is open.
+  const loaded = await withTenant(tenantId, async (tx) => {
     const memberRows = await tx
       .select({
         displayName: tenantMembers.displayName,
@@ -240,19 +250,22 @@ export async function getEmployeePayrollMonth(
         ),
       )
       .limit(1);
+    return { member, row: row ?? null };
+  });
+  if (!loaded) return null;
+  const { member, row } = loaded;
 
-    const live = await computePayrollForEmployee(tenantId, employeeId, ps, pe);
+  const live = await computePayrollForEmployee(tenantId, employeeId, ps, pe);
 
-    return rowToView({
-      row: row ?? null,
-      liveSnapshot: live.snapshot,
-      liveComp: live.compensationSnapshot,
-      employeeId,
-      employeeName: member.displayName ?? member.userName,
-      role: member.role,
-      periodStart: ps,
-      periodEnd: pe,
-    });
+  return rowToView({
+    row,
+    liveSnapshot: live.snapshot,
+    liveComp: live.compensationSnapshot,
+    employeeId,
+    employeeName: member.displayName ?? member.userName,
+    role: member.role,
+    periodStart: ps,
+    periodEnd: pe,
   });
 }
 
