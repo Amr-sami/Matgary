@@ -427,17 +427,25 @@ export async function resetOwnerPassword(
 
   const temporaryPassword = generateTemporaryPassword();
   const hash = await bcrypt.hash(temporaryPassword, 12);
-  const newTokenVersion = owner.tokenVersion + 1;
 
+  // L-A5 — the bump is an atomic `token_version + 1` read back with
+  // RETURNING. The old read-then-set (the owner row read before
+  // the bcrypt above) could write the SAME value a concurrent self-bump by
+  // the owner had already reached, leaving the session minted under it valid
+  // after the reset.
   await db.transaction(async (tx) => {
-    await tx
+    const [bumped] = await tx
       .update(users)
       .set({
         passwordHash: hash,
         mustChangePassword: true,
-        tokenVersion: newTokenVersion,
+        tokenVersion: sql`${users.tokenVersion} + 1`,
       })
-      .where(eq(users.id, owner.userId));
+      .where(eq(users.id, owner.userId))
+      .returning({ tokenVersion: users.tokenVersion });
+    if (!bumped) {
+      throw new TenantActionError("OWNER_NOT_FOUND", "Owner not found", 404);
+    }
 
     await tx.delete(sessions).where(eq(sessions.userId, owner.userId));
     await tx.delete(authDevices).where(eq(authDevices.userId, owner.userId));
@@ -456,12 +464,12 @@ export async function resetOwnerPassword(
       beforeJsonb: {
         tenantId,
         ownerEmail: owner.email,
-        tokenVersion: owner.tokenVersion,
+        tokenVersion: bumped.tokenVersion - 1,
       },
       afterJsonb: {
         tenantId,
         ownerEmail: owner.email,
-        tokenVersion: newTokenVersion,
+        tokenVersion: bumped.tokenVersion,
         mustChangePassword: true,
       },
     });

@@ -191,3 +191,41 @@ describe("resetOwnerPassword — security end-to-end", () => {
     expect(asText).toContain("mustChangePassword");
   }, 20_000);
 });
+
+describe("L-A5 — the token_version bump is atomic", () => {
+  it("a self-bump racing the reset is not swallowed (start + 2, not start + 1)", async () => {
+    const db = getAdminDb();
+    const before = await row<{ token_version: number }>(db.execute(sql`
+      SELECT token_version FROM users WHERE id = ${OWNER_ID}
+    `));
+    const start = Number(before!.token_version);
+    // The reset reads the owner, then spends ~100 ms+ in bcrypt(12) before
+    // its UPDATE. A concurrent "sign out everywhere" by the owner lands in
+    // that gap. With the old read-then-set both writes produced start + 1,
+    // so a session minted under start + 1 stayed valid after the reset.
+    // Deterministic interleaving: the concurrent bump runs inside the reset's
+    // bcrypt step — after it read the owner, before it writes.
+    const realHash = bcrypt.hash.bind(bcrypt);
+    const spy = vi.spyOn(bcrypt, "hash").mockImplementationOnce((async (pw: string, rounds: number) => {
+      await db.execute(sql`UPDATE users SET token_version = token_version + 1 WHERE id = ${OWNER_ID}`);
+      return realHash(pw, rounds);
+    }) as never);
+    try {
+      await resetOwnerPassword(ADMIN_ID, TENANT_ID, { ip: null, userAgent: "race" });
+    } finally {
+      spy.mockRestore();
+    }
+    const after = await row<{ token_version: number }>(db.execute(sql`
+      SELECT token_version FROM users WHERE id = ${OWNER_ID}
+    `));
+    expect(Number(after!.token_version)).toBe(start + 2);
+  }, 20_000);
+
+  it("source: no read-then-set of tokenVersion remains", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("../../lib/admin/tenant-actions.ts", import.meta.url), "utf8");
+    expect(src).not.toMatch(/owner\.tokenVersion\s*\+\s*1/);
+    expect(src).toContain("${users.tokenVersion} + 1");
+  });
+});
+
