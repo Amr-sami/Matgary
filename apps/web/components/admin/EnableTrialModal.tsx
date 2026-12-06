@@ -1,9 +1,12 @@
 "use client";
 
+import { NumberInput } from "@/components/ui/NumberInput";
+import { numberFieldValue } from "@/lib/forms/number-field";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { TRIAL_DAYS_SPEC } from "@/components/admin/trial-fields";
 import { useMemo, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 
 /**
@@ -39,14 +42,15 @@ export function EnableTrialModal({
   const [submitting, setSubmitting] = useState(false);
 
   const previewDate = useMemo(() => {
-    const n = Number(days);
-    if (!Number.isFinite(n) || n < 1 || n > 90) return null;
+    const n = numberFieldValue(days, TRIAL_DAYS_SPEC);
+    if (n == null) return null;
     return new Date(Date.now() + n * 24 * 60 * 60 * 1000);
   }, [days]);
 
   const submit = async () => {
-    const n = Number(days);
-    if (!Number.isInteger(n) || n < 1 || n > 90) {
+    if (submitting) return;
+    const n = numberFieldValue(days, TRIAL_DAYS_SPEC);
+    if (n == null) {
       onError(t.errorInvalidDays);
       return;
     }
@@ -59,7 +63,7 @@ export function EnableTrialModal({
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
-        onError(j.error || t.errorGeneric);
+        onError(apiErrorMessage(j, t.errorGeneric));
         return;
       }
       await onSuccess();
@@ -82,7 +86,7 @@ export function EnableTrialModal({
               type="button"
               onClick={() => setDays(String(d))}
               className={`px-3 py-1.5 rounded-lg text-sm transition-colors ${
-                Number(days) === d
+                numberFieldValue(days, TRIAL_DAYS_SPEC) === d
                   ? "bg-accent text-white"
                   : "bg-white border border-border text-text-secondary hover:border-accent"
               }`}
@@ -91,13 +95,12 @@ export function EnableTrialModal({
             </button>
           ))}
         </div>
-        <Input
+        <NumberInput
+          id="trial-days"
           label={t.daysLabel}
-          type="number"
-          min={1}
-          max={90}
+          spec={TRIAL_DAYS_SPEC}
           value={days}
-          onChange={(e) => setDays(e.target.value)}
+          onValueChange={setDays}
         />
         {previewDate && (
           <div className="bg-bg-main/40 rounded-lg p-3 text-xs">

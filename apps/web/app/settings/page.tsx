@@ -22,6 +22,12 @@ import {
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { parseNumberField, numberToField } from "@/lib/forms/number-field";
+import { EGP_PER_POINT_SPEC, POINTS_PER_EGP_SPEC, SETTINGS_TEXT_MAX } from "@/components/settings/settings-fields";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { SHOP_NAME_MAX, SHOP_PHONE_MAX } from "@matgary/api-client/endpoints/settings";
 import { Toast } from "@/components/ui/Toast";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { useSettings } from "@/components/settings-context";
@@ -192,6 +198,11 @@ function SettingsPageInner() {
   const { refresh: refreshGlobalSettings } = useSettings();
   const [draft, setDraft] = useState<ShopSettings>(settings);
   const [busy, setBusy] = useState(false);
+  const saveLock = useSubmitLock();
+  // Loyalty rates are typed as text (Arabic digits, no blank → 0); the
+  // draft only takes a value once it parses.
+  const [pointsPerEgpText, setPointsPerEgpText] = useState(numberToField(settings.loyaltyPointsPerEgp));
+  const [egpPerPointText, setEgpPerPointText] = useState(numberToField(settings.loyaltyEgpPerPoint));
   const [testing, setTesting] = useState(false);
   const [testPhone, setTestPhone] = useState("");
   const [cloudTesting, setCloudTesting] = useState(false);
@@ -247,7 +258,7 @@ function SettingsPageInner() {
       } else {
         setToast({
           type: "error",
-          message: json?.reason || json?.error || `HTTP ${res.status}`,
+          message: json?.reason || apiErrorMessage(json, `HTTP ${res.status}`),
         });
       }
     } finally {
@@ -325,7 +336,7 @@ function SettingsPageInner() {
       } else {
         setToast({
           type: "error",
-          message: json?.error || `HTTP ${res.status}`,
+          message: apiErrorMessage(json, `HTTP ${res.status}`),
         });
       }
     } finally {
@@ -343,7 +354,7 @@ function SettingsPageInner() {
         setToast({ type: "success", message: t.toast.disconnected });
         await refreshConnection();
       } else {
-        setToast({ type: "error", message: json?.error || t.toast.disconnectFailed });
+        setToast({ type: "error", message: apiErrorMessage(json, t.toast.disconnectFailed) });
       }
     } finally {
       setDisconnecting(false);
@@ -352,16 +363,30 @@ function SettingsPageInner() {
 
   // Sync draft when remote settings load
   useEffect(() => {
-    if (!loading) setDraft(settings);
+    if (!loading) {
+      setDraft(settings);
+      setPointsPerEgpText(numberToField(settings.loyaltyPointsPerEgp));
+      setEgpPerPointText(numberToField(settings.loyaltyEgpPerPoint));
+    }
   }, [loading, settings]);
 
   const update = <K extends keyof ShopSettings>(key: K, value: ShopSettings[K]) =>
     setDraft((prev) => ({ ...prev, [key]: value }));
 
-  const dirty = !isEqualSettings(draft, settings);
+  const loyaltyInvalid =
+    draft.loyaltyEnabled &&
+    (!parseNumberField(pointsPerEgpText, POINTS_PER_EGP_SPEC).ok ||
+      !parseNumberField(egpPerPointText, EGP_PER_POINT_SPEC).ok);
+  const [showLoyaltyErrors, setShowLoyaltyErrors] = useState(false);
+  const dirty = !isEqualSettings(draft, settings) || loyaltyInvalid;
 
-  const handleSave = async () => {
+  const handleSave = () => saveLock.run(async () => {
     if (!dirty) return;
+    if (loyaltyInvalid) {
+      setShowLoyaltyErrors(true);
+      setToast({ type: "error", message: dict.common.forms.fixErrors });
+      return;
+    }
     setBusy(true);
     try {
       await saveSettings(draft);
@@ -372,7 +397,7 @@ function SettingsPageInner() {
     } finally {
       setBusy(false);
     }
-  };
+  });
 
   const handleResetTemplate = () => {
     update("messageTemplate", DEFAULT_TEMPLATE);
@@ -592,26 +617,30 @@ function SettingsPageInner() {
           {draft.loyaltyEnabled && (
             <>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <Input
+                <NumberInput
+                  id="loyalty-points-per-egp"
                   label={t.loyalty.pointsPerEgp}
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={String(draft.loyaltyPointsPerEgp)}
-                  onChange={(e) =>
-                    update("loyaltyPointsPerEgp", Number(e.target.value) || 0)
-                  }
+                  spec={POINTS_PER_EGP_SPEC}
+                  showError={showLoyaltyErrors}
+                  value={pointsPerEgpText}
+                  onValueChange={(v) => {
+                    setPointsPerEgpText(v);
+                    const r = parseNumberField(v, POINTS_PER_EGP_SPEC);
+                    if (r.ok && r.value !== null) update("loyaltyPointsPerEgp", r.value);
+                  }}
                   placeholder={t.loyalty.pointsPerEgpPlaceholder}
                 />
-                <Input
+                <NumberInput
+                  id="loyalty-egp-per-point"
                   label={t.loyalty.egpPerPoint}
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={String(draft.loyaltyEgpPerPoint)}
-                  onChange={(e) =>
-                    update("loyaltyEgpPerPoint", Number(e.target.value) || 0)
-                  }
+                  spec={EGP_PER_POINT_SPEC}
+                  showError={showLoyaltyErrors}
+                  value={egpPerPointText}
+                  onValueChange={(v) => {
+                    setEgpPerPointText(v);
+                    const r = parseNumberField(v, EGP_PER_POINT_SPEC);
+                    if (r.ok && r.value !== null) update("loyaltyEgpPerPoint", r.value);
+                  }}
                   placeholder={t.loyalty.egpPerPointPlaceholder}
                 />
               </div>
@@ -755,6 +784,11 @@ function SettingsPageInner() {
               value={draft.greenApiInstanceId}
               disabled={!canManage}
               onChange={(e) => update("greenApiInstanceId", e.target.value)}
+              maxLength={SETTINGS_TEXT_MAX.greenApiInstanceId}
+              inputMode="numeric"
+              dir="ltr"
+              autoComplete="off"
+              spellCheck={false}
               placeholder="7107606136"
             />
             <Input
@@ -762,6 +796,9 @@ function SettingsPageInner() {
               value={draft.greenApiToken}
               disabled={!canManage}
               onChange={(e) => update("greenApiToken", e.target.value)}
+              maxLength={SETTINGS_TEXT_MAX.greenApiToken}
+              autoComplete="off"
+              dir="ltr"
               type="password"
               placeholder={t.greenApi.tokenPlaceholder}
             />
@@ -771,6 +808,12 @@ function SettingsPageInner() {
             value={draft.greenApiUrl}
             disabled={!canManage}
             onChange={(e) => update("greenApiUrl", e.target.value)}
+            maxLength={SETTINGS_TEXT_MAX.greenApiUrl}
+            type="url"
+            inputMode="url"
+            dir="ltr"
+            autoComplete="off"
+            spellCheck={false}
             placeholder="https://7107.api.greenapi.com"
           />
 
@@ -784,6 +827,8 @@ function SettingsPageInner() {
                 type="tel"
                 inputMode="tel"
                 value={testPhone}
+                maxLength={SETTINGS_TEXT_MAX.testPhone}
+                autoComplete="off"
                 onChange={(e) => setTestPhone(e.target.value)}
                 placeholder="01000000000"
                 dir="ltr"
@@ -1078,6 +1123,10 @@ function SettingsPageInner() {
               onChange={(e) =>
                 update("whatsappCloudPhoneId", e.target.value)
               }
+              maxLength={SETTINGS_TEXT_MAX.whatsappCloudPhoneId}
+              inputMode="numeric"
+              dir="ltr"
+              autoComplete="off"
               placeholder="123456789012345"
             />
             <Input
@@ -1087,6 +1136,9 @@ function SettingsPageInner() {
               onChange={(e) =>
                 update("whatsappCloudToken", e.target.value)
               }
+              maxLength={SETTINGS_TEXT_MAX.whatsappCloudToken}
+              autoComplete="off"
+              dir="ltr"
               type="password"
               placeholder="EAAG••••••••••••••••"
             />
@@ -1098,6 +1150,10 @@ function SettingsPageInner() {
             onChange={(e) =>
               update("whatsappCloudBusinessId", e.target.value)
             }
+            maxLength={SETTINGS_TEXT_MAX.whatsappCloudBusinessId}
+            inputMode="numeric"
+            dir="ltr"
+            autoComplete="off"
             placeholder="987654321098765"
           />
 
@@ -1111,6 +1167,8 @@ function SettingsPageInner() {
                 type="tel"
                 inputMode="tel"
                 value={cloudTestPhone}
+                maxLength={SETTINGS_TEXT_MAX.testPhone}
+                autoComplete="off"
                 onChange={(e) => setCloudTestPhone(e.target.value)}
                 placeholder="01000000000"
                 dir="ltr"
@@ -1295,6 +1353,7 @@ function SettingsPageInner() {
             <Input
               label={t.shopInfo.shopNameLabel}
               value={draft.shopName}
+              maxLength={SHOP_NAME_MAX}
               onChange={(e) => update("shopName", e.target.value)}
             />
             <div>
@@ -1307,6 +1366,8 @@ function SettingsPageInner() {
                   type="tel"
                   inputMode="tel"
                   value={draft.shopPhone}
+                  maxLength={SHOP_PHONE_MAX}
+                  autoComplete="tel"
                   onChange={(e) => update("shopPhone", e.target.value)}
                   dir="ltr"
                   placeholder="01500228266"
@@ -1337,6 +1398,7 @@ function SettingsPageInner() {
 
           <textarea
             value={draft.messageTemplate}
+            maxLength={SETTINGS_TEXT_MAX.messageTemplate}
             onChange={(e) => update("messageTemplate", e.target.value)}
             dir="auto"
             rows={10}
@@ -1385,8 +1447,8 @@ function SettingsPageInner() {
           )}
           <Button
             onClick={handleSave}
-            loading={busy}
-            disabled={!dirty || busy || !canManage}
+            loading={busy || saveLock.pending}
+            disabled={!dirty || busy || saveLock.pending || !canManage}
             className="flex items-center gap-2"
           >
             <Save className="w-4 h-4" />

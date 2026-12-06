@@ -8,6 +8,7 @@
 
 "use client";
 
+import { normalizeDigits } from "@matgary/domain/collections/normalize";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
 import type { ShopSettings } from "@/lib/settings";
 import { TextAlignLeft, TextAlignCenter, TextAlignRight } from "@/lib/icons";
@@ -367,7 +368,7 @@ export default function ReceiptCustomisationCard({
             onChange={(v) =>
               update(
                 "receiptReferencePrefix",
-                v.replace(/[^A-Za-z0-9-]/g, "").toUpperCase().slice(0, 8),
+                referencePrefixTyping(v),
               )
             }
           />
@@ -694,6 +695,13 @@ function IdentityField({
       )}
     </div>
   );
+}
+
+/** Receipt reference prefix: Arabic/Persian digits folded (not deleted),
+ *  then [A-Za-z0-9-] upper-cased, ≤ 8. Stricter than the server schema (16,
+ *  any chars) but identical to the repo sanitiser and mobile (rule 16). */
+export function referencePrefixTyping(v: string): string {
+  return normalizeDigits(v).replace(/[^A-Za-z0-9-]/g, "").toUpperCase().slice(0, 8);
 }
 
 /** Small switch — one source for the identity card. Checked = row appears on

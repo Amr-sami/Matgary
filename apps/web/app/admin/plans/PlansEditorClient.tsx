@@ -5,6 +5,32 @@ import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { Toast } from "@/components/ui/Toast";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { numberFieldValue, type NumberFieldSpec } from "@/lib/forms/number-field";
+
+// PATCH /api/admin/plans/[key]: monthlyEgp int 0–99999, sortOrder int 0–999,
+// labels 1–80, taglines 1–200, features ≤ 15 × 1–200.
+export const PLAN_PRICE_SPEC: NumberFieldSpec = { kind: "integer", min: 0, max: 99999 };
+export const PLAN_SORT_SPEC: NumberFieldSpec = { kind: "integer", min: 0, max: 999 };
+export const PLAN_LIMITS = { label: 80, tagline: 200, feature: 200, features: 15 } as const;
+
+/** True when every edited value is one the server accepts. */
+export function planDraftValid(
+  d: { labelAr: string; labelEn: string; taglineAr: string; taglineEn: string; featuresAr: string[]; featuresEn: string[] },
+  priceText: string,
+  sortText: string,
+): boolean {
+  if (numberFieldValue(priceText, PLAN_PRICE_SPEC) == null) return false;
+  if (numberFieldValue(sortText, PLAN_SORT_SPEC) == null) return false;
+  for (const v of [d.labelAr, d.labelEn]) if (!v.trim() || v.length > PLAN_LIMITS.label) return false;
+  for (const v of [d.taglineAr, d.taglineEn]) if (!v.trim() || v.length > PLAN_LIMITS.tagline) return false;
+  for (const list of [d.featuresAr, d.featuresEn]) {
+    if (list.length > PLAN_LIMITS.features) return false;
+    if (list.some((f) => !f.trim() || f.length > PLAN_LIMITS.feature)) return false;
+  }
+  return true;
+}
 
 interface PlanRow {
   key: string;
@@ -152,8 +178,23 @@ function PlanCard({
 }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Integer fields are typed as text (Arabic digits, no blank → 0); the
+  // draft only takes a value once it parses. When the draft changes from
+  // outside (discard / reload) the text follows it.
+  const [priceText, setPriceText] = useState(String(draft.monthlyEgp));
+  const [sortText, setSortText] = useState(String(draft.sortOrder));
+  const [seen, setSeen] = useState({ price: draft.monthlyEgp, sort: draft.sortOrder });
+  if (seen.price !== draft.monthlyEgp || seen.sort !== draft.sortOrder) {
+    setSeen({ price: draft.monthlyEgp, sort: draft.sortOrder });
+    if (numberFieldValue(priceText, PLAN_PRICE_SPEC) !== draft.monthlyEgp) setPriceText(String(draft.monthlyEgp));
+    if (numberFieldValue(sortText, PLAN_SORT_SPEC) !== draft.sortOrder) setSortText(String(draft.sortOrder));
+  }
+  const valid = planDraftValid(draft, priceText, sortText);
 
-  const dirty = JSON.stringify(row) !== JSON.stringify(draft);
+  const dirty =
+    JSON.stringify(row) !== JSON.stringify(draft) ||
+    priceText !== String(draft.monthlyEgp) ||
+    sortText !== String(draft.sortOrder);
 
   const computePatch = (): Partial<PlanRow> => {
     const out: Partial<PlanRow> = {};
@@ -172,6 +213,7 @@ function PlanCard({
   };
 
   const submit = async () => {
+    if (saving || !valid) return;
     setSaving(true);
     try {
       // Enforce the AR/EN pair on the client so the user gets a nice message
@@ -202,7 +244,7 @@ function PlanCard({
         else if (j.error === "LOCALE_PAIR_REQUIRED")
           onError(t.errors.localePairRequired);
         else if (j.error === "INVALID_PRICE") onError(t.errors.invalidPrice);
-        else onError(t.errors.generic);
+        else onError(apiErrorMessage(j, t.errors.generic, () => t.errors.generic));
         setConfirmOpen(false);
         return;
       }
@@ -238,37 +280,55 @@ function PlanCard({
             label={t.fields.labelAr}
             dir="rtl"
             value={draft.labelAr}
+            maxLength={PLAN_LIMITS.label}
             onChange={(v) => onChange({ labelAr: v })}
           />
           <TextField
             label={t.fields.labelEn}
             dir="ltr"
             value={draft.labelEn}
+            maxLength={PLAN_LIMITS.label}
             onChange={(v) => onChange({ labelEn: v })}
           />
           <TextField
             label={t.fields.taglineAr}
             dir="rtl"
             value={draft.taglineAr}
+            maxLength={PLAN_LIMITS.tagline}
             onChange={(v) => onChange({ taglineAr: v })}
           />
           <TextField
             label={t.fields.taglineEn}
             dir="ltr"
             value={draft.taglineEn}
+            maxLength={PLAN_LIMITS.tagline}
             onChange={(v) => onChange({ taglineEn: v })}
           />
-          <TextField
+          <NumberInput
+            id={`plan-${row.key}-price`}
             label={t.fields.monthlyEgp}
-            type="number"
-            value={String(draft.monthlyEgp)}
-            onChange={(v) => onChange({ monthlyEgp: Number(v) || 0 })}
+            spec={PLAN_PRICE_SPEC}
+            showError
+            value={priceText}
+            onValueChange={(v) => {
+              setPriceText(v);
+              const n = numberFieldValue(v, PLAN_PRICE_SPEC);
+              if (n != null) onChange({ monthlyEgp: n });
+            }}
+            className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
           />
-          <TextField
+          <NumberInput
+            id={`plan-${row.key}-sort`}
             label={t.fields.sortOrder}
-            type="number"
-            value={String(draft.sortOrder)}
-            onChange={(v) => onChange({ sortOrder: Number(v) || 0 })}
+            spec={PLAN_SORT_SPEC}
+            showError
+            value={sortText}
+            onValueChange={(v) => {
+              setSortText(v);
+              const n = numberFieldValue(v, PLAN_SORT_SPEC);
+              if (n != null) onChange({ sortOrder: n });
+            }}
+            className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
           />
         </div>
 
@@ -323,7 +383,7 @@ function PlanCard({
           >
             {t.actions.discard}
           </Button>
-          <Button disabled={!dirty || saving} onClick={() => setConfirmOpen(true)}>
+          <Button disabled={!dirty || saving || !valid} onClick={() => setConfirmOpen(true)}>
             {saving ? t.actions.saving : t.actions.save}
           </Button>
         </footer>
@@ -341,7 +401,7 @@ function PlanCard({
             <Button variant="secondary" onClick={() => setConfirmOpen(false)}>
               {t.actions.diffCancel}
             </Button>
-            <Button onClick={submit} loading={saving}>
+            <Button onClick={submit} loading={saving} disabled={!valid}>
               {t.actions.diffConfirm}
             </Button>
           </div>
@@ -357,12 +417,14 @@ function TextField({
   onChange,
   type = "text",
   dir,
+  maxLength,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   type?: string;
   dir?: "ltr" | "rtl";
+  maxLength?: number;
 }) {
   return (
     <label className="block">
@@ -372,6 +434,7 @@ function TextField({
       <input
         type={type}
         dir={dir}
+        maxLength={maxLength}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
@@ -407,6 +470,7 @@ function FeatureList({
               type="text"
               dir={dir}
               value={it}
+              maxLength={PLAN_LIMITS.feature}
               placeholder={placeholder}
               onChange={(e) => {
                 const next = [...items];
@@ -455,6 +519,7 @@ function FeatureList({
       </ul>
       <button
         type="button"
+        disabled={items.length >= PLAN_LIMITS.features}
         onClick={() => onChange([...items, ""])}
         className="mt-2 text-xs text-accent"
       >

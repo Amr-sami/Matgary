@@ -1,9 +1,12 @@
 "use client";
 
+import { NumberInput } from "@/components/ui/NumberInput";
+import { numberFieldValue } from "@/lib/forms/number-field";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { ADMIN_REASON_MAX, TRIAL_DAYS_SPEC } from "@/components/admin/trial-fields";
 import { useMemo, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 
 interface Props {
@@ -35,8 +38,8 @@ export function ExtendTrialModal({
   const [submitting, setSubmitting] = useState(false);
 
   const previewDate = useMemo(() => {
-    const n = Number(days);
-    if (!Number.isFinite(n) || n < 1 || n > 90) return null;
+    const n = numberFieldValue(days, TRIAL_DAYS_SPEC);
+    if (n == null) return null;
     // Mirror server behaviour in lib/admin/tenant-actions.ts extendTrial:
     // an already-expired trial gets a fresh N days from now, not from the
     // stale past date.
@@ -45,8 +48,9 @@ export function ExtendTrialModal({
   }, [days, currentTrialEndsAt]);
 
   const submit = async () => {
-    const n = Number(days);
-    if (!Number.isInteger(n) || n < 1 || n > 90) {
+    if (submitting) return;
+    const n = numberFieldValue(days, TRIAL_DAYS_SPEC);
+    if (n == null) {
       onError(t.daysLabel);
       return;
     }
@@ -62,7 +66,7 @@ export function ExtendTrialModal({
         if (j.error === "NOT_TRIALING") {
           onError(t.errorNotTrialing);
         } else {
-          onError(j.error || t.errorGeneric);
+          onError(apiErrorMessage(j, t.errorGeneric));
         }
         return;
       }
@@ -96,13 +100,12 @@ export function ExtendTrialModal({
             </p>
           )}
         </div>
-        <Input
+        <NumberInput
+          id="trial-days"
           label={t.daysLabel}
-          type="number"
-          min={1}
-          max={90}
+          spec={TRIAL_DAYS_SPEC}
           value={days}
-          onChange={(e) => setDays(e.target.value)}
+          onValueChange={setDays}
         />
         <div>
           <label className="block text-xs font-medium text-text-secondary mb-1">
@@ -113,6 +116,7 @@ export function ExtendTrialModal({
             dir="auto"
             placeholder={t.reasonPlaceholder}
             value={reason}
+            maxLength={ADMIN_REASON_MAX}
             onChange={(e) => setReason(e.target.value)}
             className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent resize-none"
           />

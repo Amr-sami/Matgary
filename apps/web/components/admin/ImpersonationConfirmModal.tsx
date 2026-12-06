@@ -29,6 +29,7 @@ export function ImpersonationConfirmModal({
   const [submitting, setSubmitting] = useState(false);
 
   const submit = async () => {
+    if (submitting) return;
     setSubmitting(true);
     try {
       const res = await fetch(`/api/admin/tenants/${tenantId}/impersonate`, {
@@ -68,6 +69,7 @@ export function ImpersonationConfirmModal({
             type="text"
             dir="auto"
             value={confirm}
+            maxLength={200}
             onChange={(e) => setConfirm(e.target.value)}
             className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
           />

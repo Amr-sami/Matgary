@@ -1,5 +1,7 @@
 "use client";
 
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -28,6 +30,7 @@ function ResetInner() {
   const router = useRouter();
   const token = search.get("token") ?? "";
   const [busy, setBusy] = useState(false);
+  const submitLock = useSubmitLock();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   // Pre-validate the token on mount so a stale link surfaces immediately
@@ -59,11 +62,15 @@ function ResetInner() {
     };
   }, [token]);
 
-  const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+  const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    void submitLock.run(() => submit(fd));
+  };
+
+  const submit = async (fd: FormData) => {
     setError(null);
     setBusy(true);
-    const fd = new FormData(e.currentTarget);
     const newPassword = String(fd.get("newPassword") ?? "");
     const confirm = String(fd.get("confirm") ?? "");
     if (newPassword.length < 8) {
@@ -84,7 +91,7 @@ function ResetInner() {
       });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
-        setError(json.error || t.errors.generic);
+        setError(apiErrorMessage(json, t.errors.generic));
         return;
       }
       setDone(true);
@@ -150,6 +157,7 @@ function ResetInner() {
             name="newPassword"
             label={t.newPasswordLabel}
             required
+            maxLength={128}
             autoComplete="new-password"
             spellCheck={false}
           />
@@ -157,13 +165,14 @@ function ResetInner() {
             name="confirm"
             label={t.confirmLabel}
             required
+            maxLength={128}
             autoComplete="new-password"
             spellCheck={false}
           />
 
           {error && <p className="text-sm text-danger">{error}</p>}
 
-          <Button type="submit" className="w-full" loading={busy}>
+          <Button type="submit" className="w-full" loading={busy || submitLock.pending}>
             {t.submit}
           </Button>
         </form>

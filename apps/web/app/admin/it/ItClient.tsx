@@ -1,5 +1,7 @@
 "use client";
 
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { isDateOnly } from "@/lib/forms/dates";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
@@ -631,7 +633,7 @@ function RenewalsCard({
   };
 
   const save = async () => {
-    if (!form.name.trim() || !form.renewsOn) return;
+    if (busy || !form.name.trim() || !isDateOnly(form.renewsOn)) return;
     setBusy(true);
     setError(null);
     try {
@@ -640,7 +642,12 @@ function RenewalsCard({
         headers: { "content-type": "application/json" },
         body: JSON.stringify(form),
       });
-      if (!res.ok) throw new Error();
+      if (!res.ok) {
+        // VALIDATION_ERROR → the server's localised message; else the generic one.
+        const j = await res.json().catch(() => ({}));
+        setError(apiErrorMessage(j, t.failed, () => t.failed));
+        return;
+      }
       setEditing(null);
       onChange();
     } catch {
@@ -740,7 +747,7 @@ function RenewalsCard({
           <div className="flex gap-2 sm:col-span-2">
             <button
               type="button"
-              disabled={busy || !form.name.trim() || !form.renewsOn}
+              disabled={busy || !form.name.trim() || !isDateOnly(form.renewsOn)}
               onClick={() => void save()}
               className="px-3 py-2 rounded-lg bg-accent text-white text-xs font-semibold disabled:opacity-50"
             >

@@ -1,5 +1,6 @@
 "use client";
 
+import { apiErrorMessage } from "@/lib/forms/api-error";
 import { useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
@@ -28,6 +29,7 @@ export function SuspendTenantModal({
   const [submitting, setSubmitting] = useState(false);
 
   const submit = async () => {
+    if (submitting) return;
     const trimmed = reason.trim();
     if (trimmed.length < 5 || trimmed.length > 500) {
       onError(t.reasonLabel);
@@ -42,7 +44,7 @@ export function SuspendTenantModal({
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
-        onError(j.error || t.errorGeneric);
+        onError(apiErrorMessage(j, t.errorGeneric));
         return;
       }
       setReason("");
@@ -68,6 +70,7 @@ export function SuspendTenantModal({
             dir="auto"
             placeholder={t.reasonPlaceholder}
             value={reason}
+            maxLength={500}
             onChange={(e) => setReason(e.target.value)}
             className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent resize-none"
           />

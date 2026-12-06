@@ -1,11 +1,15 @@
 "use client";
 
+import { apiErrorMessage, isValidationBody } from "@/lib/forms/api-error";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { Toast } from "@/components/ui/Toast";
 import { AlertCircle, AlertTriangle, Eye, Info, X } from "@/lib/icons";
+
+/** POST/PATCH /api/admin/broadcasts: title ≤ 120, body ≤ 1000. */
+const BROADCAST_LIMITS = { title: 120, body: 1000 } as const;
 
 type Severity = "info" | "warning" | "critical";
 type Audience = "all" | "owners" | "staff";
@@ -71,9 +75,11 @@ export function BroadcastsClient({ canManage }: { canManage: boolean }) {
 
   const fmtDateTime = (s: string) => new Date(s).toLocaleString(dateLocale);
 
-  const onError = (code: string | undefined) => {
-    const msg =
-      (code && (t.errors as Record<string, string>)[code]) || t.toast.errorGeneric;
+  const onError = (code: string | undefined, body?: unknown) => {
+    // VALIDATION_ERROR / INVALID_JSON → the server's localised message.
+    const msg = isValidationBody(body)
+      ? apiErrorMessage(body, t.toast.errorGeneric)
+      : (code && (t.errors as Record<string, string>)[code]) || t.toast.errorGeneric;
     setToast({ type: "error", message: msg });
   };
 
@@ -165,7 +171,7 @@ export function BroadcastsClient({ canManage }: { canManage: boolean }) {
                   );
                   if (!res.ok) {
                     const j = await res.json().catch(() => ({}));
-                    onError(j.error);
+                    onError(j.error, j);
                     return;
                   }
                   setEndingId(null);
@@ -363,7 +369,7 @@ function BroadcastEditor({
   existing: Row | null;
   t: EditorT;
   onClose: () => void;
-  onError: (code: string | undefined) => void;
+  onError: (code: string | undefined, body?: unknown) => void;
   onSuccess: (kind: "new" | "edit") => void | Promise<void>;
 }) {
   const initial = existing
@@ -394,6 +400,7 @@ function BroadcastEditor({
   if (!mode) return null;
 
   const submit = async () => {
+    if (submitting) return;
     setSubmitting(true);
     try {
       // No dates: server defaults startsAt to now() and leaves endsAt null
@@ -416,7 +423,7 @@ function BroadcastEditor({
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
-        onError(j.error);
+        onError(j.error, j);
         return;
       }
       await onSuccess(mode);
@@ -438,6 +445,7 @@ function BroadcastEditor({
               type="text"
               dir="rtl"
               value={form.titleAr}
+              maxLength={BROADCAST_LIMITS.title}
               onChange={(e) => setForm({ ...form, titleAr: e.target.value })}
               className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
             />
@@ -447,6 +455,7 @@ function BroadcastEditor({
               type="text"
               dir="ltr"
               value={form.titleEn}
+              maxLength={BROADCAST_LIMITS.title}
               onChange={(e) => setForm({ ...form, titleEn: e.target.value })}
               className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
             />
@@ -456,6 +465,7 @@ function BroadcastEditor({
               dir="rtl"
               rows={3}
               value={form.bodyAr}
+              maxLength={BROADCAST_LIMITS.body}
               onChange={(e) => setForm({ ...form, bodyAr: e.target.value })}
               className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent resize-none"
             />
@@ -465,6 +475,7 @@ function BroadcastEditor({
               dir="ltr"
               rows={3}
               value={form.bodyEn}
+              maxLength={BROADCAST_LIMITS.body}
               onChange={(e) => setForm({ ...form, bodyEn: e.target.value })}
               className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent resize-none"
             />

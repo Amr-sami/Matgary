@@ -2,6 +2,7 @@
 // and exposes the same helpers components already use (substitute, normalizePhone,
 // buildWhatsAppLink). The Firestore-backed implementation has been removed.
 
+import { apiErrorFromResponse } from "@/lib/forms/api-error";
 import { DEFAULT_MESSAGE_TEMPLATE } from "./settings.defaults";
 
 export const DEFAULT_TEMPLATE = DEFAULT_MESSAGE_TEMPLATE;
@@ -177,10 +178,8 @@ export async function saveSettings(patch: Partial<ShopSettings>): Promise<void> 
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(patch),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  // VALIDATION_ERROR / INVALID_JSON → the server's localised message.
+  if (!res.ok) throw await apiErrorFromResponse(res);
 }
 
 export function normalizePhone(phone: string): string | null {

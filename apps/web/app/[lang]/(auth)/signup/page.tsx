@@ -234,6 +234,8 @@ export default function SignupPage() {
     // Enter in an earlier step's field moves on instead of submitting.
     if (step === 1) return goToStep2();
     if (step === 2) return goToStep3();
+    // Duplicate-submit guard: Enter while the sign-up action is in flight.
+    if (isPending) return;
     if (!regionId) {
       setError(loc.locationInvalid);
       setErrorField("location");
@@ -315,6 +317,10 @@ export default function SignupPage() {
               required
               autoComplete="email"
               dir="ltr"
+              maxLength={200}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               error={errorField === "email" ? error ?? undefined : undefined}
@@ -332,6 +338,7 @@ export default function SignupPage() {
             placeholder={t.passwordPlaceholder}
             required
             autoComplete="new-password"
+            maxLength={128}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             error={errorField === "password" ? error ?? undefined : undefined}
@@ -342,6 +349,7 @@ export default function SignupPage() {
             placeholder={t.passwordConfirmPlaceholder}
             required
             autoComplete="new-password"
+            maxLength={128}
             value={passwordConfirm}
             onChange={(e) => setPasswordConfirm(e.target.value)}
             error={
@@ -375,6 +383,7 @@ export default function SignupPage() {
             required={step === 2}
             autoComplete="organization"
             value={storeName}
+            maxLength={80}
             onChange={(e) => setStoreName(e.target.value)}
             error={errorField === "storeName" ? error ?? undefined : undefined}
           />

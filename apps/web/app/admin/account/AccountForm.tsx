@@ -1,5 +1,6 @@
 "use client";
 
+import { apiErrorMessage, isValidationBody } from "@/lib/forms/api-error";
 import { useState } from "react";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
 
@@ -30,7 +31,11 @@ export function AccountForm({
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!dirty) return;
+    if (!dirty || saving) return;
+    if (displayChanged && !displayName.trim()) {
+      setStatus({ type: "err", msg: dict.common.validation.REQUIRED });
+      return;
+    }
     if (emailChanged && !currentPassword) {
       setStatus({ type: "err", msg: t.errors.needPassword });
       return;
@@ -53,7 +58,7 @@ export function AccountForm({
         const j = (await res.json().catch(() => ({}))) as { error?: string };
         setStatus({
           type: "err",
-          msg: mapError(j.error, t.errors),
+          msg: isValidationBody(j) ? apiErrorMessage(j, t.errors.generic) : mapError(j.error, t.errors),
         });
         return;
       }
@@ -73,6 +78,10 @@ export function AccountForm({
         <input
           type="email"
           dir="ltr"
+          maxLength={200}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
@@ -85,6 +94,7 @@ export function AccountForm({
         <input
           type="text"
           dir="auto"
+          maxLength={80}
           value={displayName}
           onChange={(e) => setDisplayName(e.target.value)}
           className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
@@ -98,6 +108,7 @@ export function AccountForm({
           </label>
           <input
             type="password"
+            maxLength={200}
             value={currentPassword}
             onChange={(e) => setCurrentPassword(e.target.value)}
             className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
