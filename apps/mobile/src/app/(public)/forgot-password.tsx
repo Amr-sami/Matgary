@@ -21,6 +21,7 @@ import { OtpInput } from "@/components/auth/OtpInput";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts } from "@/theme/tokens";
 import { AUTH } from "@/lib/field-rules";
+import { normalizeDigitCode } from "@matgary/domain/validation/number-input";
 
 /**
  * Forgot password, entirely in the app — "Bold type" frame
@@ -112,7 +113,7 @@ export default function ForgotPasswordScreen() {
 
   // Step 2.
   const verifyCode = async (entered?: string) => {
-    const value = (entered ?? code).replace(/\D/g, "");
+    const value = normalizeDigitCode(entered ?? code);
     if (value.length !== 6 || busy) return;
     setError(null);
     setNotice(null);
@@ -181,7 +182,7 @@ export default function ForgotPasswordScreen() {
 
   const view = (() => {
     if (step === "code") {
-      const digits = code.replace(/\D/g, "");
+      const digits = normalizeDigitCode(code);
       return {
         title: t("mobile.bold.forgot.codeTitle"),
         footer: (
