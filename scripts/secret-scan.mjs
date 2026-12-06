@@ -50,8 +50,10 @@ const RULES = [
   },
 ];
 
-// Values that are obviously placeholders / local-dev defaults.
-const PLACEHOLDER = /^(?:x+|\*+|\.+|<[^>]*>|\$\{[^}]*\}|changeme.*|change[_-]?me.*|your[_-].*|example.*|placeholder.*|dummy.*|test.*|fake.*|sample.*|redacted.*|matgary.*|postgres|password|secret|process\.env.*)$/i;
+// Values that are obviously placeholders / local-dev defaults. Exact local
+// role defaults only (matgary / matgary_app / matgary_admin): a value merely
+// STARTING with "matgary" or "test" is no longer waved through (L-D2).
+const PLACEHOLDER = /^(?:x+|\*+|\.+|<[^>]*>|\$\{[^}]*\}|changeme.*|change[_-]?me.*|your[_-].*|example.*|placeholder.*|dummy.*|fake.*|sample.*|redacted.*|matgary(?:_app|_admin)?|postgres|password|secret|process\.env.*)$/i;
 
 // Paths never scanned (lockfiles, binaries, the scanner itself, fixtures).
 const SKIP_PATH = [
@@ -75,6 +77,7 @@ function entropy(s) {
   return h;
 }
 
+/** Returns [{ rule, value }] for each rule that fires on the line. */
 function scanLine(line) {
   const hits = [];
   if (line.length > 4000) line = line.slice(0, 4000);
@@ -87,19 +90,33 @@ function scanLine(line) {
     if (r.value && PLACEHOLDER.test(v)) continue;
     if (r.entropy && entropy(v) < r.entropy) continue;
     if (r.id === "generic-secret-assignment" && /^[A-Za-z_][\w.]*\(|^process\.env|^import\.meta|^\/|^https?:\/\//.test(v)) continue;
-    hits.push(r.id);
+    hits.push({ rule: r.id, value: v });
   }
   return hits;
 }
 
-// Test fixtures and seed scripts carry deliberate dummy passwords; only the
-// high-signal provider-format rules apply there.
-const FIXTURE_PATH = /(?:^|\/)(?:tests?|__tests__|e2e|fixtures?)\/|\.(?:test|spec)\.[cm]?[jt]sx?$|^apps\/web\/scripts\/seed-[^/]+\.ts$/;
-const FIXTURE_LENIENT = new Set(["generic-secret-assignment", "url-credentials", "jwt"]);
+// Test fixtures carry deliberate dummy passwords. They are NOT skipped
+// wholesale any more (M-6 / L-D2): every rule runs on them, and for the
+// generic rules a hit is dropped only when the VALUE is clearly synthetic —
+// it names itself as a test value, or is a published test vector. Seed
+// scripts are not fixtures: they run against production databases
+// (scripts/seed-demo-template.ts did), so they get the full ruleset.
+const FIXTURE_PATH = /(?:^|\/)(?:tests?|__tests__|e2e|fixtures?)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const FIXTURE_LENIENT = new Set(["generic-secret-assignment", "url-credentials", "jwt", "dotenv-secret"]);
+/** Self-describing synthetic values: the marker must be part of the value. */
+const SYNTHETIC_VALUE = /(?:test|fixture|dummy|fake|example|sample|synthetic|placeholder|wrong|dev|pass|secret|not[-_]?real)/i;
+/** Published test vectors (exact values only). */
+const KNOWN_TEST_VECTORS = new Set([
+  "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", // RFC 6238 appendix B seed, base32
+]);
 
 const skip = (p) => SKIP_PATH.some((re) => re.test(p));
-function report(where, file, rule, line) {
-  if (FIXTURE_LENIENT.has(rule) && FIXTURE_PATH.test(file)) return;
+function report(where, file, hit, line) {
+  const { rule, value } = hit;
+  if (FIXTURE_LENIENT.has(rule) && FIXTURE_PATH.test(file)) {
+    if (KNOWN_TEST_VECTORS.has(value) || SYNTHETIC_VALUE.test(value)) return;
+    if (rule === "url-credentials" && PLACEHOLDER.test(value)) return;
+  }
   reportRaw(where, file, rule, line);
 }
 const findings = new Map();
@@ -136,7 +153,7 @@ async function scanDiffStream(args, whereOf) {
     if (!file || skip(file)) continue;
     if (line.startsWith("+")) {
       lineNo++;
-      for (const rule of scanLine(line.slice(1))) report(whereOf(commit), file, rule, lineNo);
+      for (const hit of scanLine(line.slice(1))) report(whereOf(commit), file, hit, lineNo);
     } else if (!line.startsWith("-")) lineNo++;
   }
   await new Promise((r) => child.on("close", r));
@@ -158,7 +175,7 @@ if (mode === "tree") {
     }
     if (text.includes("\u0000")) continue;
     text.split("\n").forEach((l, i) => {
-      for (const rule of scanLine(l)) report("HEAD", file, rule, i + 1);
+      for (const hit of scanLine(l)) report("HEAD", file, hit, i + 1);
     });
   }
 } else if (mode === "staged") {
