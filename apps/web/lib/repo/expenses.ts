@@ -52,7 +52,15 @@ export async function materializeDueRecurringExpenses(
           sql`${expensesTable.nextOccurrenceDate} is not null`,
           sql`${expensesTable.nextOccurrenceDate} <= now()`,
         ),
-      );
+      )
+      // Locked in id order (audit 2026-12). This runs from the cron AND on
+      // every expenses list read, so two calls can meet. Before, the unique
+      // index (tenant, parent_expense_id, date) rejected the second insert —
+      // no duplicate, but the losing call failed (a 500 on GET
+      // /api/expenses). Now it waits, Postgres re-checks the row, finds
+      // next_occurrence_date already moved forward, and skips it.
+      .orderBy(expensesTable.id)
+      .for("update");
 
     for (const tpl of due) {
       let occurrence = tpl.nextOccurrenceDate ?? new Date();
