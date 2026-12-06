@@ -239,7 +239,7 @@ export async function POST(req: NextRequest) {
       }
     } catch (e) {
       console.warn("[ai/confirm] context_update_failed", {
-        reason: e instanceof Error ? e.message : "unknown",
+        reason: e instanceof Error ? e.name : "unknown",
       });
     }
   }
@@ -274,7 +274,16 @@ export async function POST(req: NextRequest) {
       ok: result.ok,
       auditFailed,
       elapsedMs,
-      debug: result.debug,
+      // Only the action + outcome code: result.debug can carry customer
+      // names / phones and before/after values (tenant data, never logged).
+      outcome: result.debug
+        ? {
+            action: result.debug.action,
+            // A reason is either a CODE or a caught error message (which may
+            // quote SQL params) — only codes are logged.
+            reason: /^[A-Z_]{2,40}$/.test(result.debug.reason ?? "") ? result.debug.reason : result.debug.reason ? "EXEC_FAILED" : undefined,
+          }
+        : undefined,
     }),
   );
 

@@ -1,5 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 
+import { redactErrorForLog } from "@/lib/api/safe-error";
 import { withTenant } from "@/lib/db";
 import { branches, customerWallets, type AiPendingActionRow } from "@/lib/db/schema";
 import {
@@ -1191,7 +1192,7 @@ async function tryAudit(
       tenantId: input.tenantId,
       action: input.action,
       entityId: input.entityId,
-      reason,
+      error: redactErrorForLog(e),
     });
     return { ok: false, reason };
   }
@@ -1217,7 +1218,7 @@ async function tryRecordOperation(input: Parameters<typeof recordOperation>[0]):
       tenantId: input.tenantId,
       operationType: input.operationType,
       entityId: input.entityId,
-      reason,
+      error: redactErrorForLog(e),
     });
     return { ok: false, reason };
   }
