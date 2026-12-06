@@ -74,6 +74,9 @@ export interface InboundProcessJobData {
 
 export interface QuarantineReplayJobData {
   eventId: string;
+  /** Set for a tenant-initiated replay: the worker only acts on the event if
+   *  it belongs to this tenant and re-resolves to it (replayQuarantinedEvent). */
+  requiredTenantId?: string;
 }
 
 export type WaJobData =

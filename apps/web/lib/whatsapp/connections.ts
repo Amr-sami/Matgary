@@ -9,6 +9,7 @@
 //      tenantId as untrusted until the calling code re-enters withTenant.
 
 import "server-only";
+import { whatsappSystemDb } from "./system-db";
 import { and, desc, eq } from "drizzle-orm";
 import { db, withTenant } from "@/lib/db";
 import { waConnections } from "@/lib/db/schema";
@@ -344,7 +345,11 @@ export async function recordHealthcheck(
   });
 }
 
-// ─── Webhook-side tenant resolution (raw db) ─────────────────────────────
+// ─── Webhook-side tenant resolution (system db) ──────────────────────────
+// wa_connections is FORCE-RLS, so these lookups used to run through the
+// tenant pool with no tenant set and ALWAYS returned null — every inbound
+// event was quarantined. They now use the BYPASSRLS webhook handle, keyed
+// only by the Meta-signed phone_number_id / waba_id.
 
 /** Resolve which tenant owns a given phone_number_id. Used by the webhook
  *  handler — webhooks arrive *outside* any tenant session, so we look
@@ -353,7 +358,7 @@ export async function recordHealthcheck(
 export async function getConnectionByPhoneNumberId(
   phoneNumberId: string,
 ): Promise<WaConnectionPublic | null> {
-  const [row] = await db
+  const [row] = await whatsappSystemDb()
     .select()
     .from(waConnections)
     .where(eq(waConnections.phoneNumberId, phoneNumberId))
@@ -367,7 +372,7 @@ export async function getConnectionByPhoneNumberId(
 export async function getActiveConnectionByWabaId(
   wabaId: string,
 ): Promise<WaConnectionPublic | null> {
-  const [row] = await db
+  const [row] = await whatsappSystemDb()
     .select()
     .from(waConnections)
     .where(
