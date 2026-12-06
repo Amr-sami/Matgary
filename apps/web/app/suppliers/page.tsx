@@ -14,6 +14,7 @@ import { can } from "@/lib/permissions";
 import type { SupplierDescriptor } from "@/lib/types";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency } from "@/lib/i18n/format";
+import { apiErrorMessage } from "@/lib/forms/api-error";
 
 type ToastState = { type: "success" | "error"; message: string } | null;
 
@@ -65,7 +66,7 @@ export default function SuppliersPage() {
       const res = await fetch(`/api/suppliers/${deleteTarget.id}`, { method: "DELETE" });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
-        setToast({ type: "error", message: json.error || t.list.toast.deleteFailed });
+        setToast({ type: "error", message: apiErrorMessage(json, t.list.toast.deleteFailed) });
         return;
       }
       setToast({ type: "success", message: t.list.toast.deleted });

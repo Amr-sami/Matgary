@@ -8,6 +8,14 @@ import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Toast } from "@/components/ui/Toast";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { validationText } from "@/lib/forms/messages";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+import {
+  DIGEST_LIMITS,
+  cleanDigestExtra,
+  digestExtraIssues,
+} from "@/components/settings/digest-fields";
 
 interface ExtraRecipient {
   name: string;
@@ -49,6 +57,8 @@ export default function DigestSettingsPage() {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [phoneInput, setPhoneInput] = useState<string>("");
   const [phoneDirty, setPhoneDirty] = useState(false);
+  const [showExtraErrors, setShowExtraErrors] = useState(false);
+  const saveLock = useSubmitLock();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -77,18 +87,34 @@ export default function DigestSettingsPage() {
     load();
   }, [load]);
 
-  const save = async (patch: Partial<DigestSettings>) => {
+  const save = (patch: Partial<DigestSettings>) => saveLock.run(async () => {
     const res = await fetch("/api/digest/settings", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
     });
     if (!res.ok) {
-      setToast({ type: "error", message: t.errorToast });
-      return;
+      // VALIDATION_ERROR → the server's localised sentence, else the generic toast.
+      const body = await res.json().catch(() => ({}));
+      setToast({ type: "error", message: apiErrorMessage(body, t.errorToast, () => t.errorToast) });
+      return false;
     }
     setToast({ type: "success", message: t.savedToast });
     await load();
+    return true;
+  });
+
+  const issueText = (code: string | undefined, max?: number) =>
+    code ? validationText({ code, max }, dict, locale) : undefined;
+
+  const saveExtras = (list: ExtraRecipient[]) => {
+    if (list.some((ex) => Object.keys(digestExtraIssues(ex)).length > 0)) {
+      setShowExtraErrors(true);
+      setToast({ type: "error", message: dict.common.forms.fixErrors });
+      return;
+    }
+    setShowExtraErrors(false);
+    void save({ extraRecipients: list.map(cleanDigestExtra) as ExtraRecipient[] });
   };
 
   const preview = async () => {
@@ -155,6 +181,10 @@ export default function DigestSettingsPage() {
               label={t.phone.label}
               placeholder={t.phone.placeholder}
               dir="ltr"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              maxLength={DIGEST_LIMITS.ownerPhone}
               value={phoneInput}
               onChange={(e) => {
                 setPhoneInput(e.target.value);
@@ -164,10 +194,10 @@ export default function DigestSettingsPage() {
             />
             <Button
               size="sm"
-              disabled={!phoneDirty}
+              disabled={!phoneDirty || saveLock.pending}
               onClick={async () => {
-                await save({ ownerPhone: phoneInput.trim() || null });
-                setPhoneDirty(false);
+                const ok = await save({ ownerPhone: phoneInput.trim() || null });
+                if (ok) setPhoneDirty(false);
               }}
             >
               {t.phone.save}
@@ -218,7 +248,9 @@ export default function DigestSettingsPage() {
               {t.extras.empty}
             </p>
           )}
-          {settings.extraRecipients.map((ex, i) => (
+          {settings.extraRecipients.map((ex, i) => {
+            const issues = showExtraErrors ? digestExtraIssues(ex) : {};
+            return (
             <div
               key={i}
               className="grid grid-cols-1 md:grid-cols-3 gap-2 items-end p-2 rounded-lg bg-bg-main/30"
@@ -226,6 +258,8 @@ export default function DigestSettingsPage() {
               <Input
                 label={t.extras.nameLabel}
                 value={ex.name}
+                maxLength={DIGEST_LIMITS.name}
+                error={issueText(issues.name, DIGEST_LIMITS.name)}
                 onChange={(e) => {
                   const next = [...settings.extraRecipients];
                   next[i] = { ...ex, name: e.target.value };
@@ -235,6 +269,11 @@ export default function DigestSettingsPage() {
               <Input
                 label={t.extras.phoneLabel}
                 value={ex.phone ?? ""}
+                type="tel"
+                inputMode="tel"
+                dir="ltr"
+                maxLength={DIGEST_LIMITS.phone}
+                error={issueText(issues.phone, DIGEST_LIMITS.phone)}
                 onChange={(e) => {
                   const next = [...settings.extraRecipients];
                   next[i] = { ...ex, phone: e.target.value };
@@ -245,6 +284,14 @@ export default function DigestSettingsPage() {
                 <Input
                   label={t.extras.emailLabel}
                   value={ex.email ?? ""}
+                  type="email"
+                  inputMode="email"
+                  dir="ltr"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  maxLength={DIGEST_LIMITS.email}
+                  error={issueText(issues.email)}
                   onChange={(e) => {
                     const next = [...settings.extraRecipients];
                     next[i] = { ...ex, email: e.target.value };
@@ -255,18 +302,20 @@ export default function DigestSettingsPage() {
                 <Button
                   variant="secondary"
                   size="sm"
+                  disabled={saveLock.pending}
                   onClick={() => {
                     const next = settings.extraRecipients.filter(
                       (_, j) => j !== i,
                     );
-                    save({ extraRecipients: next });
+                    saveExtras(next);
                   }}
                 >
                   {t.extras.delete}
                 </Button>
               </div>
             </div>
-          ))}
+            );
+          })}
           <div className="flex gap-2">
             <Button
               variant="secondary"
@@ -285,9 +334,8 @@ export default function DigestSettingsPage() {
             </Button>
             <Button
               size="sm"
-              onClick={() =>
-                save({ extraRecipients: settings.extraRecipients })
-              }
+              disabled={saveLock.pending}
+              onClick={() => saveExtras(settings.extraRecipients)}
             >
               {t.extras.saveAll}
             </Button>

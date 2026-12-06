@@ -11,7 +11,10 @@ import type { AccountCreateBody } from "@matgary/api-client/endpoints/collection
 import { newIdempotencyKey, type CollectionAccount } from "@/lib/api/collections";
 import { useCollectionAccountMutations } from "@/hooks/useCollectionAccounts";
 import { cn } from "@/lib/utils";
-import { errorCode, errorCopy } from "./copy";
+import { errorCode, errorCopy, serverMessageOf } from "./copy";
+import { digitCodeTyping } from "@/lib/forms/codes";
+import { NUMBER_FIELD_MAX_LENGTH, sanitizeNumberField } from "@/lib/forms/number-field";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
 import {
   accountPatchBody,
   draftFromDto,
@@ -149,9 +152,11 @@ export function AccountFormModal({
     for (const p of path) node = (node as Record<string, unknown> | undefined)?.[p];
     return typeof node === "string" ? node : e;
   };
-  const busy = create.isPending || update.isPending || archive.isPending;
+  const lock = useSubmitLock();
+  const busy = create.isPending || update.isPending || archive.isPending || lock.pending;
 
-  const submit = async () => {
+  const submit = () => lock.run(doSubmit);
+  const doSubmit = async () => {
     setServerError(null);
     const opts = { includeL2: ingestOn, today };
     try {
@@ -182,7 +187,12 @@ export function AccountFormModal({
       const code = errorCode(e);
       const status = (e as { status?: number }).status;
       setServerError(
-        errorCopy(code, [dict.app.collections.errors as Record<string, string>], status === 409 ? f.duplicate : f.saveFailed),
+        errorCopy(
+          code,
+          [dict.app.collections.errors as Record<string, string>],
+          status === 409 ? f.duplicate : f.saveFailed,
+          serverMessageOf(e),
+        ),
       );
     }
   };
@@ -193,7 +203,9 @@ export function AccountFormModal({
       await archive.mutateAsync(account.id);
       onSaved(f.archived);
     } catch (e) {
-      setServerError(errorCopy(errorCode(e), [dict.app.collections.errors as Record<string, string>], f.saveFailed));
+      setServerError(
+        errorCopy(errorCode(e), [dict.app.collections.errors as Record<string, string>], f.saveFailed, serverMessageOf(e)),
+      );
     }
   };
 
@@ -228,7 +240,8 @@ export function AccountFormModal({
             <input
               data-testid="collection-account-form-label"
               value={draft.label}
-              maxLength={80}
+              // Server: label trim 1–60 (lib/collections/schemas.ts).
+              maxLength={60}
               placeholder={fields.label.placeholder}
               onChange={(e) => set("label", e.target.value)}
               className={cn(inputCls, border("label"))}
@@ -240,6 +253,7 @@ export function AccountFormModal({
             <input
               data-testid="collection-account-form-holder_name"
               value={draft.holderName}
+              maxLength={80}
               onChange={(e) => set("holderName", e.target.value)}
               className={cn(inputCls, border("holder_name"))}
               dir="auto"
@@ -273,8 +287,9 @@ export function AccountFormModal({
                   inputMode="numeric"
                   maxLength={4}
                   dir="ltr"
+                  autoComplete="off"
                   value={draft.accountLast4}
-                  onChange={(e) => set("accountLast4", e.target.value)}
+                  onChange={(e) => set("accountLast4", digitCodeTyping(e.target.value, 4))}
                   className={cn(inputCls, border("account_last4"))}
                 />
               </Field>
@@ -293,6 +308,8 @@ export function AccountFormModal({
                   dir="ltr"
                   autoCapitalize="characters"
                   spellCheck={false}
+                  autoComplete="off"
+                  maxLength={64}
                   value={draft.iban}
                   onChange={(e) => set("iban", e.target.value)}
                   className={cn(inputCls, border("iban"))}
@@ -310,7 +327,10 @@ export function AccountFormModal({
                 <input
                   data-testid="collection-account-form-wallet_msisdn"
                   inputMode="tel"
+                  type="tel"
                   dir="ltr"
+                  maxLength={32}
+                  autoComplete="off"
                   value={draft.walletMsisdn}
                   onChange={(e) => set("walletMsisdn", e.target.value)}
                   className={cn(inputCls, border("wallet_msisdn"))}
@@ -379,8 +399,10 @@ export function AccountFormModal({
                   data-testid="collection-account-form-review_threshold"
                   inputMode="decimal"
                   dir="ltr"
+                  autoComplete="off"
+                  maxLength={NUMBER_FIELD_MAX_LENGTH}
                   value={draft.reviewThreshold}
-                  onChange={(e) => set("reviewThreshold", e.target.value)}
+                  onChange={(e) => set("reviewThreshold", sanitizeNumberField(e.target.value, { kind: "money" }))}
                   className={cn(inputCls, border("review_threshold"))}
                 />
               </Field>

@@ -7,7 +7,8 @@ import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency } from "@/lib/i18n/format";
 import { newIdempotencyKey, type CollectionDTO } from "@/lib/api/collections";
 import { useCollectionDecision } from "@/hooks/useCollections";
-import { errorCode, errorCopy } from "./copy";
+import { errorCode, errorCopy, serverMessageOf } from "./copy";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
 
 export interface DecisionDialogProps {
   collection: CollectionDTO;
@@ -38,7 +39,13 @@ function ConfirmDialogBody({ collection, open, onClose, onDone, onStale }: Decis
   const [key] = useState(newIdempotencyKey);
   const [error, setError] = useState<string | null>(null);
 
-  const submit = async () => {
+  // Double-click guard (the Idempotency-Key also dedupes server-side).
+
+  const lock = useSubmitLock();
+
+  const submit = () => lock.run(doSubmit);
+
+  const doSubmit = async () => {
     setError(null);
     try {
       await confirm.mutateAsync({ id: collection.id, key });
@@ -46,7 +53,7 @@ function ConfirmDialogBody({ collection, open, onClose, onDone, onStale }: Decis
     } catch (e) {
       const code = errorCode(e);
       if (code === "COLLECTION_NOT_PENDING") onStale?.();
-      setError(errorCopy(code, [dict.app.collections.errors as Record<string, string>], t.actionFailed));
+      setError(errorCopy(code, [dict.app.collections.errors as Record<string, string>], t.actionFailed, serverMessageOf(e)));
     }
   };
 
@@ -69,7 +76,7 @@ function ConfirmDialogBody({ collection, open, onClose, onDone, onStale }: Decis
           <Button variant="ghost" onClick={onClose} disabled={confirm.isPending}>
             {dict.app.collectionsSettings.form.cancel}
           </Button>
-          <Button className="min-h-11" data-testid="collection-confirm-submit" onClick={submit} loading={confirm.isPending} disabled={!key}>
+          <Button className="min-h-11" data-testid="collection-confirm-submit" onClick={submit} loading={confirm.isPending || lock.pending} disabled={!key}>
             {t.confirmSheet.submit}
           </Button>
         </div>

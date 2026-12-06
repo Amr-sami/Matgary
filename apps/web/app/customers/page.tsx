@@ -26,6 +26,7 @@ import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency } from "@/lib/i18n/format";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { FilterSelect, SortSelect } from "@/components/ui/FilterSelect";
+import { localToday } from "@/lib/forms/dates";
 
 const BUILD_STAMP = "2026-04-30-customer-invoices-v4";
 
@@ -118,7 +119,7 @@ export default function CustomersPage() {
   const handleExport = () => {
     if (filtered.length === 0) return;
     const csv = customersToCsv(filtered);
-    const date = new Date().toISOString().slice(0, 10);
+    const date = localToday();
     downloadCsv(`customers-${date}.csv`, csv);
   };
 

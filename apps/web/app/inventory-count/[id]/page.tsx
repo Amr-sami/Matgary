@@ -17,7 +17,21 @@ import { resolveScannedSku } from "@/lib/sales/scan-cart";
 import { primeBeep } from "@/lib/scanner/beep";
 import { can } from "@/lib/permissions";
 import type { Product } from "@/lib/types";
-import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
+import { useNumberFieldError } from "@/components/ui/NumberInput";
+import {
+  numberFieldValue,
+  numberInputAttrs,
+  parseNumberField,
+  sanitizeNumberField,
+  type NumberFieldSpec,
+} from "@/lib/forms/number-field";
+import { numberErrorText } from "@/lib/forms/messages";
+
+/** PUT …/lines/[productId] `countedQty int min0 max1_000_000`. Typed Arabic /
+ *  Persian digits are folded (they used to be deleted by `[^\d]`). */
+const COUNT_QTY_SPEC: NumberFieldSpec = { kind: "integer", min: 0, max: 1_000_000 };
+const countQtyOf = (raw: string): number | undefined => numberFieldValue(raw, COUNT_QTY_SPEC) ?? undefined;
 import {
   CountApiError,
   CountStatusBadge,
@@ -78,7 +92,13 @@ export default function InventoryCountPage({ params }: { params: Promise<{ id: s
   const [cameraOpen, setCameraOpen] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [saving, setSaving] = useState(false);
+  // Closes the double-submit gap (Enter + click) before `saving` re-renders.
+  const savingRef = useRef(false);
+  const locale = useLocale();
+
   const [editorError, setEditorError] = useState<string | null>(null);
+  // Inline parse error for the counted qty (empty is handled by the Save gate).
+  const qtyError = useNumberFieldError(editor?.qty || "0", COUNT_QTY_SPEC);
   const [lineFilter, setLineFilter] = useState("");
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -122,11 +142,14 @@ export default function InventoryCountPage({ params }: { params: Promise<{ id: s
 
   // ── Save / remove ────────────────────────────────────────────────────────
   const saveEditor = async (ed: Editor, force = false): Promise<boolean> => {
-    const n = Number(ed.qty);
-    if (!Number.isInteger(n) || n < 0) {
-      setEditorError(tc.saveFailed);
+    if (savingRef.current) return false;
+    const parsed = parseNumberField(ed.qty, COUNT_QTY_SPEC);
+    if (!parsed.ok || parsed.value === null) {
+      setEditorError(numberErrorText(parsed, dict, locale) ?? tc.saveFailed);
       return false;
     }
+    const n = parsed.value;
+    savingRef.current = true;
     setSaving(true);
     setEditorError(null);
     try {
@@ -143,9 +166,10 @@ export default function InventoryCountPage({ params }: { params: Promise<{ id: s
         setEditor({ ...ed, outOfScope: { currentQty }, baselineQty: currentQty });
         return false;
       }
-      setEditorError(tc.saveFailed);
+      setEditorError(err instanceof CountApiError && err.serverMessage ? err.serverMessage : tc.saveFailed);
       return false;
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -160,7 +184,8 @@ export default function InventoryCountPage({ params }: { params: Promise<{ id: s
   };
 
   const removeLine = async () => {
-    if (!editor) return;
+    if (!editor || savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       await countFetch(`/api/inventory-counts/${id}/lines/${editor.productId}`, { method: "DELETE" });
@@ -171,6 +196,7 @@ export default function InventoryCountPage({ params }: { params: Promise<{ id: s
     } catch {
       setEditorError(tc.removeFailed);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -187,8 +213,8 @@ export default function InventoryCountPage({ params }: { params: Promise<{ id: s
 
     // Scanner-gun counting: scanning the open product again adds one.
     if (editor && editor.productId === p.id && !editor.outOfScope) {
-      const n = Number(editor.qty);
-      setEditor({ ...editor, qty: String((Number.isFinite(n) ? n : 0) + 1), source });
+      const n = countQtyOf(editor.qty) ?? 0;
+      setEditor({ ...editor, qty: String(Math.min(COUNT_QTY_SPEC.max!, n + 1)), source });
       return;
     }
     // Switching products: keep the pending edit instead of dropping it.
@@ -304,9 +330,9 @@ export default function InventoryCountPage({ params }: { params: Promise<{ id: s
   const title = scopeLabel(count.scopeKind, count.scopeValue);
   const pct = Math.round(Math.min(1, summary.linesCounted / Math.max(1, summary.scopeProductCount)) * 100);
 
-  const editorQty = editor ? Number(editor.qty) : NaN;
+  const editorQty = editor ? countQtyOf(editor.qty) : undefined;
   const editorDiff =
-    editor && editor.baselineQty != null && Number.isFinite(editorQty) && editor.qty !== ""
+    editor && editor.baselineQty != null && editorQty !== undefined
       ? editorQty - editor.baselineQty
       : null;
 
@@ -511,7 +537,7 @@ export default function InventoryCountPage({ params }: { params: Promise<{ id: s
                         type="button"
                         aria-label={tc.decrease}
                         onClick={() =>
-                          setEditor({ ...editor, qty: String(Math.max(0, (Number(editor.qty) || 0) - 1)) })
+                          setEditor({ ...editor, qty: String(Math.max(0, (countQtyOf(editor.qty) ?? 0) - 1)) })
                         }
                         className="w-10 h-10 inline-flex items-center justify-center rounded-lg border border-border hover:bg-gray-50"
                       >
@@ -520,12 +546,13 @@ export default function InventoryCountPage({ params }: { params: Promise<{ id: s
                       <input
                         id="count-qty"
                         ref={qtyRef}
-                        type="number"
-                        inputMode="numeric"
-                        min={0}
-                        step={1}
+                        {...numberInputAttrs(COUNT_QTY_SPEC)}
                         value={editor.qty}
-                        onChange={(e) => setEditor({ ...editor, qty: e.target.value.replace(/[^\d]/g, "") })}
+                        aria-invalid={qtyError ? true : undefined}
+                        onChange={(e) => {
+                          setEditorError(null);
+                          setEditor({ ...editor, qty: sanitizeNumberField(e.target.value, COUNT_QTY_SPEC) });
+                        }}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") {
                             e.preventDefault();
@@ -533,12 +560,13 @@ export default function InventoryCountPage({ params }: { params: Promise<{ id: s
                           }
                         }}
                         className="w-24 h-10 text-center rounded-lg border border-border bg-white focus:outline-none focus:ring-2 focus:ring-accent"
-                        dir="ltr"
                       />
                       <button
                         type="button"
                         aria-label={tc.increase}
-                        onClick={() => setEditor({ ...editor, qty: String((Number(editor.qty) || 0) + 1) })}
+                        onClick={() =>
+                          setEditor({ ...editor, qty: String(Math.min(COUNT_QTY_SPEC.max!, (countQtyOf(editor.qty) ?? 0) + 1)) })
+                        }
                         className="w-10 h-10 inline-flex items-center justify-center rounded-lg border border-border hover:bg-gray-50"
                       >
                         <Plus className="w-4 h-4" />
@@ -553,7 +581,9 @@ export default function InventoryCountPage({ params }: { params: Promise<{ id: s
                   </div>
                 </div>
 
-                {editorError && <p className="text-sm text-danger">{editorError}</p>}
+                {(editorError || (qtyError && editor.qty !== "")) && (
+                  <p role="alert" className="text-sm text-danger">{editorError ?? qtyError}</p>
+                )}
 
                 <div className="flex flex-wrap gap-2">
                   {editor.outOfScope ? (
@@ -561,7 +591,7 @@ export default function InventoryCountPage({ params }: { params: Promise<{ id: s
                       {tc.addAnyway}
                     </Button>
                   ) : (
-                    <Button onClick={() => void commitEditor()} loading={saving} disabled={saving || editor.qty === ""}>
+                    <Button onClick={() => void commitEditor()} loading={saving} disabled={saving || editor.qty === "" || !!qtyError}>
                       {tc.save}
                     </Button>
                   )}

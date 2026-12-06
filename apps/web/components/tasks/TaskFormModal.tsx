@@ -7,7 +7,11 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import type { TaskItem, TaskPriority } from "@/hooks/useTasks";
-import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { validationText } from "@/lib/forms/messages";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+import { TASK_DESCRIPTION_MAX, TASK_TITLE_MAX, taskIssues } from "@/components/team/form-rules";
 
 interface TeamMemberOption {
   userId: string;
@@ -37,6 +41,8 @@ export function TaskFormModal({ isOpen, task, members, onClose, onSaved, onError
   const [priority, setPriority] = useState<TaskPriority>("normal");
   const [dueDate, setDueDate] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
+  const locale = useLocale();
+  const lock = useSubmitLock();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -53,9 +59,22 @@ export function TaskFormModal({ isOpen, task, members, onClose, onSaved, onError
     );
   }, [isOpen, task]);
 
-  const submit = async () => {
+  const submit = () => lock.run(doSubmit);
+  const doSubmit = async () => {
     if (!title.trim()) {
       onError(t.errors.titleRequired);
+      return;
+    }
+    const issues = taskIssues({ title, description });
+    const textIssue = issues.title ?? issues.description;
+    if (textIssue) {
+      onError(validationText(textIssue, dict, locale));
+      return;
+    }
+    // A half-typed datetime-local is "" or unparsable → Invalid Date would
+    // throw in toISOString(); say so instead.
+    if (dueDate && Number.isNaN(new Date(dueDate).getTime())) {
+      onError(validationText({ code: "INVALID_DATE" }, dict, locale));
       return;
     }
     if (!assigneeId) {
@@ -80,7 +99,7 @@ export function TaskFormModal({ isOpen, task, members, onClose, onSaved, onError
       });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
-        onError(json.error || t.errors.saveFailed);
+        onError(apiErrorMessage(json, t.errors.saveFailed));
         return;
       }
       await onSaved();
@@ -101,6 +120,7 @@ export function TaskFormModal({ isOpen, task, members, onClose, onSaved, onError
           label={t.titleLabel}
           placeholder={t.titlePlaceholder}
           value={title}
+          maxLength={TASK_TITLE_MAX}
           onChange={(e) => setTitle(e.target.value)}
           autoFocus
         />
@@ -114,6 +134,7 @@ export function TaskFormModal({ isOpen, task, members, onClose, onSaved, onError
             rows={3}
             placeholder={t.descriptionPlaceholder}
             value={description}
+            maxLength={TASK_DESCRIPTION_MAX}
             onChange={(e) => setDescription(e.target.value)}
             className="w-full px-4 py-2.5 rounded-lg border border-border bg-white text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-accent resize-none"
           />
@@ -155,7 +176,7 @@ export function TaskFormModal({ isOpen, task, members, onClose, onSaved, onError
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
             {t.cancel}
           </Button>
-          <Button onClick={submit} loading={submitting}>
+          <Button onClick={submit} loading={submitting || lock.pending}>
             {isEdit ? (
               <>
                 <Save className="w-4 h-4 me-1" />

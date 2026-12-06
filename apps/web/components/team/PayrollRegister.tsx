@@ -18,6 +18,10 @@
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
+import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { localMonth } from "@/lib/forms/dates";
+import { isPayrollMonth } from "@/components/team/form-rules";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { DollarSign, CheckCircle2, Undo2, Download, AlertTriangle } from "@/lib/icons";
@@ -74,10 +78,7 @@ interface Props {
 }
 
 function currentMonthIso(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = (d.getMonth() + 1).toString().padStart(2, "0");
-  return `${y}-${m}`;
+  return localMonth();
 }
 
 function fmtMoney(n: number): string {
@@ -103,6 +104,7 @@ function lifecycleBadge(lc: Lifecycle): { label: string; className: string } {
 }
 
 export function PayrollRegister({ isOwner, onToast }: Props) {
+  const tp = useDictionary().app.team.payrollForm;
   const [month, setMonth] = useState<string>(currentMonthIso());
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | Lifecycle>("all");
@@ -169,7 +171,7 @@ export function PayrollRegister({ isOwner, onToast }: Props) {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: "unknown" }));
-        throw new Error(err.error ?? `HTTP ${res.status}`);
+        throw new Error(apiErrorMessage(err, `HTTP ${res.status}`));
       }
       return res.json();
     },
@@ -191,7 +193,7 @@ export function PayrollRegister({ isOwner, onToast }: Props) {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: "unknown" }));
-        throw new Error(err.error ?? `HTTP ${res.status}`);
+        throw new Error(apiErrorMessage(err, `HTTP ${res.status}`));
       }
       return res.json();
     },
@@ -213,7 +215,7 @@ export function PayrollRegister({ isOwner, onToast }: Props) {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: "unknown" }));
-        throw new Error(err.error ?? `HTTP ${res.status}`);
+        throw new Error(apiErrorMessage(err, `HTTP ${res.status}`));
       }
       return res.json();
     },
@@ -241,7 +243,12 @@ export function PayrollRegister({ isOwner, onToast }: Props) {
           <input
             type="month"
             value={month}
-            onChange={(e) => setMonth(e.target.value)}
+            // A cleared / partial month would fetch /api/payroll/period/ —
+            // keep the last real YYYY-MM instead.
+            onChange={(e) => {
+              if (isPayrollMonth(e.target.value)) setMonth(e.target.value);
+            }}
+            dir="ltr"
             className="h-9 rounded-md border border-border-default bg-surface-default px-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
           />
         </div>
@@ -250,7 +257,7 @@ export function PayrollRegister({ isOwner, onToast }: Props) {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Employee name…"
+            placeholder={tp.searchPlaceholder}
             className="h-9 w-56 rounded-md border border-border-default bg-surface-default px-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
           />
         </div>

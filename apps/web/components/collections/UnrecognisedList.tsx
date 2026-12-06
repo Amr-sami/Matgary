@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { PageSkeleton } from "@/components/ui/PageSkeleton";
 import { formatDate, formatDateTime } from "@/lib/i18n/format";
 import { useUnrecognised } from "@/hooks/useCollections";
-import { errorCode, errorCopy } from "./copy";
+import { errorCode, errorCopy, serverMessageOf } from "./copy";
 
 /**
  * "Unrecognised messages" (doc 15 spec 12 §4.7, M2, OWNER ONLY — ARCH CR 6),
@@ -36,6 +36,7 @@ export function UnrecognisedList({ online }: { online: boolean }) {
           errorCode(e),
           [dict.app.collections.errors as Record<string, string>],
           dict.app.collections.detail.actionFailed,
+          serverMessageOf(e),
         ),
       );
     }

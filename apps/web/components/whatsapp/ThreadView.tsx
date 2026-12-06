@@ -1,5 +1,7 @@
 "use client";
 
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
 import {
   forwardRef,
   useCallback,
@@ -16,6 +18,9 @@ import { windowDisplay } from "./format";
 import type { ConversationDetailDTO, MessageDTO } from "./types";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
 import { setVisibleInterval } from "@/lib/visible-interval";
+
+/** POST /api/whatsapp/cloud/send `message` max. */
+const WHATSAPP_MESSAGE_MAX = 4000;
 
 interface Props {
   conversationId: string;
@@ -44,6 +49,7 @@ export const ThreadView = forwardRef<ThreadViewHandle, Props>(
     const [loadingOlder, setLoadingOlder] = useState(false);
     const [draft, setDraft] = useState("");
     const [sending, setSending] = useState(false);
+    const sendLock = useSubmitLock();
     const [archiving, setArchiving] = useState(false);
     const messagesEndRef = useRef<HTMLDivElement | null>(null);
     const initialLoadRef = useRef(true);
@@ -149,7 +155,7 @@ export const ThreadView = forwardRef<ThreadViewHandle, Props>(
 
     const canSendFreeform = !!conversation?.windowOpen;
 
-    const handleSend = async () => {
+    const handleSend = () => sendLock.run(async () => {
       const text = draft.trim();
       if (!text || !conversation) return;
       if (!canSendFreeform) {
@@ -168,7 +174,7 @@ export const ThreadView = forwardRef<ThreadViewHandle, Props>(
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok || !json.ok) {
-          onError(json?.error || `HTTP ${res.status}`);
+          onError(apiErrorMessage(json, `HTTP ${res.status}`));
           return;
         }
         setDraft("");
@@ -178,7 +184,7 @@ export const ThreadView = forwardRef<ThreadViewHandle, Props>(
       } finally {
         setSending(false);
       }
-    };
+    });
 
     const handleToggleArchive = async () => {
       if (!conversation) return;
@@ -194,7 +200,7 @@ export const ThreadView = forwardRef<ThreadViewHandle, Props>(
         );
         if (!res.ok) {
           const j = await res.json().catch(() => ({}));
-          onError(j?.error || `HTTP ${res.status}`);
+          onError(apiErrorMessage(j, `HTTP ${res.status}`));
           return;
         }
         void loadConversation();
@@ -298,6 +304,7 @@ export const ThreadView = forwardRef<ThreadViewHandle, Props>(
             >
               <textarea
                 value={draft}
+                maxLength={WHATSAPP_MESSAGE_MAX}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {

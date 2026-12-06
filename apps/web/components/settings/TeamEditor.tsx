@@ -22,6 +22,8 @@ import { Modal } from "../ui/Modal";
 import { EmployeeFormModal } from "./EmployeeFormModal";
 import { type Permission } from "@/lib/permissions";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
 import { LevelPicker, useLevelLabel } from "@/components/team/LevelPicker";
 
 type Toast = { type: "success" | "error"; message: string };
@@ -58,6 +60,8 @@ export function TeamEditor({ onToast }: Props) {
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // One in-flight delete / reset / rename at a time (double-click guard).
+  const lock = useSubmitLock();
 
   const [employeeModalOpen, setEmployeeModalOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Member | null>(null);
@@ -131,7 +135,7 @@ export function TeamEditor({ onToast }: Props) {
       const res = await fetch(`/api/team/${deleteTarget.userId}`, { method: "DELETE" });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || `HTTP ${res.status}`);
+        throw new Error(apiErrorMessage(err, `HTTP ${res.status}`));
       }
       onToast({ type: "success", message: t.toast.deleted });
       setDeleteTarget(null);
@@ -158,7 +162,7 @@ export function TeamEditor({ onToast }: Props) {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || `HTTP ${res.status}`);
+        throw new Error(apiErrorMessage(err, `HTTP ${res.status}`));
       }
       setCredModal({ login: resetTarget.loginEmail, password: resetPassword });
       setResetTarget(null);
@@ -181,7 +185,7 @@ export function TeamEditor({ onToast }: Props) {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || `HTTP ${res.status}`);
+        throw new Error(apiErrorMessage(err, `HTTP ${res.status}`));
       }
       onToast({
         type: "success",
@@ -306,7 +310,7 @@ export function TeamEditor({ onToast }: Props) {
         target={resetTarget}
         value={resetPassword}
         onChange={setResetPasswordValue}
-        onConfirm={confirmReset}
+        onConfirm={() => lock.run(confirmReset)}
         onCancel={() => {
           setResetTarget(null);
           setResetPasswordValue("");
@@ -315,7 +319,7 @@ export function TeamEditor({ onToast }: Props) {
       />
       <DeleteMemberModal
         target={deleteTarget}
-        onConfirm={confirmDelete}
+        onConfirm={() => lock.run(confirmDelete)}
         onCancel={() => setDeleteTarget(null)}
         busy={busyId === deleteTarget?.userId}
       />
@@ -324,7 +328,7 @@ export function TeamEditor({ onToast }: Props) {
         currentSlug={slug}
         value={draftHandle}
         onChange={setDraftHandle}
-        onConfirm={submitHandleRename}
+        onConfirm={() => lock.run(submitHandleRename)}
         onCancel={() => {
           setEditHandleOpen(false);
           setDraftHandle(session?.user?.tenantSlug ?? "");
@@ -548,6 +552,7 @@ export function ResetPasswordModal({
             label={t.newPasswordLabel}
             placeholder={t.newPasswordPlaceholder}
             value={value}
+            maxLength={128}
             onChange={(e) => onChange(e.target.value)}
             autoFocus
           />
@@ -672,6 +677,10 @@ function RenameHandleModal({
                 onChange(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))
               }
               placeholder="elhenawystore"
+              maxLength={40}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               className="flex-1 px-3 py-2.5 bg-transparent focus:outline-none text-text-primary"
               autoFocus
             />
@@ -727,12 +736,14 @@ function MemberRow({
   const levelLabel = useLevelLabel();
   const [editing, setEditing] = useState(false);
   const [perms, setPerms] = useState<Permission[]>(member.permissions);
+  const saveLock = useSubmitLock();
 
   useEffect(() => {
     setPerms(member.permissions);
   }, [member.permissions]);
 
-  const save = async () => {
+  const save = () => saveLock.run(doSave);
+  const doSave = async () => {
     try {
       const res = await fetch(`/api/team/${member.userId}`, {
         method: "PATCH",
@@ -741,7 +752,7 @@ function MemberRow({
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || `HTTP ${res.status}`);
+        throw new Error(apiErrorMessage(err, `HTTP ${res.status}`));
       }
       onToast({ type: "success", message: t.toast.savePermsSuccess });
       setEditing(false);
@@ -876,7 +887,7 @@ function MemberRow({
         <div className="mt-3 ms-14 rounded-xl border border-border p-4 bg-bg-main/60 space-y-3">
           <LevelPicker value={perms} onChange={setPerms} disabled={busy} />
           <div className="flex justify-end pt-1">
-            <Button size="sm" onClick={save}>
+            <Button size="sm" onClick={save} loading={saveLock.pending}>
               <Save className="w-4 h-4 me-1" />
               {t.row.savePermissions}
             </Button>

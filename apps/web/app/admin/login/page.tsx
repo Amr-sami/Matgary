@@ -1,5 +1,6 @@
 "use client";
 
+import { digitCodeTyping } from "@/lib/forms/codes";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
@@ -21,6 +22,8 @@ export default function AdminLoginPage() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Duplicate-submit guard (Enter while the request is in flight).
+    if (submitting) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -87,6 +90,10 @@ export default function AdminLoginPage() {
               dir="ltr"
               autoComplete="username"
               required
+              maxLength={200}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
@@ -104,6 +111,7 @@ export default function AdminLoginPage() {
               type="password"
               autoComplete="current-password"
               required
+              maxLength={200}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
@@ -125,9 +133,11 @@ export default function AdminLoginPage() {
                 autoComplete="one-time-code"
                 autoFocus
                 required
-                maxLength={10}
+                maxLength={6}
+                pattern="[0-9]*"
                 value={totp}
-                onChange={(e) => setTotp(e.target.value)}
+                // Arabic-Indic / Persian digits folded, never deleted.
+                onChange={(e) => setTotp(digitCodeTyping(e.target.value, 6))}
                 className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
               />
               <p className="text-[11px] text-text-secondary mt-1">{m.totpHint}</p>

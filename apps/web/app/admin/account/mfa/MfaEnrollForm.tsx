@@ -1,5 +1,6 @@
 "use client";
 
+import { digitCodeTyping } from "@/lib/forms/codes";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale } from "@/components/i18n/DictionaryProvider";
@@ -54,6 +55,7 @@ export function MfaEnrollForm({ enrolled }: { enrolled: boolean }) {
 
   const confirm = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -126,9 +128,11 @@ export function MfaEnrollForm({ enrolled }: { enrolled: boolean }) {
               inputMode="numeric"
               autoComplete="one-time-code"
               required
-              maxLength={10}
+              maxLength={6}
+              pattern="[0-9]*"
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              // Arabic-Indic / Persian digits folded, never deleted.
+              onChange={(e) => setCode(digitCodeTyping(e.target.value, 6))}
               className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
             />
           </div>

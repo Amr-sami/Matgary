@@ -10,7 +10,9 @@ import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { Check, Loader2 } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 import { aiImportUpdateRow } from "@/lib/ai-chat/api";
-import { cellToInput, fill, formatCell, inputToCell } from "@/lib/ai-chat/state";
+import { cellToInput, fill, formatCell, importCellSpec, inputToCell, parseImportCell } from "@/lib/ai-chat/state";
+import { numberErrorText } from "@/lib/forms/messages";
+import { numberInputAttrs, sanitizeNumberField } from "@/lib/forms/number-field";
 import { Card, Stat } from "./primitives";
 
 type Cells = Record<string, string | number | null>;
@@ -223,6 +225,9 @@ function EditableCell({
   const locale = useLocale() === "ar" ? "ar" : "en";
   const t = dict.app.aiChat.import.editable;
   const [text, setText] = useState(() => cellToInput(value, col));
+  const spec = importCellSpec(col);
+  const parsed = parseImportCell(text, col);
+  const cellError = parsed && !parsed.ok ? numberErrorText(parsed, dict, locale) : undefined;
   // Server snapshot changed (e.g. normalisation) → reflect it unless focused.
   const focused = useRef(false);
   useEffect(() => {
@@ -234,7 +239,7 @@ function EditableCell({
   const numeric = col.type === "number" || col.type === "money" || col.type === "integer";
   const base = cn(
     "w-full min-w-[96px] rounded-md border px-2 py-1 text-sm bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-    invalid && col.required && (value === null || value === "") ? "border-danger" : "border-border",
+    cellError || (invalid && col.required && (value === null || value === "")) ? "border-danger" : "border-border",
     numeric && "tabular-nums",
     !col.editable && "bg-bg-main text-text-secondary",
   );
@@ -248,7 +253,8 @@ function EditableCell({
           aria-label={col.label}
           onChange={(e) => {
             setText(e.target.value);
-            onCommit(inputToCell(e.target.value, col));
+            const cell = inputToCell(e.target.value, col);
+            if (cell !== undefined) onCommit(cell);
           }}
         >
           <option value="">—</option>
@@ -264,16 +270,27 @@ function EditableCell({
           value={text}
           readOnly={!col.editable}
           aria-label={col.label}
-          dir="auto"
-          inputMode={col.type === "integer" ? "numeric" : numeric ? "decimal" : undefined}
+          {...(spec && col.editable
+            ? { inputMode: numberInputAttrs(spec).inputMode, dir: "ltr" as const, autoComplete: "off" }
+            : { dir: "auto" as const })}
+          aria-invalid={cellError ? true : undefined}
           onFocus={() => (focused.current = true)}
           onBlur={() => (focused.current = false)}
           onChange={(e) => {
-            setText(e.target.value);
-            onCommit(inputToCell(e.target.value, col));
+            const next = spec ? sanitizeNumberField(e.target.value, spec) : e.target.value;
+            setText(next);
+            const cell = inputToCell(next, col);
+            // Invalid number → inline error, nothing sent (the server adapter
+            // would floor / strip it otherwise).
+            if (cell !== undefined) onCommit(cell);
           }}
         />
       )}
+      {cellError ? (
+        <p role="alert" className="text-[11px] text-danger whitespace-nowrap">
+          {cellError}
+        </p>
+      ) : null}
       {changed ? (
         <p className="text-[11px] text-text-secondary whitespace-nowrap">
           {fill(t.wasLabel, { value: formatCell(existing, col.type === "money" ? "money" : numeric ? "number" : "text", currency, locale) })}

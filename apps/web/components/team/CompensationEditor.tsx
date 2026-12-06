@@ -16,6 +16,20 @@ import { Select } from "@/components/ui/Select";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency, formatDate } from "@/lib/i18n/format";
 import type { Locale } from "@/lib/i18n/config";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { localToday } from "@/lib/forms/dates";
+import { validationText, type ValidationIssue } from "@/lib/forms/messages";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+import {
+  COMMISSION_SPEC,
+  HOURLY_SPEC,
+  SALARY_SPEC,
+  STD_HOURS_SPEC,
+  compensationIssues,
+  type CompensationField,
+  type Issues,
+} from "@/components/team/form-rules";
 
 type Toast = { type: "success" | "error"; message: string };
 type PayType = "fixed" | "hourly" | "hybrid";
@@ -365,10 +379,13 @@ function MemberRow({
   const [commissionEnabled, setCommissionEnabled] = useState(false);
   const [commissionRate, setCommissionRate] = useState("");
   const [bonusEligible, setBonusEligible] = useState(false);
-  const [effectiveFrom, setEffectiveFrom] = useState(
-    new Date().toISOString().slice(0, 10),
-  );
+  // Local calendar day (was the UTC day — yesterday before ~02:00 Cairo).
+  const [effectiveFrom, setEffectiveFrom] = useState(() => localToday());
   const [busy, setBusy] = useState(false);
+  const lock = useSubmitLock();
+  const [issues, setIssues] = useState<Issues<CompensationField>>({});
+  const [tried, setTried] = useState(false);
+  const issueText = (i: ValidationIssue | undefined) => (i ? validationText(i, dict, locale) : undefined);
 
   const loadHistory = async () => {
     try {
@@ -403,7 +420,25 @@ function MemberRow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
-  const submit = async () => {
+  const submit = () => lock.run(doSubmit);
+  const doSubmit = async () => {
+    // Parse with the shared rules (no more Number("") → 0 / junk → NaN);
+    // the pay-type minimums mirror the server's superRefine.
+    const checked = compensationIssues({
+      payType,
+      baseSalary,
+      hourlyRate,
+      standardHours,
+      commissionEnabled,
+      commissionRate,
+      effectiveFrom,
+    });
+    setIssues(checked.issues);
+    setTried(true);
+    if (!checked.values) {
+      onToast({ type: "error", message: dict.common.forms.fixErrors });
+      return;
+    }
     setBusy(true);
     try {
       const res = await fetch(`/api/team/${member.userId}/compensation`, {
@@ -411,18 +446,20 @@ function MemberRow({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           payType,
-          baseSalaryMonthly: baseSalary ? Number(baseSalary) : null,
-          hourlyRate: hourlyRate ? Number(hourlyRate) : null,
-          standardMonthlyHours: standardHours ? Number(standardHours) : null,
-          commissionRate: commissionEnabled && commissionRate ? Number(commissionRate) : 0,
+          baseSalaryMonthly: checked.values.baseSalaryMonthly,
+          hourlyRate: checked.values.hourlyRate,
+          standardMonthlyHours: checked.values.standardMonthlyHours,
+          commissionRate: checked.values.commissionRate,
           commissionBase: "gross_sales",
           bonusEligible,
+          // Wire format unchanged (undefined rule 18): the date-only value
+          // is sent as UTC midnight, as before.
           effectiveFrom: new Date(effectiveFrom).toISOString(),
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        onToast({ type: "error", message: json.error || t.toast.saveFailed });
+        onToast({ type: "error", message: apiErrorMessage(json, t.toast.saveFailed) });
         return;
       }
       await loadHistory();
@@ -472,32 +509,35 @@ function MemberRow({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {(payType === "fixed" || payType === "hybrid") && (
-              <Input
+              <NumberInput
                 label={tf.baseSalary}
-                type="number"
-                inputMode="decimal"
+                spec={SALARY_SPEC}
                 value={baseSalary}
-                onChange={(e) => setBaseSalary(e.target.value)}
+                onValueChange={setBaseSalary}
+                showError={tried}
+                error={issueText(issues.baseSalary)}
                 placeholder={tf.baseSalaryPlaceholder}
               />
             )}
             {(payType === "hourly" || payType === "hybrid") && (
-              <Input
+              <NumberInput
                 label={tf.hourlyRate}
-                type="number"
-                inputMode="decimal"
+                spec={HOURLY_SPEC}
                 value={hourlyRate}
-                onChange={(e) => setHourlyRate(e.target.value)}
+                onValueChange={setHourlyRate}
+                showError={tried}
+                error={issueText(issues.hourlyRate)}
                 placeholder={tf.hourlyRatePlaceholder}
               />
             )}
             {payType === "hybrid" && (
-              <Input
+              <NumberInput
                 label={tf.standardHours}
-                type="number"
-                inputMode="numeric"
+                spec={STD_HOURS_SPEC}
                 value={standardHours}
-                onChange={(e) => setStandardHours(e.target.value)}
+                onValueChange={setStandardHours}
+                showError={tried}
+                error={issueText(issues.standardHours)}
                 placeholder={tf.standardHoursPlaceholder}
               />
             )}
@@ -506,6 +546,8 @@ function MemberRow({
               type="date"
               value={effectiveFrom}
               onChange={(e) => setEffectiveFrom(e.target.value)}
+              error={issueText(issues.effectiveFrom)}
+              dir="ltr"
             />
           </div>
 
@@ -519,21 +561,22 @@ function MemberRow({
                     checked={commissionEnabled}
                     onChange={(e) => setCommissionEnabled(e.target.checked)}
                   />
-                  Commission on sales
+                  {tf.commissionLabel}
                 </label>
                 <p className="text-xs text-text-secondary mt-1">
-                  Paid as a % of the employee&apos;s attributed sales minus returns for the month.
+                  {tf.commissionHint}
                 </p>
               </div>
               {commissionEnabled && (
-                <Input
-                  type="number"
-                  inputMode="decimal"
+                <NumberInput
+                  spec={COMMISSION_SPEC}
                   value={commissionRate}
-                  onChange={(e) => setCommissionRate(e.target.value)}
-                  placeholder="e.g. 5"
-                  className="w-28"
-                  aria-label="Commission %"
+                  onValueChange={setCommissionRate}
+                  showError={tried}
+                  error={issueText(issues.commissionRate)}
+                  placeholder={tf.commissionPlaceholder}
+                  wrapperClassName="w-28"
+                  aria-label={tf.commissionAria}
                 />
               )}
             </div>
@@ -544,24 +587,22 @@ function MemberRow({
                   checked={bonusEligible}
                   onChange={(e) => setBonusEligible(e.target.checked)}
                 />
-                Eligible for monthly bonuses
+                {tf.bonusLabel}
               </label>
               <p className="text-xs text-text-secondary mt-1">
-                Owner can add one-off bonuses or deductions to this employee&apos;s payroll each month.
+                {tf.bonusHint}
               </p>
             </div>
             <p className="text-xs text-text-secondary">
-              Changes apply from the <strong>Effective date</strong> onward. They do NOT rewrite
-              payroll sheets that are already finalized — void the sheet first if you need to redo
-              a previous month.
+              {tf.effectiveNote}
             </p>
           </div>
 
           <div className="flex justify-end">
             <Button
               onClick={submit}
-              loading={busy}
-              disabled={busy}
+              loading={busy || lock.pending}
+              disabled={busy || lock.pending}
               className="flex items-center gap-2"
             >
               <Save className="w-4 h-4" />

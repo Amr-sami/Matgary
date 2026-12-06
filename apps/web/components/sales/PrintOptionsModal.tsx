@@ -4,11 +4,20 @@ import { useEffect, useMemo, useState } from "react";
 import { Printer } from "@/lib/icons";
 import { Modal } from "../ui/Modal";
 import { Button } from "../ui/Button";
-import { Input } from "../ui/Input";
 import { Receipt } from "./Receipt";
 import { InvoiceReceipt } from "./InvoiceReceipt";
 import type { ReceiptSaleData, ReceiptInvoiceData } from "./SaleForm";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { numberFieldValue, type NumberFieldSpec } from "@/lib/forms/number-field";
+
+// Local print options (never sent to the server). Whole millimetres/copies;
+// an out-of-range value is an inline error and blocks printing instead of
+// being silently clamped (custom width was never clamped at all).
+export const PRINT_WIDTH_SPEC: NumberFieldSpec = { kind: "integer", min: 20, max: 420 };
+/** Empty or 0 = auto height. */
+export const PRINT_HEIGHT_SPEC: NumberFieldSpec = { kind: "integer", min: 0, max: 1000, optional: true };
+export const PRINT_COPIES_SPEC: NumberFieldSpec = { kind: "integer", min: 1, max: 10 };
 
 type PaperPreset = "auto_one" | "xp330b_80" | "thermal_58" | "a4" | "letter" | "custom";
 type Orientation = "portrait" | "landscape";
@@ -135,15 +144,29 @@ export function PrintOptionsModal({ isOpen, onClose, receiptData, invoiceData, o
   const t = dict.app.sales.print;
   const useInvoice = !!invoiceData;
   const [opts, setOpts] = useState<PrintOptions>(DEFAULT_OPTS);
+  const [widthRaw, setWidthRaw] = useState(String(DEFAULT_OPTS.widthMm));
+  const [heightRaw, setHeightRaw] = useState("");
+  const [copiesRaw, setCopiesRaw] = useState(String(DEFAULT_OPTS.copies));
 
   const selectedPaper = PAPER_SPECS[opts.paper];
+  const widthOk = opts.paper !== "custom" || numberFieldValue(widthRaw, PRINT_WIDTH_SPEC) !== undefined;
+  const heightOk = opts.paper !== "custom" || numberFieldValue(heightRaw, PRINT_HEIGHT_SPEC) !== undefined;
+  const copiesOk = numberFieldValue(copiesRaw, PRINT_COPIES_SPEC) !== undefined;
+  const optionsValid = widthOk && heightOk && copiesOk;
 
   useEffect(() => {
-    if (isOpen) setOpts(DEFAULT_OPTS);
+    if (isOpen) {
+      setOpts(DEFAULT_OPTS);
+      setWidthRaw(String(DEFAULT_OPTS.widthMm));
+      setHeightRaw("");
+      setCopiesRaw(String(DEFAULT_OPTS.copies));
+    }
   }, [isOpen]);
 
   const handlePaperChange = (paper: PaperPreset) => {
     const preset = PAPER_SPECS[paper];
+    setWidthRaw(String(preset.widthMm));
+    setHeightRaw(preset.heightMm === "auto" ? "" : String(preset.heightMm));
     setOpts((o) => ({
       ...o,
       paper,
@@ -162,6 +185,7 @@ export function PrintOptionsModal({ isOpen, onClose, receiptData, invoiceData, o
 
   const handlePrint = () => {
     if (!receiptData && !invoiceData) return;
+    if (!optionsValid) return;
     const existing = document.getElementById("print-options-dynamic");
     if (existing) existing.remove();
 
@@ -210,23 +234,29 @@ export function PrintOptionsModal({ isOpen, onClose, receiptData, invoiceData, o
 
           {opts.paper === "custom" && (
             <div className="grid grid-cols-2 gap-3">
-              <Input
+              <NumberInput
+                id="print-width"
                 label={t.customWidth}
-                type="number"
-                min={20}
-                max={420}
-                value={opts.widthMm}
-                onChange={(e) => setOpts((o) => ({ ...o, widthMm: Number(e.target.value) }))}
+                spec={PRINT_WIDTH_SPEC}
+                value={widthRaw}
+                showError
+                onValueChange={(raw) => {
+                  setWidthRaw(raw);
+                  const v = numberFieldValue(raw, PRINT_WIDTH_SPEC);
+                  if (typeof v === "number") setOpts((o) => ({ ...o, widthMm: v }));
+                }}
               />
-              <Input
+              <NumberInput
+                id="print-height"
                 label={t.customHeight}
-                type="number"
-                min={0}
-                max={1000}
-                value={opts.heightMm === "auto" ? 0 : opts.heightMm}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  setOpts((o) => ({ ...o, heightMm: v > 0 ? v : "auto" }));
+                spec={PRINT_HEIGHT_SPEC}
+                value={heightRaw}
+                placeholder="0"
+                showError
+                onValueChange={(raw) => {
+                  setHeightRaw(raw);
+                  const v = numberFieldValue(raw, PRINT_HEIGHT_SPEC);
+                  if (v !== undefined) setOpts((o) => ({ ...o, heightMm: v && v > 0 ? v : "auto" }));
                 }}
               />
             </div>
@@ -284,15 +314,17 @@ export function PrintOptionsModal({ isOpen, onClose, receiptData, invoiceData, o
             />
           </div>
 
-          <Input
+          <NumberInput
+            id="print-copies"
             label={t.copies}
-            type="number"
-            min={1}
-            max={10}
-            value={opts.copies}
-            onChange={(e) =>
-              setOpts((o) => ({ ...o, copies: Math.max(1, Math.min(10, Number(e.target.value))) }))
-            }
+            spec={PRINT_COPIES_SPEC}
+            value={copiesRaw}
+            showError
+            onValueChange={(raw) => {
+              setCopiesRaw(raw);
+              const v = numberFieldValue(raw, PRINT_COPIES_SPEC);
+              if (typeof v === "number") setOpts((o) => ({ ...o, copies: v }));
+            }}
           />
 
           {!selectedPaper.thermal && !selectedPaper.useDriverPaper && (
@@ -365,7 +397,7 @@ export function PrintOptionsModal({ isOpen, onClose, receiptData, invoiceData, o
         <Button variant="ghost" onClick={onClose} className="w-full sm:w-auto">
           {dict.app.common.cancel}
         </Button>
-        <Button onClick={handlePrint} disabled={!receiptData && !invoiceData} className="flex items-center justify-center gap-2 w-full sm:w-auto">
+        <Button onClick={handlePrint} disabled={(!receiptData && !invoiceData) || !optionsValid} className="flex items-center justify-center gap-2 w-full sm:w-auto">
           <Printer className="w-4 h-4" />
           {t.printAction.replace("{n}", String(opts.copies))}
         </Button>

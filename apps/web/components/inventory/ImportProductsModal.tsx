@@ -12,6 +12,8 @@ import {
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
 
 // Bulk product import — drop-zone upload → server preview → confirm.
 //
@@ -71,6 +73,8 @@ export function ImportProductsModal({ isOpen, onClose, onImported }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  // Confirm import is a write: one in flight at a time (double click / Enter).
+  const commitLock = useSubmitLock();
 
   const reset = useCallback(() => {
     setCsvText(null);
@@ -107,7 +111,8 @@ export function ImportProductsModal({ isOpen, onClose, onImported }: Props) {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.error || `request failed (${res.status})`);
+        // VALIDATION_ERROR / INVALID_JSON → the server's localised message.
+        throw new Error(apiErrorMessage(body, `request failed (${res.status})`));
       }
       const json = (await res.json()) as ImportPreview;
       setPreview(json);
@@ -125,7 +130,7 @@ export function ImportProductsModal({ isOpen, onClose, onImported }: Props) {
     if (file) void handleFile(file);
   };
 
-  const commit = async () => {
+  const commit = () => commitLock.run(async () => {
     if (!csvText || !preview || preview.errored > 0) return;
     setBusy(true);
     setError(null);
@@ -137,7 +142,8 @@ export function ImportProductsModal({ isOpen, onClose, onImported }: Props) {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.error || `request failed (${res.status})`);
+        // VALIDATION_ERROR / INVALID_JSON → the server's localised message.
+        throw new Error(apiErrorMessage(body, `request failed (${res.status})`));
       }
       const json = (await res.json()) as ImportResult;
       setResult(json);
@@ -149,7 +155,7 @@ export function ImportProductsModal({ isOpen, onClose, onImported }: Props) {
     } finally {
       setBusy(false);
     }
-  };
+  });
 
   return (
     <Modal

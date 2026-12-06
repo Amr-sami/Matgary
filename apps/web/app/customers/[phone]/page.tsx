@@ -31,6 +31,19 @@ import { useCollectionsAccess } from "@/hooks/useCollections";
 import { CollectionPill } from "@/components/collections/CollectionPill";
 import { SaleCollectionBadge } from "@/components/collections/SaleCollectionBadge";
 import { paymentEventView } from "@/components/collections/rules";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { parseNumberField, MONEY_STORAGE_MAX, type NumberFieldSpec } from "@/lib/forms/number-field";
+import { textErrorText } from "@/lib/forms/messages";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+
+/** Manual credit amount: the add / deduct toggle carries the sign, so the
+ *  field itself is a positive amount (≤ 2 dp, ≤ the numeric(12,2) ceiling).
+ *  The server takes any finite non-zero signed amount (`amountEgp`). */
+const CREDIT_AMOUNT_SPEC: NumberFieldSpec = { kind: "money", min: 0.01, max: MONEY_STORAGE_MAX };
+/** POST /api/customers/by-phone/[phone]/credit: reason min 2 max 500. */
+const CREDIT_REASON_MIN = 2;
+const CREDIT_REASON_MAX = 500;
 
 // Customer ledger detail. Lives at /customers/<urlencoded-phone>. Shows:
 //   - header: name, phone, outstanding (red if > 0), lifetime, last visit
@@ -82,16 +95,6 @@ interface ApiResponse {
   branchName: string;
 }
 
-const WALLET_EVENT_LABELS: Record<string, string> = {
-  points_earn: "نقاط مكتسبة من فاتورة",
-  points_redeem: "نقاط مستخدمة في فاتورة",
-  points_expire: "نقاط منتهية",
-  credit_grant: "إضافة رصيد",
-  credit_redeem: "خصم رصيد في فاتورة",
-  credit_refund: "رصيد من مرتجع",
-  credit_deduct: "خصم رصيد يدوي",
-};
-
 interface WalletEvent {
   id: string;
   kind: string;
@@ -141,6 +144,8 @@ export default function CustomerDetailPage({
   const dict = useDictionary();
   const locale = useLocale();
   const ledgerT = dict.app.collections.web.ledger;
+  const dt = dict.app.customers.detail;
+  const walletEventLabels = dt.wallet.events as Record<string, string>;
   const { canView: canViewCollections } = useCollectionsAccess();
   const { settings } = useShopSettings();
   const shopName = settings.shopName?.trim() || "متجرنا";
@@ -154,6 +159,8 @@ export default function CustomerDetailPage({
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { pending: creditPending, run: runCredit } = useSubmitLock();
+  const [creditTried, setCreditTried] = useState(false);
   /** When non-null the InvoiceSettleModal is open against this invoice. */
   const [settleInvoice, setSettleInvoice] = useState<LedgerInvoice | null>(null);
   const [toast, setToast] = useState<{
@@ -181,11 +188,11 @@ export default function CustomerDetailPage({
         fetch(`/api/customers/by-phone/${encoded}/payments`, { cache: "no-store" }),
       ]);
       if (ledgerRes.status === 404) {
-        setErr("لا توجد فواتير لهذا العميل في الفرع الحالي.");
+        setErr(dt.noInvoicesInBranch);
         setLedger(null);
       } else if (!ledgerRes.ok) {
         const body = await ledgerRes.json().catch(() => ({}));
-        throw new Error(body.error || `request failed (${ledgerRes.status})`);
+        throw new Error(apiErrorMessage(body, dt.genericError));
       } else {
         const json = (await ledgerRes.json()) as ApiResponse;
         setLedger(json.data);
@@ -206,12 +213,12 @@ export default function CustomerDetailPage({
         setPayments([]);
       }
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "حدث خطأ");
+      setErr(e instanceof Error ? e.message : dt.genericError);
       setLedger(null);
     } finally {
       setLoading(false);
     }
-  }, [decodedPhone]);
+  }, [decodedPhone, dt]);
 
   useEffect(() => {
     refresh();
@@ -251,13 +258,13 @@ export default function CustomerDetailPage({
       );
       setToast({
         type: "success",
-        message: `تم تأكيد دفع ${formatPrice(inv.total)}`,
+        message: dt.markedOne.replace("{amount}", formatPrice(inv.total)),
       });
       await refresh();
     } catch (e) {
       setToast({
         type: "error",
-        message: e instanceof Error ? e.message : "تعذر التحديث",
+        message: e instanceof Error ? e.message : dt.updateFailed,
       });
     } finally {
       setBusy(false);
@@ -268,7 +275,7 @@ export default function CustomerDetailPage({
     if (!ledger || ledger.outstandingBalance === 0) return;
     if (
       !window.confirm(
-        `سيتم تأكيد دفع كل الفواتير الآجلة (${formatPrice(ledger.outstandingBalance)}). هل أنت متأكد؟`,
+        dt.confirmMarkAll.replace("{amount}", formatPrice(ledger.outstandingBalance)),
       )
     ) {
       return;
@@ -281,7 +288,7 @@ export default function CustomerDetailPage({
       );
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.error || `request failed (${res.status})`);
+        throw new Error(apiErrorMessage(body, dt.updateFailed));
       }
       const json = (await res.json()) as {
         markedCount: number;
@@ -289,13 +296,15 @@ export default function CustomerDetailPage({
       };
       setToast({
         type: "success",
-        message: `تم تأكيد دفع ${json.markedCount} فاتورة (${formatPrice(json.markedTotal)})`,
+        message: dt.markedAll
+          .replace("{count}", String(json.markedCount))
+          .replace("{amount}", formatPrice(json.markedTotal)),
       });
       await refresh();
     } catch (e) {
       setToast({
         type: "error",
-        message: e instanceof Error ? e.message : "تعذر التحديث",
+        message: e instanceof Error ? e.message : dt.updateFailed,
       });
     } finally {
       setBusy(false);
@@ -319,8 +328,11 @@ export default function CustomerDetailPage({
   const customerLabel =
     ledger?.customerName?.trim() ||
     decodedPhone ||
-    "عميل";
+    dt.customerFallback;
 
+  // The WhatsApp message bodies below are what the CUSTOMER receives and stay
+  // in Arabic whatever the cashier's UI language is (unchanged behaviour);
+  // only on-screen UI copy lives in i18n (app.customers.detail).
   const reminderMsgInvoice = (inv: LedgerInvoice) =>
     `أهلاً ${customerLabel}،\nتذكير بفاتورة رقم ${inv.invoiceId} بتاريخ ${formatDate(new Date(inv.date))} بقيمة ${formatPrice(inv.total)} عندك في ${shopName}. شكراً!`;
 
@@ -330,16 +342,18 @@ export default function CustomerDetailPage({
     return `أهلاً ${customerLabel}،\nعندك ${unpaid.length} فاتورة آجلة بإجمالي ${formatPrice(ledger.outstandingBalance)} في ${shopName}. شكراً لتعاملك معنا.`;
   }, [ledger, customerLabel, shopName]);
 
-  const grantCreditSubmit = async () => {
-    const amount = Number(creditAmountInput);
-    if (!Number.isFinite(amount) || amount <= 0) {
-      setToast({ type: "error", message: "أدخل مبلغاً صحيحاً" });
-      return;
-    }
-    if (!creditReasonInput.trim()) {
-      setToast({ type: "error", message: "السبب مطلوب" });
-      return;
-    }
+  const creditAmountParse = parseNumberField(creditAmountInput, CREDIT_AMOUNT_SPEC);
+  const creditReasonError = textErrorText(
+    creditReasonInput,
+    { required: true, min: CREDIT_REASON_MIN, max: CREDIT_REASON_MAX },
+    dict,
+    locale,
+  );
+
+  const grantCreditSubmit = () => runCredit(async () => {
+    setCreditTried(true);
+    if (!creditAmountParse.ok || creditReasonError) return;
+    const amount = creditAmountParse.value as number;
     const signed = creditDeduct ? -amount : amount;
     setBusy(true);
     try {
@@ -357,14 +371,16 @@ export default function CustomerDetailPage({
       );
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.error || `request failed (${res.status})`);
+        throw new Error(apiErrorMessage(body, dt.updateFailed));
       }
       setToast({
         type: "success",
-        message: creditDeduct
-          ? `تم خصم ${formatPrice(amount)} من رصيد العميل`
-          : `تم إضافة ${formatPrice(amount)} لرصيد العميل`,
+        message: (creditDeduct ? dt.wallet.deducted : dt.wallet.added).replace(
+          "{amount}",
+          formatPrice(amount),
+        ),
       });
+      setCreditTried(false);
       setCreditAmountInput("");
       setCreditReasonInput("");
       setCreditFormOpen(false);
@@ -373,16 +389,16 @@ export default function CustomerDetailPage({
     } catch (e) {
       setToast({
         type: "error",
-        message: e instanceof Error ? e.message : "تعذر التحديث",
+        message: e instanceof Error ? e.message : dt.updateFailed,
       });
     } finally {
       setBusy(false);
     }
-  };
+  });
 
   if (loading) {
     return (
-      <AppShell title="تفاصيل العميل">
+      <AppShell title={dt.title}>
         <PageSkeleton rows={6} />
       </AppShell>
     );
@@ -390,7 +406,7 @@ export default function CustomerDetailPage({
 
   if (err && !ledger) {
     return (
-      <AppShell title="تفاصيل العميل">
+      <AppShell title={dt.title}>
         <BackLink />
         <EmptyState type="sales" message={err} />
       </AppShell>
@@ -399,9 +415,9 @@ export default function CustomerDetailPage({
 
   if (!ledger) {
     return (
-      <AppShell title="تفاصيل العميل">
+      <AppShell title={dt.title}>
         <BackLink />
-        <EmptyState type="sales" message="لا توجد بيانات." />
+        <EmptyState type="sales" message={dt.noData} />
       </AppShell>
     );
   }
@@ -428,14 +444,14 @@ export default function CustomerDetailPage({
               )}
               {branchName && (
                 <p className="text-[11px] text-text-secondary mt-1">
-                  بيانات الفرع: {branchName}
+                  {dt.branchData.replace("{branch}", branchName)}
                 </p>
               )}
             </div>
             {hasDebt && (
               <div className="text-end">
                 <p className="text-[10px] text-text-secondary uppercase tracking-wider">
-                  متبقي من العميل
+                  {dt.outstanding}
                 </p>
                 <p className="text-2xl font-extrabold text-orange-600 tabular-nums">
                   {formatPrice(ledger.outstandingBalance)}
@@ -447,22 +463,22 @@ export default function CustomerDetailPage({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-border">
             <Stat
               icon={<Wallet className="w-4 h-4" />}
-              label="إجمالي الإنفاق"
+              label={dt.lifetime}
               value={formatPrice(ledger.lifetimeValue)}
             />
             <Stat
               icon={<CheckCircle className="w-4 h-4 text-success" />}
-              label="مدفوع"
+              label={dt.paid}
               value={formatPrice(ledger.paidBalance)}
             />
             <Stat
               icon={<Receipt className="w-4 h-4" />}
-              label="عدد الفواتير"
+              label={dt.invoiceCount}
               value={String(ledger.invoiceCount)}
             />
             <Stat
               icon={<Calendar className="w-4 h-4" />}
-              label="آخر زيارة"
+              label={dt.lastVisit}
               value={ledger.lastVisit ? formatDate(new Date(ledger.lastVisit)) : "—"}
             />
           </div>
@@ -471,7 +487,7 @@ export default function CustomerDetailPage({
             <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-border">
               <Button onClick={markAllPaid} disabled={busy}>
                 <CheckCircle className="w-4 h-4 me-1" />
-                تأكيد دفع الكل
+                {dt.markAllPaid}
               </Button>
               {ledger.customerPhone && (
                 <a
@@ -481,7 +497,7 @@ export default function CustomerDetailPage({
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-orange-100 text-orange-700 text-sm font-medium hover:bg-orange-200 transition-colors"
                 >
                   <Bell className="w-4 h-4" />
-                  تذكير بكل الآجل
+                  {dt.remindAll}
                 </a>
               )}
               {ledger.customerPhone && (
@@ -494,7 +510,7 @@ export default function CustomerDetailPage({
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-success-light text-success text-sm font-medium hover:bg-success hover:text-white transition-colors"
                 >
                   <MessageCircle className="w-4 h-4" />
-                  رسالة شكر
+                  {dt.thankYou}
                 </a>
               )}
             </div>
@@ -514,7 +530,7 @@ export default function CustomerDetailPage({
               <div className="flex items-center gap-2">
                 <Wallet className="w-4 h-4 text-text-secondary" />
                 <h2 className="text-sm font-semibold text-text-primary">
-                  محفظة العميل
+                  {dt.wallet.title}
                 </h2>
               </div>
               {isOwner && !creditFormOpen && (
@@ -524,7 +540,7 @@ export default function CustomerDetailPage({
                   className="text-xs text-accent hover:underline inline-flex items-center gap-1"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  إضافة / خصم رصيد
+                  {dt.wallet.adjust}
                 </button>
               )}
             </div>
@@ -536,7 +552,7 @@ export default function CustomerDetailPage({
                   {wallet?.points ?? 0}
                 </p>
                 <p className="text-[10px] text-text-secondary uppercase tracking-wider mt-0.5">
-                  نقاط
+                  {dt.wallet.points}
                 </p>
                 {loyaltyEnabled &&
                   settings.loyaltyEgpPerPoint > 0 &&
@@ -545,7 +561,7 @@ export default function CustomerDetailPage({
                       = {formatPrice(
                         (wallet?.points ?? 0) * settings.loyaltyEgpPerPoint,
                       )}{" "}
-                      خصم محتمل
+                      {dt.wallet.potentialDiscount}
                     </p>
                   )}
               </div>
@@ -555,7 +571,7 @@ export default function CustomerDetailPage({
                   {formatPrice(wallet?.credit ?? 0)}
                 </p>
                 <p className="text-[10px] text-text-secondary uppercase tracking-wider mt-0.5">
-                  رصيد
+                  {dt.wallet.credit}
                 </p>
               </div>
             </div>
@@ -573,7 +589,7 @@ export default function CustomerDetailPage({
                     }`}
                   >
                     <Plus className="w-3.5 h-3.5 inline-block me-1" />
-                    إضافة
+                    {dt.wallet.add}
                   </button>
                   <button
                     type="button"
@@ -585,29 +601,32 @@ export default function CustomerDetailPage({
                     }`}
                   >
                     <Minus className="w-3.5 h-3.5 inline-block me-1" />
-                    خصم
+                    {dt.wallet.deduct}
                   </button>
                 </div>
-                <Input
-                  label="المبلغ بالجنيه"
-                  type="number"
-                  min="0"
-                  step="0.01"
+                <NumberInput
+                  id="customer-credit-amount"
+                  label={dt.wallet.amountLabel}
+                  spec={CREDIT_AMOUNT_SPEC}
                   value={creditAmountInput}
-                  onChange={(e) => setCreditAmountInput(e.target.value)}
+                  onValueChange={setCreditAmountInput}
+                  showError={creditTried}
                   placeholder="0"
                 />
                 <Input
-                  label="السبب"
+                  label={dt.wallet.reasonLabel}
                   value={creditReasonInput}
+                  maxLength={CREDIT_REASON_MAX}
                   onChange={(e) => setCreditReasonInput(e.target.value)}
-                  placeholder="مثال: تعويض عن منتج معطوب"
+                  placeholder={dt.wallet.reasonPlaceholder}
+                  error={creditTried ? creditReasonError : undefined}
                 />
                 <div className="flex items-center justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => {
                       setCreditFormOpen(false);
+                      setCreditTried(false);
                       setCreditAmountInput("");
                       setCreditReasonInput("");
                       setCreditDeduct(false);
@@ -615,14 +634,14 @@ export default function CustomerDetailPage({
                     disabled={busy}
                     className="text-sm text-text-secondary hover:text-text-primary px-3 py-2"
                   >
-                    إلغاء
+                    {dt.wallet.cancel}
                   </button>
                   <Button
                     onClick={grantCreditSubmit}
-                    disabled={busy}
-                    loading={busy}
+                    disabled={busy || creditPending}
+                    loading={busy || creditPending}
                   >
-                    حفظ
+                    {dt.wallet.save}
                   </Button>
                 </div>
               </div>
@@ -631,7 +650,7 @@ export default function CustomerDetailPage({
             {walletEvents.length > 0 && (
               <div className="border-t border-border">
                 <p className="px-5 py-2 text-[10px] text-text-secondary uppercase tracking-wider bg-bg-main/30">
-                  آخر العمليات
+                  {dt.wallet.recent}
                 </p>
                 <ul className="divide-y divide-border max-h-[280px] overflow-y-auto">
                   {walletEvents.slice(0, 20).map((ev) => (
@@ -641,7 +660,7 @@ export default function CustomerDetailPage({
                     >
                       <div className="min-w-0">
                         <p className="font-medium text-text-primary">
-                          {WALLET_EVENT_LABELS[ev.kind] ?? ev.kind}
+                          {walletEventLabels[ev.kind] ?? ev.kind}
                         </p>
                         <p className="text-[10px] text-text-secondary mt-0.5">
                           {formatDate(new Date(ev.createdAt))}
@@ -656,7 +675,7 @@ export default function CustomerDetailPage({
                             }
                           >
                             {ev.pointsDelta > 0 ? "+" : ""}
-                            {ev.pointsDelta} نقطة
+                            {dt.wallet.pointsUnit.replace("{n}", String(ev.pointsDelta))}
                           </p>
                         )}
                         {ev.creditDelta !== 0 && (
@@ -719,10 +738,10 @@ export default function CustomerDetailPage({
                       />
                     </div>
                     <p className="text-xs text-text-secondary mt-1">
-                      {formatDate(new Date(inv.date))} · {inv.lines.length} قطعة
+                      {formatDate(new Date(inv.date))} · {dt.itemsCount.replace("{n}", String(inv.lines.length))}
                       {inv.paidAt && (
                         <span className="ms-2">
-                          · دُفع {formatDate(new Date(inv.paidAt))}
+                          · {dt.paidOn.replace("{date}", formatDate(new Date(inv.paidAt)))}
                         </span>
                       )}
                     </p>
@@ -753,10 +772,10 @@ export default function CustomerDetailPage({
                     {!inv.isPaid && inv.amountPaid > 0 && (
                       <div className="mt-1 text-[11px] leading-tight space-y-0.5">
                         <p className="text-success tabular-nums">
-                          مدفوع: {formatPrice(inv.amountPaid)}
+                          {dt.paidAmount.replace("{amount}", formatPrice(inv.amountPaid))}
                         </p>
                         <p className="font-semibold text-orange-700 tabular-nums">
-                          متبقي: {formatPrice(inv.balance)}
+                          {dt.remainingAmount.replace("{amount}", formatPrice(inv.balance))}
                         </p>
                       </div>
                     )}
@@ -782,7 +801,7 @@ export default function CustomerDetailPage({
                         className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-orange-100 text-orange-700 text-xs font-medium hover:bg-orange-200"
                       >
                         <Bell className="w-3.5 h-3.5" />
-                        تذكير
+                        {dt.remind}
                       </a>
                     )}
                   </div>
@@ -913,13 +932,14 @@ export default function CustomerDetailPage({
 }
 
 function BackLink() {
+  const label = useDictionary().app.customers.detail.back;
   return (
     <Link
       href="/customers"
       className="inline-flex items-center gap-1 text-sm text-text-secondary hover:text-accent transition-colors"
     >
       <ChevronRight className="w-4 h-4" />
-      العملاء
+      {label}
     </Link>
   );
 }

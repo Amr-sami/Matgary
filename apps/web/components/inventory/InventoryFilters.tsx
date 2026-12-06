@@ -4,6 +4,17 @@ import { cn } from "@/lib/utils";
 import type { Category, Gender, CategoryDescriptor } from "@/lib/types";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
 import { FilterSelect } from "@/components/ui/FilterSelect";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { numberFieldValue, type NumberFieldSpec } from "@/lib/forms/number-field";
+
+/** Price filter bounds: optional EGP amounts (decimal keypad — the old
+ *  numeric keypad had no decimal point on iOS). */
+export const PRICE_FILTER_SPEC: NumberFieldSpec = { kind: "money", optional: true };
+
+/** Parsed filter bound; an invalid entry is ignored (null) — its field shows the error. */
+export function priceFilterBound(raw: string): number | null {
+  return numberFieldValue(raw, PRICE_FILTER_SPEC) ?? null;
+}
 
 export type StockStatus = "in" | "low" | "out";
 
@@ -68,6 +79,9 @@ export function InventoryFilters({
 }: InventoryFiltersProps) {
   const dict = useDictionary();
   const t = dict.app.inventory.filters;
+  const minBound = priceFilterBound(minPrice);
+  const maxBound = priceFilterBound(maxPrice);
+  const priceRangeInverted = minBound !== null && maxBound !== null && minBound > maxBound;
   const stockStatuses: (StockStatus | null)[] = [null, "in", "low", "out"];
 
   return (
@@ -172,26 +186,29 @@ export function InventoryFilters({
             options={suppliers}
           />
         )}
-        <input
-          type="number"
-          min={0}
-          inputMode="numeric"
+        <NumberInput
+          spec={PRICE_FILTER_SPEC}
           placeholder={t.minPrice}
+          aria-label={t.minPrice}
           value={minPrice}
-          onChange={(e) => onMinPriceChange(e.target.value)}
-          dir="ltr"
+          onValueChange={onMinPriceChange}
+          wrapperClassName="w-28"
           className="px-3 py-2 rounded-lg border border-border bg-white text-sm w-28"
         />
-        <input
-          type="number"
-          min={0}
-          inputMode="numeric"
+        <NumberInput
+          spec={PRICE_FILTER_SPEC}
           placeholder={t.maxPrice}
+          aria-label={t.maxPrice}
           value={maxPrice}
-          onChange={(e) => onMaxPriceChange(e.target.value)}
-          dir="ltr"
+          onValueChange={onMaxPriceChange}
+          wrapperClassName="w-28"
           className="px-3 py-2 rounded-lg border border-border bg-white text-sm w-28"
         />
+        {priceRangeInverted && (
+          <p role="alert" className="basis-full text-xs text-danger">
+            {t.priceRangeInverted}
+          </p>
+        )}
       </div>
 
       {/* Tags */}

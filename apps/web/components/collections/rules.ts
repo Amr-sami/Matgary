@@ -9,6 +9,7 @@
 //
 // Money is done in integer piasters (domain `toPiasters`; a throw = invalid).
 
+import { parseMoneyInput } from "@matgary/domain/validation/number-input";
 import type {
   CollectionAccountDTO,
   CollectionDTO,
@@ -201,6 +202,13 @@ export const MAX_PARTS = 4;
 export function piastersOf(v: string | number | null | undefined): number | null {
   if (v == null || v === "") return null;
   try {
+    if (typeof v === "string") {
+      // Typed amounts follow the shared input parser (decision 8): "12,5" is
+      // 12.5, "1,234" is 1234, ٠-٩/۰-۹/٫ fold, junk / >2 dp are invalid.
+      const r = parseMoneyInput(v);
+      if (!r.ok || r.value === null) return null;
+      return toPiasters(r.value);
+    }
     return toPiasters(v);
   } catch {
     return null;
@@ -690,7 +698,8 @@ export type AccountDraftResult =
   | { ok: false; errors: Partial<Record<AccountColumn, AccountFormError>> };
 
 const EG_IBAN_SHAPE = /^EG\d{27}$/;
-const THRESHOLD_RE = /^(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$/;
+/** reviewThreshold cap of lib/collections/schemas.ts. */
+export const REVIEW_THRESHOLD_MAX = 10_000_000;
 
 /** The ipa_link / handle the draft resolves to ("" text → nulls). */
 export function ipaFromDraft(d: Pick<AccountDraft, "ipaText" | "ipaHandle">): {
@@ -773,9 +782,11 @@ export function validateAccountDraft(
 
   let reviewThreshold: number | null = null;
   if (opts.includeL2 && d.reviewThreshold.trim() !== "") {
-    const v = normalizeDigits(d.reviewThreshold).trim();
-    if (!THRESHOLD_RE.test(v)) errors.review_threshold = "fields.reviewThreshold.invalid";
-    else reviewThreshold = Number(v.replace(/,/g, ""));
+    // Shared money parser (Arabic/Persian digits, ≤ 2 dp, thousands groups)
+    // with the server's 10,000,000 cap (lib/collections/schemas.ts).
+    const r = parseMoneyInput(d.reviewThreshold, { max: REVIEW_THRESHOLD_MAX });
+    if (!r.ok || r.value === null) errors.review_threshold = "fields.reviewThreshold.invalid";
+    else reviewThreshold = r.value;
   }
 
   if (Object.keys(errors).length > 0) return { ok: false, errors };

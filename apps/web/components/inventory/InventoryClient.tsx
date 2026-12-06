@@ -28,7 +28,7 @@ import { markScan } from "@/lib/scanner/perf";
 import { useProducts } from "@/hooks/useProducts";
 import { useSales } from "@/hooks/useSales";
 import { useSearch } from "@/hooks/useSearch";
-import { InventoryFilters, type StockStatus } from "./InventoryFilters";
+import { InventoryFilters, priceFilterBound, type StockStatus } from "./InventoryFilters";
 import { SortMenu, type SortKey } from "./SortMenu";
 import { InventorySummary } from "./InventorySummary";
 import { ProductTable } from "./ProductTable";
@@ -47,12 +47,14 @@ import {
   adjustProductQuantity,
   bulkDeleteProducts,
   bulkUpdateProducts,
+  PricePercentError,
 } from "@/lib/api/products";
 import { useCategories } from "@/hooks/useCategories";
 import { productsToCsv, downloadCsv } from "@/lib/csv";
 import { useMoneyVisibility } from "@/lib/finance/use-money-visibility";
 import type { Product, Category, Gender } from "@/lib/types";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { localToday } from "@/lib/forms/dates";
 
 export function InventoryClient() {
   const router = useRouter();
@@ -218,8 +220,10 @@ export function InventoryClient() {
   }, [products]);
 
   const filteredProducts = useMemo(() => {
-    const min = minPrice ? Number(minPrice) : null;
-    const max = maxPrice ? Number(maxPrice) : null;
+    // Shared parser: Arabic digits / decimal comma accepted; junk ignored
+    // (the filter field shows the inline error) instead of Number() → NaN.
+    const min = priceFilterBound(minPrice);
+    const max = priceFilterBound(maxPrice);
     const result = filtered.filter((p) => {
       if (selectedCategory && p.category !== selectedCategory) return false;
       if (selectedGender && p.attributes?.gender !== selectedGender) return false;
@@ -361,7 +365,7 @@ export function InventoryClient() {
 
   const handleExportCsv = useCallback(() => {
     const csv = productsToCsv(filteredProducts, showCost);
-    const date = new Date().toISOString().slice(0, 10);
+    const date = localToday();
     downloadCsv(`inventory-${date}.csv`, csv);
   }, [filteredProducts, showCost]);
 
@@ -380,10 +384,12 @@ export function InventoryClient() {
             await bulkUpdateProducts(items, { type: "addTag", value: action.tag });
             setToast({ type: "success", message: t.toast.tagAdded.replace("{n}", n) });
             break;
-          case "priceMultiplier":
+          case "pricePercent":
+            // Piaster-exact, validated for every item before the first PATCH
+            // (lib/api/products.ts planPricePercent).
             await bulkUpdateProducts(items, {
-              type: "priceMultiplier",
-              value: action.multiplier,
+              type: "pricePercent",
+              value: action.percent,
             });
             setToast({ type: "success", message: t.toast.priceUpdated.replace("{n}", n) });
             break;
@@ -405,14 +411,19 @@ export function InventoryClient() {
             break;
           case "exportCsv": {
             const csv = productsToCsv(items, showCost);
-            const date = new Date().toISOString().slice(0, 10);
+            const date = localToday();
             downloadCsv(`inventory-selected-${date}.csv`, csv);
             break;
           }
         }
         await refreshProducts();
       } catch (e: any) {
-        setToast({ type: "error", message: e.message || t.toast.actionFailed });
+        // ApiError.message is the server's localised message for
+        // VALIDATION_ERROR; a refused % change never shows its raw code.
+        setToast({
+          type: "error",
+          message: e instanceof PricePercentError ? t.toast.actionFailed : e.message || t.toast.actionFailed,
+        });
       }
     },
     [selectedIds, filteredProducts, refreshProducts, t.toast, showCost],

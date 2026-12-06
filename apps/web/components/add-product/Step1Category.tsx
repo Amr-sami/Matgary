@@ -10,8 +10,12 @@ import { Button } from "@/components/ui/Button";
 import { slugify } from "@/lib/utils/slug";
 import type { CategoryDescriptor } from "@/lib/types";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
 
 const DEFAULT_NEW_CATEGORY_ICON = "Package";
+/** POST /api/categories `label max(80)`. */
+const CATEGORY_LABEL_MAX = 80;
 
 interface Step1CategoryProps {
   categories: CategoryDescriptor[];
@@ -42,7 +46,7 @@ export function Step1Category({
   const t = dict.app.inventory.addProduct.step1;
   const [modalOpen, setModalOpen] = useState(false);
   const [newLabel, setNewLabel] = useState("");
-  const [saving, setSaving] = useState(false);
+  const { pending: saving, run } = useSubmitLock();
   const [error, setError] = useState<string | null>(null);
 
   const closeModal = () => {
@@ -54,7 +58,7 @@ export function Step1Category({
   const submitNewCategory = async () => {
     const label = newLabel.trim();
     if (!label) return;
-    setSaving(true);
+    await run(async () => {
     setError(null);
     try {
       const key = slugify(label);
@@ -70,7 +74,7 @@ export function Step1Category({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(json?.error || `HTTP ${res.status}`);
+        throw new Error(apiErrorMessage(json, t.newCategory.error));
       }
       const newId: string | null = json?.id ?? null;
       await onCategoryCreated?.(newId);
@@ -78,9 +82,8 @@ export function Step1Category({
       closeModal();
     } catch (e) {
       setError(e instanceof Error ? e.message : t.newCategory.error);
-    } finally {
-      setSaving(false);
     }
+    });
   };
 
   if (loading) {
@@ -131,6 +134,7 @@ export function Step1Category({
             placeholder={t.newCategory.placeholder}
             value={newLabel}
             onChange={(e) => setNewLabel(e.target.value)}
+            maxLength={CATEGORY_LABEL_MAX}
             autoFocus
           />
 

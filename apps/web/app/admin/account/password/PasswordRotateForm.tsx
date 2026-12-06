@@ -1,5 +1,6 @@
 "use client";
 
+import { apiErrorMessage, isValidationBody } from "@/lib/forms/api-error";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -26,6 +27,7 @@ export function PasswordRotateForm({ required }: Props) {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setError(null);
     if (shapeError) {
       setError(mapShape(shapeError, t.rules));
@@ -44,7 +46,7 @@ export function PasswordRotateForm({ required }: Props) {
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => ({}))) as { error?: string };
-        setError(mapServer(j.error, t.errors));
+        setError(isValidationBody(j) ? apiErrorMessage(j, t.errors.generic) : mapServer(j.error, t.errors));
         return;
       }
       const j = (await res.json()) as { redirectTo?: string };
@@ -65,6 +67,7 @@ export function PasswordRotateForm({ required }: Props) {
           type="password"
           autoComplete="current-password"
           required
+          maxLength={200}
           value={currentPassword}
           onChange={(e) => setCurrentPassword(e.target.value)}
           className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
@@ -78,6 +81,7 @@ export function PasswordRotateForm({ required }: Props) {
           type="password"
           autoComplete="new-password"
           required
+          maxLength={200}
           value={newPassword}
           onChange={(e) => setNewPassword(e.target.value)}
           className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
@@ -91,6 +95,7 @@ export function PasswordRotateForm({ required }: Props) {
           type="password"
           autoComplete="new-password"
           required
+          maxLength={200}
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
           className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"

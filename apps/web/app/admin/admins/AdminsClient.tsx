@@ -1,10 +1,23 @@
 "use client";
 
+import { apiErrorMessage, isValidationBody } from "@/lib/forms/api-error";
+import { validationText } from "@/lib/forms/messages";
+import { emailIssue } from "@/lib/forms/phone";
 import { useCallback, useEffect, useState } from "react";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { Toast } from "@/components/ui/Toast";
+
+/** POST /api/admin/admins: email ≤ 200, displayName 1–80. */
+export const ADMIN_LIMITS = { email: 200, name: 80 } as const;
+
+export function adminDraftIssues(email: string, displayName: string): { email: string | null; name: string | null } {
+  return {
+    email: emailIssue(email, { required: true }),
+    name: displayName.trim() ? null : "REQUIRED",
+  };
+}
 
 interface AdminRow {
   id: string;
@@ -56,9 +69,11 @@ export function AdminsClient({ currentAdminId }: { currentAdminId: string }) {
     load();
   }, [load]);
 
-  const onError = (code: string | undefined) => {
-    const msg =
-      (code && (t.errors as Record<string, string>)[code]) || t.toast.errorGeneric;
+  const onError = (code: string | undefined, body?: unknown) => {
+    // VALIDATION_ERROR / INVALID_JSON → the server's localised message.
+    const msg = isValidationBody(body)
+      ? apiErrorMessage(body, t.toast.errorGeneric)
+      : (code && (t.errors as Record<string, string>)[code]) || t.toast.errorGeneric;
     setToast({ type: "error", message: msg });
   };
 
@@ -79,7 +94,7 @@ export function AdminsClient({ currentAdminId }: { currentAdminId: string }) {
     });
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
-      onError(j.error);
+      onError(j.error, j);
       return false;
     }
     setToast({ type: "success", message: t.toast.edited });
@@ -91,7 +106,7 @@ export function AdminsClient({ currentAdminId }: { currentAdminId: string }) {
     const res = await fetch(`/api/admin/admins/${row.id}`, { method: "DELETE" });
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
-      onError(j.error);
+      onError(j.error, j);
       return false;
     }
     setToast({ type: "success", message: t.toast.deleted });
@@ -105,7 +120,7 @@ export function AdminsClient({ currentAdminId }: { currentAdminId: string }) {
     });
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
-      onError(j.error);
+      onError(j.error, j);
       return false;
     }
     const json = (await res.json()) as { tempPassword: string };
@@ -378,14 +393,24 @@ function AddAdminModal({
   t: AdminMgmtT;
   onClose: () => void;
   onSuccess: (r: { email: string; tempPassword: string }) => void;
-  onError: (code: string | undefined) => void;
+  onError: (code: string | undefined, body?: unknown) => void;
 }) {
+  const dict = useDictionary();
+  const locale = useLocale();
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [role, setRole] = useState<"super_admin" | "ops_admin" | "it_admin">("ops_admin");
   const [submitting, setSubmitting] = useState(false);
+  const [tried, setTried] = useState(false);
+  const issues = adminDraftIssues(email, displayName);
+  const issueText = (code: string | null) => (tried && code ? validationText({ code }, dict, locale) : null);
 
   const submit = async () => {
+    if (submitting) return;
+    if (issues.email || issues.name) {
+      setTried(true);
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch("/api/admin/admins", {
@@ -399,7 +424,7 @@ function AddAdminModal({
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
-        onError(j.error);
+        onError(j.error, j);
         return;
       }
       const json = (await res.json()) as { tempPassword: string };
@@ -420,19 +445,26 @@ function AddAdminModal({
           <input
             type="email"
             dir="ltr"
+            maxLength={ADMIN_LIMITS.email}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
           />
+          {issueText(issues.email) && <span className="block mt-1 text-xs text-danger">{issueText(issues.email)}</span>}
         </Field>
         <Field label={t.addModal.nameLabel}>
           <input
             type="text"
             dir="auto"
             value={displayName}
+            maxLength={ADMIN_LIMITS.name}
             onChange={(e) => setDisplayName(e.target.value)}
             className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
           />
+          {issueText(issues.name) && <span className="block mt-1 text-xs text-danger">{issueText(issues.name)}</span>}
         </Field>
         <Field label={t.addModal.roleLabel}>
           <select
@@ -487,6 +519,7 @@ function EditAdminModal({
 
   const isSelf = row.id === currentAdminId;
   const submit = async () => {
+    if (submitting || !displayName.trim()) return;
     setSubmitting(true);
     try {
       const patch: Partial<AdminRow> = {};
@@ -508,6 +541,7 @@ function EditAdminModal({
             type="text"
             dir="auto"
             value={displayName}
+            maxLength={ADMIN_LIMITS.name}
             onChange={(e) => setDisplayName(e.target.value)}
             className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
           />
@@ -537,7 +571,7 @@ function EditAdminModal({
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
             {t.editModal.cancel}
           </Button>
-          <Button onClick={submit} loading={submitting}>
+          <Button onClick={submit} loading={submitting} disabled={!displayName.trim()}>
             {t.editModal.submit}
           </Button>
         </div>

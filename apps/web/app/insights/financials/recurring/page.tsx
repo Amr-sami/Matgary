@@ -18,6 +18,15 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { formatCurrency } from "@/lib/i18n/format";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { useFinanceCategories } from "@/hooks/useFinancials";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { parseNumberField, type NumberFieldSpec } from "@/lib/forms/number-field";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+
+/** Templates go through POST /api/expenses: amount ≥ 0 (0 stays valid —
+ *  server rule, undefined rule 6), title 1–200. */
+const TEMPLATE_AMOUNT_SPEC: NumberFieldSpec = { kind: "money" };
+const TITLE_MAX = 200;
 
 interface RecurringTemplate {
   id: string;
@@ -34,6 +43,8 @@ export default function FinancialsRecurringPage() {
   const dict = useDictionary();
   const locale = useLocale();
   const t = dict.app.financials;
+  const fx = dict.app.financials;
+  const c = fx.crud;
 
   const [templates, setTemplates] = useState<RecurringTemplate[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -92,7 +103,7 @@ export default function FinancialsRecurringPage() {
         })),
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "unknown");
+      setError(err instanceof Error ? err.message : c.errors.unknown);
     } finally {
       setLoading(false);
     }
@@ -111,7 +122,7 @@ export default function FinancialsRecurringPage() {
       });
       if (!res.ok) {
         if (res.status === 403) {
-          setError(locale === "ar" ? "لا تملك الصلاحية" : "Permission denied");
+          setError(c.errors.permissionDenied);
           return;
         }
         throw new Error(`failed (${res.status})`);
@@ -120,7 +131,7 @@ export default function FinancialsRecurringPage() {
       setLastSpawn(json.spawned);
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "unknown");
+      setError(err instanceof Error ? err.message : c.errors.unknown);
     } finally {
       setGenerating(false);
     }
@@ -129,18 +140,17 @@ export default function FinancialsRecurringPage() {
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-border bg-white p-4 text-sm text-text-secondary">
-        {locale === "ar"
-          ? "القوالب الدورية تُولِّد مصاريف حقيقية في موعدها. إعادة التشغيل لن يُنشئ تكرارات — القاعدة محمية بفهرس فريد في قاعدة البيانات."
-          : "Recurring templates generate real expense rows on schedule. Re-running is safe — the database enforces no duplicates via a partial UNIQUE index."}
+        {fx.recurringPage.explainer}
       </div>
 
       <div className="flex items-end justify-between gap-3">
         <div>
           {lastSpawn !== null && (
             <Badge variant={lastSpawn > 0 ? "sold" : "other"}>
-              {locale === "ar"
-                ? `وَلَّد ${lastSpawn} مصروف`
-                : `Generated ${lastSpawn} expense${lastSpawn === 1 ? "" : "s"}`}
+              {(lastSpawn === 1 ? fx.recurringPage.generatedOne : fx.recurringPage.generatedMany).replace(
+                "{n}",
+                String(lastSpawn),
+              )}
             </Badge>
           )}
         </div>
@@ -152,12 +162,12 @@ export default function FinancialsRecurringPage() {
           >
             <RotateCcw className="w-4 h-4 me-1" />
             {generating
-              ? locale === "ar" ? "جار التوليد..." : "Generating..."
-              : locale === "ar" ? "توليد الآن" : "Generate now"}
+              ? fx.recurringPage.generating
+              : fx.recurringPage.generateNow}
           </Button>
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="w-4 h-4 me-1" />
-            {locale === "ar" ? "قالب جديد" : "New template"}
+            {fx.recurringPage.newTemplate}
           </Button>
         </div>
       </div>
@@ -178,16 +188,16 @@ export default function FinancialsRecurringPage() {
             <thead className="bg-bg-main text-text-secondary text-xs uppercase">
               <tr>
                 <th className="text-start px-4 py-3">
-                  {locale === "ar" ? "العنوان" : "Title"}
+                  {c.title}
                 </th>
                 <th className="text-start px-4 py-3">
-                  {locale === "ar" ? "الفئة" : "Category"}
+                  {c.category}
                 </th>
                 <th className="text-end px-4 py-3">
-                  {locale === "ar" ? "المبلغ" : "Amount"}
+                  {c.amount}
                 </th>
                 <th className="text-end px-4 py-3">
-                  {locale === "ar" ? "الحالة" : "Status"}
+                  {c.status}
                 </th>
               </tr>
             </thead>
@@ -206,8 +216,8 @@ export default function FinancialsRecurringPage() {
                   <td className="px-4 py-3 text-end">
                     <Badge variant={row.isActive ? "sold" : "other"}>
                       {row.isActive
-                        ? locale === "ar" ? "نشط" : "Active"
-                        : locale === "ar" ? "متوقف" : "Inactive"}
+                        ? c.statusActive
+                        : c.statusInactive}
                     </Badge>
                   </td>
                 </tr>
@@ -241,24 +251,29 @@ function TemplateFormModal({
   onSaved: () => Promise<void>;
 }) {
   const locale = useLocale();
+  const fx = useDictionary().app.financials;
+  const c = fx.crud;
   const [title, setTitle] = useState("");
   const [amount, setAmount] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [period, setPeriod] = useState<"monthly" | "weekly">("monthly");
-  const [submitting, setSubmitting] = useState(false);
+  const { pending: submitting, run } = useSubmitLock();
+  const [tried, setTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Flatten category tree to leaves only for the picker.
   const leaves = flatten(categories, locale === "ar");
+  const parsedAmount = parseNumberField(amount, TEMPLATE_AMOUNT_SPEC);
 
-  async function submit() {
+  const submit = () => run(async () => {
     setError(null);
-    const amt = Number(amount);
-    if (!title.trim() || !Number.isFinite(amt) || amt < 0 || !categoryId) {
-      setError(locale === "ar" ? "بيانات ناقصة" : "Missing fields");
+    setTried(true);
+    if (!parsedAmount.ok) return;
+    const amt = parsedAmount.value as number;
+    if (!title.trim() || !categoryId) {
+      setError(c.errors.missingFields);
       return;
     }
-    setSubmitting(true);
     try {
       // Templates are created via the LEGACY /api/expenses endpoint (which
       // supports `isRecurring` + `recurrencePeriod`). The new Financials
@@ -277,7 +292,7 @@ function TemplateFormModal({
       });
       if (!res.ok) {
         const b = await res.json().catch(() => ({}));
-        throw new Error(b.error ?? `failed (${res.status})`);
+        throw new Error(apiErrorMessage(b, c.errors.unknown));
       }
       const { id } = (await res.json()) as { id: string };
       // Attach the real categoryId via the Financials PATCH route.
@@ -288,17 +303,15 @@ function TemplateFormModal({
       });
       await onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "unknown");
-    } finally {
-      setSubmitting(false);
+      setError(err instanceof Error ? err.message : c.errors.unknown);
     }
-  }
+  });
 
   return (
     <Modal
       isOpen={true}
       onClose={onClose}
-      title={locale === "ar" ? "قالب دوري جديد" : "New recurring template"}
+      title={fx.recurringPage.formTitle}
     >
       <form
         onSubmit={(e) => {
@@ -308,48 +321,49 @@ function TemplateFormModal({
         className="space-y-4"
       >
         <Input
-          label={locale === "ar" ? "العنوان" : "Title"}
+          label={c.title}
           value={title}
+          maxLength={TITLE_MAX}
           onChange={(e) => setTitle(e.target.value)}
           required
         />
         <div className="grid grid-cols-2 gap-3">
-          <Input
-            type="number"
-            min="0"
-            step="0.01"
-            label={locale === "ar" ? "المبلغ" : "Amount"}
+          <NumberInput
+            id="recurring-amount"
+            spec={TEMPLATE_AMOUNT_SPEC}
+            label={c.amount}
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onValueChange={setAmount}
+            showError={tried}
             required
           />
           <Select
-            label={locale === "ar" ? "التكرار" : "Period"}
+            label={c.period}
             value={period}
             onChange={(e) => setPeriod(e.target.value as "monthly" | "weekly")}
             options={[
-              { value: "monthly", label: locale === "ar" ? "شهري" : "Monthly" },
-              { value: "weekly", label: locale === "ar" ? "أسبوعي" : "Weekly" },
+              { value: "monthly", label: c.monthly },
+              { value: "weekly", label: c.weekly },
             ]}
           />
         </div>
         <Select
-          label={locale === "ar" ? "الفئة" : "Category"}
+          label={c.category}
           value={categoryId}
           onChange={(e) => setCategoryId(e.target.value)}
-          placeholder={locale === "ar" ? "اختر الفئة" : "Pick a category"}
+          placeholder={c.pickCategory}
           options={leaves}
           required
         />
         {error && <p className="text-sm text-danger">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="ghost" onClick={onClose}>
-            {locale === "ar" ? "إلغاء" : "Cancel"}
+            {c.cancel}
           </Button>
           <Button type="submit" disabled={submitting}>
             {submitting
-              ? locale === "ar" ? "جار الحفظ..." : "Saving..."
-              : locale === "ar" ? "إضافة" : "Create"}
+              ? c.saving
+              : c.create}
           </Button>
         </div>
       </form>
@@ -382,12 +396,9 @@ function flatten(nodes: CatNode[] | { id: string; nameEn: string; nameAr: string
 }
 
 function ForbiddenPanel() {
-  const locale = useLocale();
-  const title = locale === "ar" ? "ليست لديك صلاحية الوصول" : "You don't have access";
-  const hint =
-    locale === "ar"
-      ? "تحتاج صلاحية view_financials وmanage_recurring_expenses."
-      : "You need view_financials and manage_recurring_expenses.";
+  const fx = useDictionary().app.financials;
+  const title = fx.crud.forbiddenTitle;
+  const hint = fx.recurringPage.forbiddenHint;
   return (
     <div className="bg-white rounded-xl border border-border p-8 text-center space-y-2">
       <h3 className="font-semibold text-text-primary">{title}</h3>

@@ -17,6 +17,11 @@ import { useLeaveRequests, type LeaveRequestItem } from "@/hooks/useLeaveRequest
 import { can } from "@/lib/permissions";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatDate } from "@/lib/i18n/format";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { localToday } from "@/lib/forms/dates";
+import { validationText } from "@/lib/forms/messages";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+import { LEAVE_NOTE_MAX, LEAVE_REASON_MAX, leaveIssues } from "@/components/team/form-rules";
 import type { Locale } from "@/lib/i18n/config";
 
 type Toast = { type: "success" | "error"; message: string };
@@ -88,6 +93,7 @@ export function LeaveTab({ onToast, onUnreadChange }: Props) {
   const [decideNote, setDecideNote] = useState("");
   const [deciding, setDeciding] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<LeaveRequestItem | null>(null);
+  const decideLock = useSubmitLock();
 
   const submit = async (start: string, end: string, reason: string) => {
     const startDate = new Date(start);
@@ -103,7 +109,7 @@ export function LeaveTab({ onToast, onUnreadChange }: Props) {
     });
     if (!res.ok) {
       const json = await res.json().catch(() => ({}));
-      onToast({ type: "error", message: json.error || t.tab.toast.submitFailed });
+      onToast({ type: "error", message: apiErrorMessage(json, t.tab.toast.submitFailed) });
       return false;
     }
     onToast({ type: "success", message: t.tab.toast.submitted });
@@ -111,7 +117,8 @@ export function LeaveTab({ onToast, onUnreadChange }: Props) {
     return true;
   };
 
-  const decide = async () => {
+  const decide = () => decideLock.run(doDecide);
+  const doDecide = async () => {
     if (!decideTarget) return;
     setDeciding(true);
     try {
@@ -128,7 +135,7 @@ export function LeaveTab({ onToast, onUnreadChange }: Props) {
       );
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
-        onToast({ type: "error", message: json.error || t.tab.toast.saveFailed });
+        onToast({ type: "error", message: apiErrorMessage(json, t.tab.toast.saveFailed) });
         return;
       }
       onToast({
@@ -151,7 +158,7 @@ export function LeaveTab({ onToast, onUnreadChange }: Props) {
     });
     if (!res.ok) {
       const json = await res.json().catch(() => ({}));
-      onToast({ type: "error", message: json.error || t.tab.toast.deleteFailed });
+      onToast({ type: "error", message: apiErrorMessage(json, t.tab.toast.deleteFailed) });
       return;
     }
     onToast({ type: "success", message: t.tab.toast.deleted });
@@ -336,6 +343,7 @@ export function LeaveTab({ onToast, onUnreadChange }: Props) {
                 dir="auto"
                 rows={2}
                 value={decideNote}
+                maxLength={LEAVE_NOTE_MAX}
                 onChange={(e) => setDecideNote(e.target.value)}
                 className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent resize-none"
               />
@@ -351,7 +359,7 @@ export function LeaveTab({ onToast, onUnreadChange }: Props) {
               <Button
                 variant={decideTarget.status === "rejected" ? "danger" : "primary"}
                 onClick={decide}
-                loading={deciding}
+                loading={deciding || decideLock.pending}
               >
                 {decideTarget.status === "approved"
                   ? t.tab.decision.approveButton
@@ -386,15 +394,23 @@ function LeaveFormModal({
 }) {
   const dict = useDictionary();
   const t = dict.app.leave.form;
+  const locale = useLocale();
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const lock = useSubmitLock();
+  // end ≥ start inline (the repo also rejects start > end server-side).
+  const issues = leaveIssues({ startDate: start, endDate: end, reason });
+  const rangeError = issues.range ? dict.common.forms.dateRangeInverted : undefined;
+  const dateError = issues.startDate ?? issues.endDate;
+  const blocked = Boolean(issues.startDate || issues.endDate || issues.range || issues.reason);
 
   // reset when opening
   useEffect(() => {
     if (isOpen) {
-      const today = new Date().toISOString().slice(0, 10);
+      // Local calendar day (was the UTC day before ~02:00 Cairo).
+      const today = localToday();
       setStart(today);
       setEnd(today);
       setReason("");
@@ -425,11 +441,18 @@ function LeaveFormModal({
               type="date"
               dir="ltr"
               value={end}
+              min={start || undefined}
+              aria-invalid={rangeError ? true : undefined}
               onChange={(e) => setEnd(e.target.value)}
               className="w-full px-3 py-2.5 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
             />
           </div>
         </div>
+        {(rangeError || dateError) && (
+          <p role="alert" className="text-xs text-danger -mt-2">
+            {rangeError ?? (dateError ? validationText(dateError, dict, locale) : null)}
+          </p>
+        )}
         <div>
           <label className="block text-sm font-medium text-text-secondary mb-1.5">
             {t.reasonLabel}
@@ -438,6 +461,7 @@ function LeaveFormModal({
             dir="auto"
             rows={3}
             value={reason}
+            maxLength={LEAVE_REASON_MAX}
             onChange={(e) => setReason(e.target.value)}
             placeholder={t.reasonPlaceholder}
             className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent resize-none"
@@ -448,17 +472,19 @@ function LeaveFormModal({
             {t.cancel}
           </Button>
           <Button
-            onClick={async () => {
-              if (!start || !end) return;
-              setSubmitting(true);
-              try {
-                await onSubmit(start, end, reason);
-              } finally {
-                setSubmitting(false);
-              }
-            }}
-            loading={submitting}
-            disabled={!start || !end}
+            onClick={() =>
+              lock.run(async () => {
+                if (blocked) return;
+                setSubmitting(true);
+                try {
+                  await onSubmit(start, end, reason);
+                } finally {
+                  setSubmitting(false);
+                }
+              })
+            }
+            loading={submitting || lock.pending}
+            disabled={blocked}
           >
             {t.submit}
           </Button>

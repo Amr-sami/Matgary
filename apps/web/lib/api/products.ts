@@ -2,12 +2,14 @@
 // other product-mutating UI. Keeps the same function names the legacy
 // firestore.ts exposed so callers only need to flip the import path.
 
+import { apiErrorFromResponse } from "@/lib/forms/api-error";
+import { MONEY_STORAGE_MAX } from "@/lib/forms/number-field";
 import type { Product } from "@/lib/types";
 
 export interface BulkUpdate {
   type:
     | "addTag"
-    | "priceMultiplier"
+    | "pricePercent"
     | "category"
     | "supplier"
     | "location"
@@ -20,10 +22,9 @@ async function jsonFetch(url: string, init?: RequestInit) {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `HTTP ${res.status}`);
-  }
+  // VALIDATION_ERROR / INVALID_JSON → the server's localised `message`;
+  // legacy bodies → their `error` (unchanged). `fields` ride on the error.
+  if (!res.ok) throw await apiErrorFromResponse(res);
   return res.status === 204 ? null : res.json();
 }
 
@@ -97,6 +98,68 @@ export async function adjustProductQuantity(
   return json.newQuantity;
 }
 
+// ---- Bulk percentage price change ------------------------------------------
+//
+// Was: `Math.max(0, Math.round(price * (1 + pct/100)))` — silently rounded every
+// result to a WHOLE pound and floored anything below 0 at 0. Neither rule was
+// defined by the owner (validation inventory §1 / undefined rule 5), so the
+// change is now exact to the piaster: integer piaster arithmetic (BigInt, no
+// float drift), rounded half-up to the nearest piaster, and a change that
+// would make any selected price negative or exceed the numeric(12,2) ceiling
+// is refused for the whole selection.
+
+export type PricePercentFailure = "NOT_A_NUMBER" | "TOO_MANY_DECIMALS" | "NEGATIVE" | "TOO_LARGE";
+
+export class PricePercentError extends Error {
+  readonly reason: PricePercentFailure;
+  readonly productId: string | undefined;
+  constructor(reason: PricePercentFailure, productId?: string) {
+    super(reason);
+    this.name = "PricePercentError";
+    this.reason = reason;
+    this.productId = productId;
+  }
+}
+
+/** Whole piasters of a stored 2-dp EGP amount. */
+function toPiasters(egp: number): bigint {
+  return BigInt(Math.round(egp * 100));
+}
+
+/**
+ * New price after a signed percentage change (≤ 2 decimals), half-up to the
+ * piaster. Returns the failure code instead of clamping.
+ */
+export function applyPricePercent(
+  price: number,
+  percent: number,
+): { ok: true; price: number } | { ok: false; reason: PricePercentFailure } {
+  if (!Number.isFinite(price) || !Number.isFinite(percent)) return { ok: false, reason: "NOT_A_NUMBER" };
+  const hundredths = Math.round(percent * 100);
+  if (Math.abs(hundredths - percent * 100) > 1e-6) return { ok: false, reason: "TOO_MANY_DECIMALS" };
+  const numerator = toPiasters(price) * (BigInt(10000) + BigInt(hundredths));
+  if (numerator < BigInt(0)) return { ok: false, reason: "NEGATIVE" };
+  const piasters = (numerator + BigInt(5000)) / BigInt(10000); // half-up, numerator ≥ 0
+  if (piasters > toPiasters(MONEY_STORAGE_MAX)) return { ok: false, reason: "TOO_LARGE" };
+  return { ok: true, price: Number(piasters) / 100 };
+}
+
+/** Plan a bulk percentage change; all-or-nothing. */
+export function planPricePercent(
+  products: Pick<Product, "id" | "price">[],
+  percent: number,
+):
+  | { ok: true; updates: { id: string; price: number }[] }
+  | { ok: false; reason: PricePercentFailure; productId?: string } {
+  const updates: { id: string; price: number }[] = [];
+  for (const p of products) {
+    const r = applyPricePercent(p.price, percent);
+    if (!r.ok) return { ok: false, reason: r.reason, productId: p.id };
+    updates.push({ id: p.id, price: r.price });
+  }
+  return { ok: true, updates };
+}
+
 /**
  * Pre-Phase-2 callers passed (productSlice[], BulkUpdate). We translate to
  * the new bulk endpoint, then ignore actions that no longer have meaning
@@ -134,13 +197,15 @@ export async function bulkUpdateProducts(
       }
       return;
     }
-    case "priceMultiplier": {
-      const m = Number(update.value);
-      for (const p of productsSlice) {
-        const newPrice = Math.max(0, Math.round(p.price * m));
-        await jsonFetch(`/api/products/${p.id}`, {
+    case "pricePercent": {
+      // Every new price is computed and checked BEFORE the first PATCH, so
+      // an impossible change never leaves the catalogue half-updated.
+      const plan = planPricePercent(productsSlice, Number(update.value));
+      if (!plan.ok) throw new PricePercentError(plan.reason, plan.productId);
+      for (const u of plan.updates) {
+        await jsonFetch(`/api/products/${u.id}`, {
           method: "PATCH",
-          body: JSON.stringify({ price: newPrice }),
+          body: JSON.stringify({ price: u.price }),
         });
       }
       return;

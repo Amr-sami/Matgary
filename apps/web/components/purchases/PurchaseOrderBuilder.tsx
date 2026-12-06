@@ -11,14 +11,26 @@ import { useCategories } from "@/hooks/useCategories";
 import type { Product } from "@/lib/types";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency } from "@/lib/i18n/format";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { numberToField, parseNumberField, type NumberFieldSpec } from "@/lib/forms/number-field";
+import { apiErrorMessage, apiFieldErrors } from "@/lib/forms/api-error";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+
+/** POST /api/purchase-orders: quantity int ≥ 1 (DB CHECK > 0), unitCost ≥ 0. */
+export const PO_QTY_SPEC: NumberFieldSpec = { kind: "integer", min: 1 };
+export const PO_COST_SPEC: NumberFieldSpec = { kind: "money" };
+/** Server maxima: productName 1–200, notes ≤ 2000. */
+export const PO_NAME_MAX = 200;
+export const PO_NOTES_MAX = 2000;
 
 interface Line {
   /** Stable client id for list keying. */
   uid: string;
   productId: string | null;
   productName: string;
-  quantity: number;
-  unitCost: number;
+  /** Typed text — parsed with the shared parser, never coerced to 0/1. */
+  quantity: string;
+  unitCost: string;
   /** External (productId=null) lines may pick the category they'll be
    *  filed under once the PO is received. Empty string = "use default". */
   categoryId?: string;
@@ -29,6 +41,16 @@ interface Props {
   onClose: () => void;
   onSaved: () => void;
   onError: (message: string) => void;
+}
+
+function qtyOf(l: Pick<Line, "quantity">): number | null {
+  const r = parseNumberField(l.quantity, PO_QTY_SPEC);
+  return r.ok ? (r.value as number) : null;
+}
+
+function costOf(l: Pick<Line, "unitCost">): number | null {
+  const r = parseNumberField(l.unitCost, PO_COST_SPEC);
+  return r.ok ? (r.value as number) : null;
 }
 
 let nextUid = 1;
@@ -44,7 +66,9 @@ export function PurchaseOrderBuilder({ isOpen, onClose, onSaved, onError }: Prop
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [productQuery, setProductQuery] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const { pending: submitting, run } = useSubmitLock();
+  const [tried, setTried] = useState(false);
+  const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!isOpen) return;
@@ -52,10 +76,13 @@ export function PurchaseOrderBuilder({ isOpen, onClose, onSaved, onError }: Prop
     setNotes("");
     setLines([]);
     setProductQuery("");
+    setTried(false);
+    setServerErrors({});
   }, [isOpen]);
 
+  // Display-only preview; invalid lines count as 0 until fixed.
   const total = useMemo(
-    () => lines.reduce((sum, l) => sum + l.quantity * l.unitCost, 0),
+    () => lines.reduce((sum, l) => sum + (qtyOf(l) ?? 0) * (costOf(l) ?? 0), 0),
     [lines],
   );
 
@@ -75,7 +102,9 @@ export function PurchaseOrderBuilder({ isOpen, onClose, onSaved, onError }: Prop
     if (existing) {
       setLines((curr) =>
         curr.map((l) =>
-          l.uid === existing.uid ? { ...l, quantity: l.quantity + 1 } : l,
+          l.uid === existing.uid
+            ? { ...l, quantity: qtyOf(l) !== null ? String((qtyOf(l) as number) + 1) : l.quantity }
+            : l,
         ),
       );
     } else {
@@ -85,8 +114,8 @@ export function PurchaseOrderBuilder({ isOpen, onClose, onSaved, onError }: Prop
           uid: newUid(),
           productId: product.id,
           productName: product.name,
-          quantity: 1,
-          unitCost: product.costPrice ?? 0,
+          quantity: "1",
+          unitCost: numberToField(product.costPrice ?? 0),
         },
       ]);
     }
@@ -96,7 +125,7 @@ export function PurchaseOrderBuilder({ isOpen, onClose, onSaved, onError }: Prop
   const addBlankLine = () => {
     setLines((curr) => [
       ...curr,
-      { uid: newUid(), productId: null, productName: "", quantity: 1, unitCost: 0 },
+      { uid: newUid(), productId: null, productName: "", quantity: "1", unitCost: "0" },
     ]);
   };
 
@@ -108,51 +137,58 @@ export function PurchaseOrderBuilder({ isOpen, onClose, onSaved, onError }: Prop
     setLines((curr) => curr.filter((l) => l.uid !== uid));
   };
 
-  const submit = async () => {
+  const submit = () => run(async () => {
     if (!supplierId) {
       onError(t.errors.pickSupplier);
       return;
     }
-    const cleaned = lines
-      .map((l) => ({
-        ...l,
-        productName: l.productName.trim(),
-      }))
-      .filter((l) => l.productName && l.quantity > 0);
+    setTried(true);
+    setServerErrors({});
+    // Unnamed lines are dropped (unchanged); a named line with a bad
+    // quantity / cost blocks the save with an inline error instead of
+    // being coerced to 1 / 0.
+    const named = lines
+      .map((l) => ({ ...l, productName: l.productName.trim() }))
+      .filter((l) => l.productName);
+    if (named.some((l) => qtyOf(l) === null || costOf(l) === null)) return;
+    const cleaned = named.map((l) => ({ ...l, qty: qtyOf(l) as number, cost: costOf(l) as number }));
     if (cleaned.length === 0) {
       onError(t.errors.needLine);
       return;
     }
-    setSubmitting(true);
-    try {
-      const res = await fetch("/api/purchase-orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          supplierId,
-          notes: notes.trim() || null,
-          items: cleaned.map((l) => ({
-            productId: l.productId,
-            productName: l.productName,
-            quantity: l.quantity,
-            unitCost: l.unitCost,
-            // Only forward categoryId for external lines (productId=null);
-            // catalog lines already have a category on the product row.
-            categoryId: !l.productId && l.categoryId ? l.categoryId : undefined,
-          })),
+    const res = await fetch("/api/purchase-orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        supplierId,
+        notes: notes.trim() || null,
+        items: cleaned.map((l) => ({
+          productId: l.productId,
+          productName: l.productName,
+          quantity: l.qty,
+          unitCost: l.cost,
+          // Only forward categoryId for external lines (productId=null);
+          // catalog lines already have a category on the product row.
+          categoryId: !l.productId && l.categoryId ? l.categoryId : undefined,
+        })),
+      }),
+    });
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      // items.<i>.<field> → the i-th submitted line's input.
+      setServerErrors(
+        apiFieldErrors(json, dict, locale, (path) => {
+          const m = /^items\.(\d+)\.(quantity|unitCost|productName)$/.exec(path);
+          if (m) return cleaned[Number(m[1])] ? `${cleaned[Number(m[1])].uid}.${m[2]}` : null;
+          return path;
         }),
-      });
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        onError(json.error || t.errors.saveFailed);
-        return;
-      }
-      onSaved();
-      onClose();
-    } finally {
-      setSubmitting(false);
+      );
+      onError(apiErrorMessage(json, t.errors.saveFailed));
+      return;
     }
-  };
+    onSaved();
+    onClose();
+  });
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={t.title} className="max-w-2xl">
@@ -226,9 +262,13 @@ export function PurchaseOrderBuilder({ isOpen, onClose, onSaved, onError }: Prop
                         type="text"
                         dir="auto"
                         value={l.productName}
+                        maxLength={PO_NAME_MAX}
                         onChange={(e) => updateLine(l.uid, { productName: e.target.value })}
                         className="w-full px-2 py-1 rounded border border-border focus:outline-none focus:ring-1 focus:ring-accent"
                       />
+                      {serverErrors[`${l.uid}.productName`] && (
+                        <p className="mt-1 text-xs text-danger">{serverErrors[`${l.uid}.productName`]}</p>
+                      )}
                       {/* External (productId=null) lines show a category
                           picker so the owner can file the new product
                           correctly on receive. Catalog-picked lines hide
@@ -253,30 +293,29 @@ export function PurchaseOrderBuilder({ isOpen, onClose, onSaved, onError }: Prop
                       )}
                     </td>
                     <td className="px-3 py-2">
-                      <input
-                        type="number"
-                        min={1}
+                      <NumberInput
+                        spec={PO_QTY_SPEC}
                         value={l.quantity}
-                        onChange={(e) =>
-                          updateLine(l.uid, { quantity: Math.max(1, Number(e.target.value) || 0) })
-                        }
+                        onValueChange={(v) => updateLine(l.uid, { quantity: v })}
+                        showError={tried}
+                        error={serverErrors[`${l.uid}.quantity`]}
+                        aria-label={t.table.quantity}
                         className="w-full px-2 py-1 rounded border border-border focus:outline-none focus:ring-1 focus:ring-accent"
                       />
                     </td>
                     <td className="px-3 py-2">
-                      <input
-                        type="number"
-                        min={0}
-                        step="0.01"
+                      <NumberInput
+                        spec={PO_COST_SPEC}
                         value={l.unitCost}
-                        onChange={(e) =>
-                          updateLine(l.uid, { unitCost: Math.max(0, Number(e.target.value) || 0) })
-                        }
+                        onValueChange={(v) => updateLine(l.uid, { unitCost: v })}
+                        showError={tried}
+                        error={serverErrors[`${l.uid}.unitCost`]}
+                        aria-label={t.table.unitCost}
                         className="w-full px-2 py-1 rounded border border-border focus:outline-none focus:ring-1 focus:ring-accent"
                       />
                     </td>
                     <td className="px-3 py-2 text-text-secondary">
-                      {formatCurrency(l.quantity * l.unitCost, locale)}
+                      {formatCurrency((qtyOf(l) ?? 0) * (costOf(l) ?? 0), locale)}
                     </td>
                     <td className="px-2 py-2">
                       <button
@@ -312,6 +351,7 @@ export function PurchaseOrderBuilder({ isOpen, onClose, onSaved, onError }: Prop
             dir="auto"
             rows={2}
             value={notes}
+            maxLength={PO_NOTES_MAX}
             onChange={(e) => setNotes(e.target.value)}
             className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent resize-none"
           />

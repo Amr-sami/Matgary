@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/Input";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { safeNext } from "@/lib/url-safe";
+import { digitCodeTyping } from "@/lib/forms/codes";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
 import { Store } from "@/lib/icons";
 import { AuthSuspenseCard } from "../SuspenseCard";
 import { AccountGuard } from "@/components/offline/AccountGuard";
@@ -55,18 +57,24 @@ function LoginInner() {
   const [emailValue, setEmailValue] = useState("");
   const [passwordValue, setPasswordValue] = useState("");
   const [totp, setTotp] = useState("");
+  const submitLock = useSubmitLock();
 
   // Read the form values straight from the DOM at submit time. This is the
   // bulletproof path: browser password managers / autofill can populate
   // <input> values without firing React's onChange, which would leave any
   // controlled state stuck at "" and silently send empty credentials to
   // the server. FormData reads what's actually in the field RIGHT NOW.
-  const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+  const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    // Read the form synchronously (currentTarget is gone after an await).
+    const formData = new FormData(e.currentTarget);
+    void submitLock.run(() => submit(formData));
+  };
+
+  const submit = async (formData: FormData) => {
     setError(null);
     setBusy(true);
 
-    const formData = new FormData(e.currentTarget);
     const emailFromForm = cleanIdentifier(String(formData.get("email") ?? ""));
     const passwordFromForm = String(formData.get("password") ?? "");
     const email = needsTotp ? emailValue : emailFromForm;
@@ -164,6 +172,7 @@ function LoginInner() {
             <Input
               name="email"
               type="text"
+              maxLength={200}
               label={t.identifierLabel}
               required
               autoComplete="username"
@@ -177,6 +186,7 @@ function LoginInner() {
               name="password"
               label={t.passwordLabel}
               required
+              maxLength={128}
               autoComplete="current-password"
               spellCheck={false}
               autoCapitalize="off"
@@ -189,10 +199,14 @@ function LoginInner() {
             <p className="text-sm text-text-secondary">{t.totpPrompt}</p>
             <Input
               value={totp}
-              onChange={(e) => setTotp(e.target.value)}
+              // Arabic-Indic / Persian digits from an Arabic keypad are folded,
+              // never deleted (lib/totp.ts only accepts ASCII ^\d{6}$).
+              onChange={(e) => setTotp(digitCodeTyping(e.target.value, 6))}
               placeholder={t.totpPlaceholder}
               dir="ltr"
               inputMode="numeric"
+              maxLength={6}
+              pattern="[0-9]*"
               autoComplete="one-time-code"
               autoFocus
               required
@@ -202,7 +216,7 @@ function LoginInner() {
 
         {error && <p className="text-sm text-danger">{error}</p>}
 
-        <Button type="submit" className="w-full" loading={busy}>
+        <Button type="submit" className="w-full" loading={busy || submitLock.pending}>
           {needsTotp ? t.confirmCode : t.submit}
         </Button>
 

@@ -9,6 +9,10 @@ import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency } from "@/lib/i18n/format";
 import type { CustomerAggregate } from "@/lib/customers";
 import type { CustomerSaleRecord } from "@/hooks/useCustomersData";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { SETTLE_AMOUNT_SPEC, amountToField, checkSettleAmount } from "@/components/customers/settle-amount";
 
 type SettlementMethod = "cash" | "instapay" | "card";
 
@@ -98,7 +102,7 @@ export function CustomerSettleModal({
   /** Empty set = "apply oldest first" (default); a non-empty set means the
    *  cashier hand-picked invoices. */
   const [pickedInvoices, setPickedInvoices] = useState<Set<string>>(new Set());
-  const [submitting, setSubmitting] = useState(false);
+  const { pending: submitting, run } = useSubmitLock();
   const [toast, setToast] = useState<{
     type: "success" | "error";
     message: string;
@@ -162,55 +166,53 @@ export function CustomerSettleModal({
     [unpaidInvoices, pickedInvoices],
   );
 
-  const amount = Math.max(0, Number(amountInput) || 0);
   const balance = customer.outstandingBalance;
-  const wouldOverpay = amount > balance;
+  // Typed text → shared parser: junk / >2 dp / 0 is an inline error, never
+  // silently clamped; paying more than the balance stays an error.
+  const check = checkSettleAmount(amountInput, balance);
+  const amount = check.ok ? check.amount : 0;
+  const wouldOverpay = !check.ok && check.reason === "overpay";
 
-  const handleSubmit = async () => {
+  const handleSubmit = () => run(async () => {
     if (!customer.phone) return;
-    if (amount <= 0) return;
-    setSubmitting(true);
-    try {
-      const res = await fetch("/api/sales/settle", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          customerPhone: customer.phone,
-          amount,
-          method,
-          invoiceIds:
-            pickedInvoices.size > 0
-              ? Array.from(pickedInvoices)
-              : undefined,
-        }),
-      });
-      if (!res.ok) {
-        const j = (await res.json().catch(() => ({}))) as { error?: string };
-        const errorMap = t.errors as Record<string, string>;
-        setToast({
-          type: "error",
-          message: (j.error && errorMap[j.error]) || t.errors.GENERIC,
-        });
-        return;
-      }
-      const json = (await res.json()) as {
-        appliedAmount: number;
-        overpay: number;
-        fullySettledInvoices: number;
-        newBalance: number;
-      };
+    if (!check.ok) return;
+    const res = await fetch("/api/sales/settle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        customerPhone: customer.phone,
+        amount,
+        method,
+        invoiceIds:
+          pickedInvoices.size > 0
+            ? Array.from(pickedInvoices)
+            : undefined,
+      }),
+    });
+    if (!res.ok) {
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      const errorMap = t.errors as Record<string, string>;
       setToast({
-        type: "success",
-        message: t.success
-          .replace("{amount}", formatCurrency(json.appliedAmount, locale))
-          .replace("{count}", String(json.fullySettledInvoices))
-          .replace("{balance}", formatCurrency(json.newBalance, locale)),
+        type: "error",
+        message: apiErrorMessage(j, t.errors.GENERIC, (c) => errorMap[c]),
       });
-      await onSettled();
-    } finally {
-      setSubmitting(false);
+      return;
     }
-  };
+    const json = (await res.json()) as {
+      appliedAmount: number;
+      overpay: number;
+      fullySettledInvoices: number;
+      newBalance: number;
+    };
+    setToast({
+      type: "success",
+      message: t.success
+        .replace("{amount}", formatCurrency(json.appliedAmount, locale))
+        .replace("{count}", String(json.fullySettledInvoices))
+        .replace("{balance}", formatCurrency(json.newBalance, locale)),
+    });
+    await onSettled();
+  });
 
   return (
     <>
@@ -249,24 +251,21 @@ export function CustomerSettleModal({
               <span className="block text-xs font-medium text-text-secondary mb-1">
                 {t.amountLabel}
               </span>
-              <div className="flex gap-2">
-                <input
-                  type="number"
-                  min={0}
-                  max={balance}
-                  step="0.01"
-                  inputMode="decimal"
+              <div className="flex gap-2 items-start">
+                <NumberInput
+                  spec={SETTLE_AMOUNT_SPEC}
                   value={amountInput}
-                  onChange={(e) => setAmountInput(e.target.value)}
+                  onValueChange={setAmountInput}
                   placeholder="0"
-                  dir="ltr"
-                  className="flex-1 px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
+                  wrapperClassName="flex-1"
+                  errorClassName="text-[11px] text-danger mt-1"
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
                 />
                 <button
                   type="button"
                   onClick={() =>
                     setAmountInput(
-                      String(pickedInvoices.size > 0 ? pickedTotal : balance),
+                      amountToField(pickedInvoices.size > 0 ? pickedTotal : balance),
                     )
                   }
                   className="shrink-0 px-3 py-2 rounded-lg border border-accent text-accent text-xs font-semibold hover:bg-accent-light"
@@ -378,7 +377,7 @@ export function CustomerSettleModal({
             <Button
               onClick={handleSubmit}
               loading={submitting}
-              disabled={amount <= 0 || wouldOverpay || !customer.phone}
+              disabled={!check.ok || amount <= 0 || !customer.phone}
             >
               <Wallet className="w-4 h-4 me-1" />
               {t.submit}

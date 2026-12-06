@@ -160,6 +160,97 @@
       },
       "margin": {
         "unit": "٪"
+      },
+      "crud": {
+        "search": "بحث",
+        "searchPlaceholder": "العنوان، المرجع، الملاحظة",
+        "status": "الحالة",
+        "statusPosted": "مُعتمد",
+        "statusVoided": "مُلغى",
+        "statusAll": "الكل",
+        "statusActive": "نشط",
+        "statusInactive": "متوقف",
+        "category": "الفئة",
+        "allCategories": "كل الفئات",
+        "pickCategory": "اختر الفئة",
+        "paymentMethod": "طريقة الدفع",
+        "paymentShort": "طريقة الدفع",
+        "anyMethod": "أي طريقة",
+        "none": "لا شيء",
+        "date": "التاريخ",
+        "title": "العنوان",
+        "amount": "المبلغ",
+        "kind": "النوع",
+        "allKinds": "جميع الأنواع",
+        "description": "وصف",
+        "descriptionColumn": "الوصف",
+        "direction": "اتجاه",
+        "directionIn": "وارد",
+        "directionOut": "صادر",
+        "referenceNumber": "رقم المرجع",
+        "notes": "ملاحظات",
+        "period": "التكرار",
+        "monthly": "شهري",
+        "weekly": "أسبوعي",
+        "edit": "تعديل",
+        "void": "إلغاء",
+        "cancel": "إلغاء",
+        "create": "إضافة",
+        "save": "حفظ",
+        "saving": "جار الحفظ...",
+        "loading": "جار التحميل...",
+        "forbiddenTitle": "ليست لديك صلاحية الوصول",
+        "paymentMethods": {
+          "cash": "نقدي",
+          "instapay": "إنستا باي",
+          "wallet": "محفظة",
+          "card": "بطاقة",
+          "other": "أخرى"
+        },
+        "errors": {
+          "titleRequired": "العنوان مطلوب",
+          "pickCategory": "اختر الفئة",
+          "missingFields": "بيانات ناقصة",
+          "permissionDenied": "لا تملك الصلاحية",
+          "unknown": "حدث خطأ غير متوقع"
+        }
+      },
+      "expensesPage": {
+        "newExpense": "مصروف جديد",
+        "editExpense": "تعديل المصروف",
+        "voidTitle": "إلغاء المصروف؟",
+        "voidMessage": "سيتم إخفاء \"{title}\" من الأرباح والخسائر. لن يُحذف من قاعدة البيانات.",
+        "voidConfirm": "إلغاء المصروف",
+        "forbiddenHint": "تحتاج صلاحية view_financials وmanage_expenses."
+      },
+      "movementsPage": {
+        "explainer": "الحركات المالية مُنفصلة تمامًا عن الأرباح والخسائر. الإيداعات والسحوبات والقروض والتحويلات لا تظهر كإيرادات أو مصاريف.",
+        "newMovement": "حركة جديدة",
+        "formTitle": "حركة مالية جديدة",
+        "voidTitle": "إلغاء الحركة؟",
+        "voidMessage": "سيتم إلغاء الحركة وإظهارها كمُلغاة. السجل يُحفظ للمراجعة.",
+        "voidConfirm": "إلغاء الحركة",
+        "forbiddenHint": "تحتاج صلاحية view_financials وmanage_money_movements.",
+        "kinds": {
+          "owner_deposit": "إيداع المالك",
+          "owner_withdrawal": "سحب المالك",
+          "cash_transfer": "تحويل نقدي",
+          "loan_received": "قرض وارد",
+          "loan_principal_repayment": "سداد قرض",
+          "supplier_payment_direct": "دفعة مورد",
+          "customer_deposit": "إيداع عميل",
+          "other": "أخرى"
+        }
+      },
+      "recurringPage": {
+        "explainer": "القوالب الدورية تُولِّد مصاريف حقيقية في موعدها. إعادة التشغيل لن يُنشئ تكرارات — القاعدة محمية بفهرس فريد في قاعدة البيانات.",
+        "generatedOne": "وَلَّد {n} مصروف",
+        "generatedMany": "وَلَّد {n} مصروف",
+        "generating": "جار التوليد...",
+        "generateNow": "توليد الآن",
+        "newTemplate": "قالب جديد",
+        "formTitle": "قالب دوري جديد",
+        "forbiddenHint": "تحتاج صلاحية view_financials وmanage_recurring_expenses."
       }
     },
     "insights": {
@@ -576,7 +667,8 @@
           "total": "الإجمالي"
         },
         "save": "حفظ التعديلات",
-        "error": "تعذر تحديث الفاتورة"
+        "error": "تعذر تحديث الفاتورة",
+        "original": "القيمة الأصلية"
       },
       "returnModal": {
         "title": "تسجيل مرتجع",
@@ -745,7 +837,8 @@
           "sessionMissing": "جلسة غير مكتملة. أعد تحميل الصفحة.",
           "priceOverrideForbidden": "تغيير السعر يحتاج صلاحية \"البيع بسعر مختلف عن سعر المنتج\" من صاحب المتجر. استخدم الخصم بدلاً منه.",
           "backdateForbidden": "تسجيل بيع بتاريخ أقدم من 3 أيام يحتاج صلاحية \"تسجيل بيع بتاريخ سابق\" من صاحب المتجر.",
-          "oversellForbidden": "البيع بكمية أكبر من المخزون يحتاج صلاحية \"البيع بأكثر من الكمية المتاحة\" من صاحب المتجر."
+          "oversellForbidden": "البيع بكمية أكبر من المخزون يحتاج صلاحية \"البيع بأكثر من الكمية المتاحة\" من صاحب المتجر.",
+          "invalidCustomerPhone": "اكتب رقم موبايل مصري صحيح (مثل 01012345678) أو اترك الخانة فاضية"
         }
       }
     },
@@ -2495,6 +2588,59 @@
         "deferredBadge": "آجل",
         "markPaidBusy": "…",
         "markPaid": "تأكيد الدفع"
+      },
+      "detail": {
+        "title": "تفاصيل العميل",
+        "back": "العملاء",
+        "noInvoicesInBranch": "لا توجد فواتير لهذا العميل في الفرع الحالي.",
+        "noData": "لا توجد بيانات.",
+        "genericError": "حدث خطأ",
+        "updateFailed": "تعذر التحديث",
+        "customerFallback": "عميل",
+        "markedOne": "تم تأكيد دفع {amount}",
+        "confirmMarkAll": "سيتم تأكيد دفع كل الفواتير الآجلة ({amount}). هل أنت متأكد؟",
+        "markedAll": "تم تأكيد دفع {count} فاتورة ({amount})",
+        "branchData": "بيانات الفرع: {branch}",
+        "outstanding": "متبقي من العميل",
+        "lifetime": "إجمالي الإنفاق",
+        "paid": "مدفوع",
+        "invoiceCount": "عدد الفواتير",
+        "lastVisit": "آخر زيارة",
+        "markAllPaid": "تأكيد دفع الكل",
+        "remindAll": "تذكير بكل الآجل",
+        "thankYou": "رسالة شكر",
+        "remind": "تذكير",
+        "itemsCount": "{n} قطعة",
+        "paidOn": "دُفع {date}",
+        "paidAmount": "مدفوع: {amount}",
+        "remainingAmount": "متبقي: {amount}",
+        "wallet": {
+          "title": "محفظة العميل",
+          "adjust": "إضافة / خصم رصيد",
+          "points": "نقاط",
+          "potentialDiscount": "خصم محتمل",
+          "credit": "رصيد",
+          "add": "إضافة",
+          "deduct": "خصم",
+          "amountLabel": "المبلغ بالجنيه",
+          "reasonLabel": "السبب",
+          "reasonPlaceholder": "مثال: تعويض عن منتج معطوب",
+          "cancel": "إلغاء",
+          "save": "حفظ",
+          "recent": "آخر العمليات",
+          "pointsUnit": "{n} نقطة",
+          "added": "تم إضافة {amount} لرصيد العميل",
+          "deducted": "تم خصم {amount} من رصيد العميل",
+          "events": {
+            "points_earn": "نقاط مكتسبة من فاتورة",
+            "points_redeem": "نقاط مستخدمة في فاتورة",
+            "points_expire": "نقاط منتهية",
+            "credit_grant": "إضافة رصيد",
+            "credit_redeem": "خصم رصيد في فاتورة",
+            "credit_refund": "رصيد من مرتجع",
+            "credit_deduct": "خصم رصيد يدوي"
+          }
+        }
       }
     },
     "receiptDesigner": {
@@ -3308,7 +3454,14 @@
           "standardHoursPlaceholder": "180",
           "effectiveFrom": "ساري من تاريخ",
           "save": "حفظ التحديث",
-          "historyHeading": "سجل التغييرات"
+          "historyHeading": "سجل التغييرات",
+          "commissionLabel": "عمولة على المبيعات",
+          "commissionHint": "تُصرف كنسبة % من مبيعات الموظف المنسوبة إليه ناقص المرتجعات خلال الشهر.",
+          "commissionPlaceholder": "مثال: 5",
+          "commissionAria": "نسبة العمولة %",
+          "bonusLabel": "مؤهل للمكافآت الشهرية",
+          "bonusHint": "يمكن للمالك إضافة مكافآت أو خصومات لمرة واحدة على مرتب هذا الموظف كل شهر.",
+          "effectiveNote": "التغييرات تسري من تاريخ السريان وما بعده، ولا تعيد كتابة كشوف المرتبات المعتمدة — ألغِ الكشف أولًا لو احتجت إعادة شهر سابق."
         },
         "summary": {
           "fixed": "راتب شهري {amount}",
@@ -3334,6 +3487,18 @@
           "saveFailed": "تعذر الحفظ",
           "saveSuccess": "تم حفظ الراتب"
         }
+      },
+      "payrollForm": {
+        "searchPlaceholder": "اسم الموظف…",
+        "addHeading": "إضافة مكافأة أو خصم",
+        "bonus": "مكافأة",
+        "deduction": "خصم",
+        "amountPlaceholder": "المبلغ",
+        "reasonPlaceholder": "السبب (اختياري)",
+        "add": "إضافة",
+        "added": "تمت إضافة التعديل.",
+        "removed": "تم حذف التعديل.",
+        "failed": "تعذّر حفظ التعديل"
       }
     },
     "leave": {
@@ -3923,7 +4088,8 @@
           "low": "مخزون منخفض",
           "out": "نفذ",
           "alert": "يحتاج تجديد"
-        }
+        },
+        "priceRangeInverted": "أقل سعر لازم يكون أصغر من أو يساوي أعلى سعر"
       },
       "sort": {
         "label": "ترتيب:",
@@ -4036,7 +4202,11 @@
         "locationPlaceholder": "مكان التخزين",
         "export": "تصدير",
         "delete": "حذف",
-        "clearTitle": "إلغاء التحديد"
+        "clearTitle": "إلغاء التحديد",
+        "percentZero": "اكتب نسبة غير صفر",
+        "percentNegativeResult": "سعر «{name}» هيبقى بالسالب — النسبة مرفوضة",
+        "percentTooLarge": "سعر «{name}» هيعدّي الحد الأقصى — النسبة مرفوضة",
+        "percentExactNote": "السعر الجديد بيتحسب بالقرش بالظبط"
       },
       "searchBar": {
         "placeholder": "ابحث عن منتج، براند، أو صنف…"
@@ -5633,6 +5803,12 @@
       "UNKNOWN_FIELD": "حقل غير معروف",
       "INVALID_JSON": "تعذّر قراءة البيانات المرسلة",
       "INVALID": "القيمة غير صالحة"
+    },
+    "forms": {
+      "dateRangeInverted": "تاريخ البداية لازم يكون قبل أو يساوي تاريخ النهاية",
+      "futureDate": "التاريخ لا يمكن أن يكون في المستقبل",
+      "fixErrors": "راجع الحقول المظللة بالأحمر",
+      "saving": "جارٍ الحفظ…"
     }
   },
   "nav": {

@@ -9,7 +9,8 @@ import { newIdempotencyKey } from "@/lib/api/collections";
 import { useCollectionDecision } from "@/hooks/useCollections";
 import type { RejectOutcome, RejectReason } from "@matgary/api-client/endpoints/collections";
 import { cn } from "@/lib/utils";
-import { errorCode, errorCopy } from "./copy";
+import { errorCode, errorCopy, serverMessageOf } from "./copy";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
 import { defaultRejectOutcome } from "./rules";
 import type { DecisionDialogProps } from "./ConfirmDialog";
 
@@ -53,7 +54,13 @@ function RejectDialogBody({
   const phoneInvalid = needPhone && phone.trim() !== "" && !normalizedPhone;
   const canSubmit = !!reason && !!key && (!needPhone || !!normalizedPhone) && note.length <= noteMax;
 
-  const submit = async () => {
+  // Double-click guard (the Idempotency-Key also dedupes server-side).
+
+  const lock = useSubmitLock();
+
+  const submit = () => lock.run(doSubmit);
+
+  const doSubmit = async () => {
     if (!reason) return;
     setError(null);
     try {
@@ -71,7 +78,7 @@ function RejectDialogBody({
     } catch (e) {
       const code = errorCode(e);
       if (code === "COLLECTION_NOT_PENDING") onStale?.();
-      setError(errorCopy(code, [dict.app.collections.errors as Record<string, string>], t.actionFailed));
+      setError(errorCopy(code, [dict.app.collections.errors as Record<string, string>], t.actionFailed, serverMessageOf(e)));
     }
   };
 
@@ -143,7 +150,9 @@ function RejectDialogBody({
             <span className="block text-xs font-medium text-text-secondary mb-1">{rs.phone}</span>
             <input
               data-testid="collection-reject-phone"
+              type="tel"
               inputMode="tel"
+              maxLength={40}
               dir="ltr"
               autoComplete="off"
               value={phone}
@@ -183,7 +192,7 @@ function RejectDialogBody({
             className="min-h-11"
             data-testid="collection-reject-submit"
             onClick={submit}
-            loading={reject.isPending}
+            loading={reject.isPending || lock.pending}
             disabled={!canSubmit}
           >
             {rs.submit}

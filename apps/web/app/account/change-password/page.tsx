@@ -7,6 +7,7 @@ import { KeyRound } from "@/lib/icons";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { apiErrorMessage } from "@/lib/forms/api-error";
 
 export default function ChangePasswordPage() {
   const dict = useDictionary();
@@ -24,6 +25,8 @@ export default function ChangePasswordPage() {
 
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    // Duplicate-submit guard (Enter while the request is in flight).
+    if (isPending) return;
     setError(null);
     if (next.length < 8) {
       setError(t.tooShort);
@@ -41,7 +44,7 @@ export default function ChangePasswordPage() {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        setError(err.error || t.genericError);
+        setError(apiErrorMessage(err, t.genericError));
         return;
       }
       setSuccess(true);
@@ -76,6 +79,7 @@ export default function ChangePasswordPage() {
             label={t.current}
             value={current}
             onChange={(e) => setCurrent(e.target.value)}
+            maxLength={128}
             required
             dir="ltr"
             autoComplete="current-password"
@@ -85,6 +89,7 @@ export default function ChangePasswordPage() {
             label={t.new}
             value={next}
             onChange={(e) => setNext(e.target.value)}
+            maxLength={128}
             required
             dir="ltr"
             autoComplete="new-password"
@@ -95,6 +100,7 @@ export default function ChangePasswordPage() {
             label={t.confirm}
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
+            maxLength={128}
             required
             dir="ltr"
             autoComplete="new-password"

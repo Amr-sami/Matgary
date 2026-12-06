@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { CATEGORY_LABELS, GENDER_LABELS, type Category, type Gender, type PaymentMethod } from "@/lib/types";
 import { methodsFor } from "@/components/collections/rules";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { isRangeInverted } from "@/lib/forms/dates";
 import { FilterSelect, SortSelect } from "@/components/ui/FilterSelect";
 
 export type DateRangeKey = "today" | "yesterday" | "7d" | "30d" | "thisMonth" | "all" | "custom";
@@ -96,6 +97,7 @@ export function SalesFilters({
   const dict = useDictionary();
   const t = dict.app.sales.filters;
   const dr = dict.app.dateRange;
+  const rangeInverted = isRangeInverted(customFrom, customTo);
   const dateRangeLabels: Record<DateRangeKey, string> = {
     today: dr.today,
     yesterday: dr.yesterday,
@@ -129,6 +131,7 @@ export function SalesFilters({
         type="text"
         placeholder={t.searchPlaceholder}
         value={query}
+        maxLength={200}
         onChange={(e) => onQueryChange(e.target.value)}
         className="w-full px-4 py-2.5 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
       />
@@ -156,16 +159,31 @@ export function SalesFilters({
           <input
             type="date"
             value={customFrom}
+            max={customTo || undefined}
             onChange={(e) => onCustomFromChange(e.target.value)}
-            className="px-3 py-1.5 rounded-lg border border-border bg-white text-sm"
+            aria-invalid={rangeInverted || undefined}
+            className={cn(
+              "px-3 py-1.5 rounded-lg border bg-white text-sm",
+              rangeInverted ? "border-danger" : "border-border",
+            )}
           />
           <input
             type="date"
             value={customTo}
+            min={customFrom || undefined}
             onChange={(e) => onCustomToChange(e.target.value)}
-            className="px-3 py-1.5 rounded-lg border border-border bg-white text-sm"
+            aria-invalid={rangeInverted || undefined}
+            className={cn(
+              "px-3 py-1.5 rounded-lg border bg-white text-sm",
+              rangeInverted ? "border-danger" : "border-border",
+            )}
           />
         </div>
+      )}
+      {dateRange === "custom" && rangeInverted && (
+        <p role="alert" className="text-xs text-danger">
+          {dict.common.forms.dateRangeInverted}
+        </p>
       )}
 
       {/* Category */}

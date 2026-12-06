@@ -6,6 +6,11 @@ import { Button } from "../ui/Button";
 import { useCategories } from "@/hooks/useCategories";
 import type { BrandDescriptor } from "@/lib/types";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+
+/** POST /api/brands `name max(80)`. */
+const BRAND_NAME_MAX = 80;
 
 type Toast = { type: "success" | "error"; message: string };
 
@@ -43,7 +48,8 @@ export function BrandsEditor({ onToast }: Props) {
     if (selectedCategoryId) refresh(selectedCategoryId);
   }, [selectedCategoryId]);
 
-  const addBrand = async () => {
+  const addLock = useSubmitLock();
+  const addBrand = () => addLock.run(async () => {
     const name = newName.trim();
     if (!name || !selectedCategoryId) return;
     const res = await fetch("/api/brands", {
@@ -54,13 +60,13 @@ export function BrandsEditor({ onToast }: Props) {
     if (!res.ok) {
       onToast({
         type: "error",
-        message: (await res.json().catch(() => ({}))).error || t.errors.addFailed,
+        message: apiErrorMessage(await res.json().catch(() => ({})), t.errors.addFailed),
       });
       return;
     }
     setNewName("");
     await refresh(selectedCategoryId);
-  };
+  });
 
   const removeBrand = async (id: string) => {
     if (!confirm(t.confirmDelete)) return;
@@ -107,10 +113,11 @@ export function BrandsEditor({ onToast }: Props) {
           dir="auto"
           placeholder={t.newPlaceholder}
           value={newName}
+          maxLength={BRAND_NAME_MAX}
           onChange={(e) => setNewName(e.target.value)}
           className="flex-1 px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
         />
-        <Button onClick={addBrand} disabled={!newName.trim() || !selectedCategoryId}>
+        <Button onClick={addBrand} loading={addLock.pending} disabled={!newName.trim() || !selectedCategoryId || addLock.pending}>
           <Plus className="w-4 h-4 me-1" />
           {t.add}
         </Button>

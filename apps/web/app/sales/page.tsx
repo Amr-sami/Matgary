@@ -36,6 +36,7 @@ import { browserBoundaries, type SalesHistoryFilters } from "@/lib/sales/history
 import { salesToCsv, downloadCsv } from "@/lib/csv";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
 import type { Sale, Category, Gender, PaymentMethod } from "@/lib/types";
+import { localToday } from "@/lib/forms/dates";
 
 const PAY_VALUES: readonly PaymentMethod[] = ["cash", "instapay", "wallet", "card", "deferred"];
 const COLL_VALUES: readonly SalesCollectionFilter[] = ["pending", "confirmed", "rejected", "any"];
@@ -404,7 +405,7 @@ function SalesPageInner() {
   const handleBulkExport = useCallback(() => {
     if (selectedSales.length === 0) return;
     const csv = salesToCsv(selectedSales);
-    const date = new Date().toISOString().slice(0, 10);
+    const date = localToday();
     downloadCsv(`sales-selected-${date}.csv`, csv);
   }, [selectedSales]);
 

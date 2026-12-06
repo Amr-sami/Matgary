@@ -16,6 +16,7 @@ import {
 } from "@/lib/activity-labels";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatDate, formatDateTime } from "@/lib/i18n/format";
+import { isRangeInverted } from "@/lib/forms/dates";
 import type { Locale } from "@/lib/i18n/config";
 
 interface LogRow {
@@ -76,6 +77,7 @@ export default function ActivityPage() {
 
   const [from, setFrom] = useState<string>("");
   const [to, setTo] = useState<string>("");
+  const rangeInverted = isRangeInverted(from, to);
   const [actor, setActor] = useState<string>("");
   const [category, setCategory] = useState<string>("");
 
@@ -208,13 +210,17 @@ export default function ActivityPage() {
                   type="date"
                   label={t.filters.fromLabel}
                   value={from}
+                  max={to || undefined}
+                  aria-invalid={rangeInverted || undefined}
                   onChange={(e) => setFrom(e.target.value)}
                 />
                 <Input
                   type="date"
                   label={t.filters.toLabel}
                   value={to}
+                  min={from || undefined}
                   onChange={(e) => setTo(e.target.value)}
+                  error={rangeInverted ? dict.common.forms.dateRangeInverted : undefined}
                 />
                 <Select
                   label={t.filters.userLabel}

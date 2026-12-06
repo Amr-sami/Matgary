@@ -1,5 +1,6 @@
 "use client";
 
+import { apiErrorMessage } from "@/lib/forms/api-error";
 import { useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
@@ -54,6 +55,7 @@ export function ResetOwnerPasswordModal({
   };
 
   const submit = async () => {
+    if (submitting) return;
     setSubmitting(true);
     try {
       const res = await fetch(
@@ -62,7 +64,7 @@ export function ResetOwnerPasswordModal({
       );
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
-        onError(j.error || t.errorGeneric);
+        onError(apiErrorMessage(j, t.errorGeneric));
         return;
       }
       const data = (await res.json()) as { temporaryPassword: string };

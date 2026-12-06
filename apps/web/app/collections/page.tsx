@@ -1,5 +1,6 @@
 "use client";
 
+import { isDateOnly, localToday } from "@/lib/forms/dates";
 import { Suspense, useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -69,7 +70,7 @@ function CollectionsPageInner() {
     () => parseInboxParams(sp, ingestOn, { isOwner }),
     [sp, ingestOn, isOwner],
   );
-  const today = localYmd(new Date());
+  const today = localToday();
 
   /** Write the URL (the single source of state). */
   const setParams = useCallback(
@@ -264,7 +265,12 @@ function CollectionsPageInner() {
                 value={params.date}
                 max={today}
                 aria-label={web.totals.date}
-                onChange={(e) => e.target.value && setParams({ date: e.target.value === today ? null : e.target.value })}
+                onChange={(e) => {
+                  // Only a real calendar day up to today (typed input can go past `max`).
+                  const v = e.target.value;
+                  if (!isDateOnly(v) || v > today) return;
+                  setParams({ date: v === today ? null : v });
+                }}
                 className="min-h-11 px-3 rounded-lg border border-border bg-white text-sm"
                 dir="ltr"
               />

@@ -1,5 +1,6 @@
 "use client";
 
+import { apiErrorMessage } from "@/lib/forms/api-error";
 import { useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
@@ -27,6 +28,7 @@ export function UnsuspendTenantModal({
   const [submitting, setSubmitting] = useState(false);
 
   const submit = async () => {
+    if (submitting) return;
     setSubmitting(true);
     try {
       const res = await fetch(`/api/admin/tenants/${tenantId}/unsuspend`, {
@@ -34,7 +36,7 @@ export function UnsuspendTenantModal({
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
-        onError(j.error || t.errorGeneric);
+        onError(apiErrorMessage(j, t.errorGeneric));
         return;
       }
       await onSuccess();

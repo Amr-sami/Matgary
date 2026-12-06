@@ -8,6 +8,11 @@ import { useCategories } from "@/hooks/useCategories";
 import { slugify } from "@/lib/utils/slug";
 import type { CategoryAttribute, CategoryDescriptor } from "@/lib/types";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+
+/** Server `label max(80)` on categories, attributes and attribute values. */
+const LABEL_MAX = 80;
 
 // Curated icon options the picker shows. Anything else is allowed if typed
 // into the icon field directly — Step1Category falls back to Package if it
@@ -42,7 +47,8 @@ export function CategoriesEditor({ onToast }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const addCategory = async () => {
+  const addLock = useSubmitLock();
+  const addCategory = () => addLock.run(async () => {
     const label = newLabel.trim();
     if (!label) return;
     const key = slugify(label);
@@ -55,7 +61,7 @@ export function CategoriesEditor({ onToast }: Props) {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || `HTTP ${res.status}`);
+        throw new Error(apiErrorMessage(err, t.toasts.addFailed));
       }
       onToast({ type: "success", message: t.toasts.categoryAdded });
       setNewLabel("");
@@ -70,7 +76,7 @@ export function CategoriesEditor({ onToast }: Props) {
     } finally {
       setBusyId(null);
     }
-  };
+  });
 
   const removeCategory = async (id: string) => {
     if (!confirm(t.confirmDeleteCategory)) return;
@@ -79,7 +85,7 @@ export function CategoriesEditor({ onToast }: Props) {
       const res = await fetch(`/api/categories/${id}`, { method: "DELETE" });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || `HTTP ${res.status}`);
+        throw new Error(apiErrorMessage(err, t.toasts.deleteFailed));
       }
       onToast({ type: "success", message: t.toasts.categoryDeleted });
       await refresh();
@@ -114,6 +120,7 @@ export function CategoriesEditor({ onToast }: Props) {
             placeholder={t.labelPlaceholder}
             value={newLabel}
             onChange={(e) => setNewLabel(e.target.value)}
+            maxLength={LABEL_MAX}
           />
           <div>
             <label className="block text-sm font-medium text-text-secondary mb-1.5">
@@ -257,7 +264,8 @@ function AttributesEditor({ categoryId, onToast, onChange }: AttrProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [categoryId]);
 
-  const addAttr = async () => {
+  const attrLock = useSubmitLock();
+  const addAttr = () => attrLock.run(async () => {
     const label = newLabel.trim();
     if (!label) return;
     const key = slugify(label);
@@ -267,7 +275,7 @@ function AttributesEditor({ categoryId, onToast, onChange }: AttrProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ key, label, position: attrs.length }),
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(apiErrorMessage(await res.json().catch(() => ({})), tAdmin.toasts.addFailed));
       setNewLabel("");
       setAdding(false);
       await refresh();
@@ -278,7 +286,7 @@ function AttributesEditor({ categoryId, onToast, onChange }: AttrProps) {
         message: e instanceof Error ? e.message : tAdmin.toasts.addFailed,
       });
     }
-  };
+  });
 
   const removeAttr = async (id: string) => {
     if (!confirm(t.confirmDeleteAttribute)) return;
@@ -299,7 +307,7 @@ function AttributesEditor({ categoryId, onToast, onChange }: AttrProps) {
     if (!res.ok) {
       onToast({
         type: "error",
-        message: (await res.json().catch(() => ({}))).error || tAdmin.toasts.addFailed,
+        message: apiErrorMessage(await res.json().catch(() => ({})), tAdmin.toasts.addFailed),
       });
       return;
     }
@@ -330,8 +338,9 @@ function AttributesEditor({ categoryId, onToast, onChange }: AttrProps) {
             placeholder={t.namePlaceholder}
             value={newLabel}
             onChange={(e) => setNewLabel(e.target.value)}
+            maxLength={LABEL_MAX}
           />
-          <Button size="sm" onClick={addAttr} disabled={!newLabel.trim()}>
+          <Button size="sm" onClick={addAttr} loading={attrLock.pending} disabled={!newLabel.trim() || attrLock.pending}>
             {t.save}
           </Button>
         </div>
@@ -379,6 +388,7 @@ function AttributeRow({
   deleteValueTitle: string;
 }) {
   const [val, setVal] = useState("");
+  const valueLock = useSubmitLock();
   return (
     <li className="rounded-lg border border-border p-3 space-y-2 bg-bg-main/30">
       <div className="flex items-center justify-between">
@@ -422,17 +432,21 @@ function AttributeRow({
           dir="auto"
           placeholder={valuePlaceholder}
           value={val}
+          maxLength={LABEL_MAX}
           onChange={(e) => setVal(e.target.value)}
           className="flex-1 px-3 py-1.5 rounded-md border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
         />
         <Button
           size="sm"
           variant="secondary"
-          onClick={async () => {
-            await onAddValue(attr.id, val);
-            setVal("");
-          }}
-          disabled={!val.trim()}
+          onClick={() =>
+            valueLock.run(async () => {
+              await onAddValue(attr.id, val);
+              setVal("");
+            })
+          }
+          loading={valueLock.pending}
+          disabled={!val.trim() || valueLock.pending}
         >
           {addValueLabel}
         </Button>

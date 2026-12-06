@@ -1,5 +1,7 @@
 "use client";
 
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
 import { useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
@@ -11,6 +13,7 @@ export default function ForgotPasswordPage() {
   const locale = useLocale();
   const t = auth.forgot;
   const [busy, setBusy] = useState(false);
+  const submitLock = useSubmitLock();
   const [submitted, setSubmitted] = useState(false);
   // Echoed back into the success message so the user can tell whether they
   // typed the right address (#18). The form input is uncontrolled, so we
@@ -18,11 +21,15 @@ export default function ForgotPasswordPage() {
   const [submittedEmail, setSubmittedEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+  const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    void submitLock.run(() => submit(fd));
+  };
+
+  const submit = async (fd: FormData) => {
     setError(null);
     setBusy(true);
-    const fd = new FormData(e.currentTarget);
     const email = String(fd.get("email") ?? "").trim().toLowerCase();
     try {
       const res = await fetch("/api/account/password/forgot", {
@@ -32,7 +39,7 @@ export default function ForgotPasswordPage() {
       });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
-        setError(json.error || t.errors.generic);
+        setError(apiErrorMessage(json, t.errors.generic));
         return;
       }
       setSubmittedEmail(email);
@@ -82,12 +89,16 @@ export default function ForgotPasswordPage() {
             required
             autoComplete="email"
             dir="ltr"
+            maxLength={200}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             placeholder={t.emailPlaceholder}
           />
 
           {error && <p className="text-sm text-danger">{error}</p>}
 
-          <Button type="submit" className="w-full" loading={busy}>
+          <Button type="submit" className="w-full" loading={busy || submitLock.pending}>
             {t.submit}
           </Button>
 

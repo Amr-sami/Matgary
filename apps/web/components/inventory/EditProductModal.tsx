@@ -14,7 +14,19 @@ import { Barcode } from "@/lib/icons";
 import { updateProduct } from "@/lib/api/products";
 import { useCategories } from "@/hooks/useCategories";
 import type { Product } from "@/lib/types";
-import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { numberToField } from "@/lib/forms/number-field";
+import { validationText } from "@/lib/forms/messages";
+import { ApiError, apiFieldErrors, isValidationBody } from "@/lib/forms/api-error";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+import {
+  EDIT_PRODUCT_SPECS,
+  PRODUCT_TEXT_MAX,
+  overlongTag,
+  parseProductNumbers,
+  splitTags,
+} from "@/components/add-product/product-form";
 
 interface EditProductModalProps {
   isOpen: boolean;
@@ -31,17 +43,22 @@ export function EditProductModal({
 }: EditProductModalProps) {
   const dict = useDictionary();
   const t = dict.app.inventory.editForm;
+  const locale = useLocale();
   const { data: categories } = useCategories();
-  const [loading, setLoading] = useState(false);
+  const { pending: loading, run } = useSubmitLock();
+  // Server VALIDATION_ERROR fields mapped onto the inputs (by body path).
+  const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
+  const [showErrors, setShowErrors] = useState(false);
   const [name, setName] = useState("");
   const [brand, setBrand] = useState("");
-  const [quantity, setQuantity] = useState(0);
-  const [price, setPrice] = useState(0);
-  const [costPrice, setCostPrice] = useState(0);
+  // Number fields keep the typed text; parsed on save (never Number("") → 0).
+  const [quantity, setQuantity] = useState("");
+  const [price, setPrice] = useState("");
+  const [costPrice, setCostPrice] = useState("");
   // SEC-09: callers without view_cost never get costPrice — hide the field
   // and never send it (the server would drop it anyway; cost is kept).
   const showCost = useMoneyVisibility().cost;
-  const [lowStockThreshold, setLowStockThreshold] = useState(3);
+  const [lowStockThreshold, setLowStockThreshold] = useState("3");
   const [sku, setSku] = useState("");
   const [tags, setTags] = useState("");
   const [supplier, setSupplier] = useState("");
@@ -57,10 +74,12 @@ export function EditProductModal({
     if (product && isOpen) {
       setName(product.name);
       setBrand(product.brand || "");
-      setQuantity(product.quantity);
-      setPrice(product.price);
-      setCostPrice(product.costPrice || 0);
-      setLowStockThreshold(product.lowStockThreshold || 3);
+      setQuantity(numberToField(product.quantity));
+      setPrice(numberToField(product.price));
+      setCostPrice(numberToField(product.costPrice));
+      setLowStockThreshold(numberToField(product.lowStockThreshold || 3));
+      setServerErrors({});
+      setShowErrors(false);
       setSku(product.sku || "");
       setTags((product.tags || []).join(", "));
       setSupplier(product.supplier || "");
@@ -70,26 +89,35 @@ export function EditProductModal({
     }
   }, [product, isOpen]);
 
-  const handleSave = async () => {
+  const numbers = parseProductNumbers(
+    { quantity, price, costPrice: showCost ? costPrice : "", lowStockThreshold },
+    EDIT_PRODUCT_SPECS,
+  );
+  const badTag = overlongTag(tags);
+
+  const handleSave = () => run(async () => {
     if (!product) return;
     const trimmedName = name.trim();
     if (!trimmedName) {
       alert(t.errors.nameRequired);
       return;
     }
-    setLoading(true);
+    if (!numbers.ok || badTag) {
+      setShowErrors(true);
+      return;
+    }
+    const n = numbers.values;
+    setServerErrors({});
     try {
-      const tagList = tags
-        .split(",")
-        .map((tag) => tag.trim())
-        .filter(Boolean);
+      const tagList = splitTags(tags);
       await updateProduct(product.id, {
         name: trimmedName,
         brand: brand.trim(),
-        quantity: Number(quantity),
-        price: Number(price),
-        ...(showCost ? { costPrice: Number(costPrice) } : {}),
-        lowStockThreshold: Number(lowStockThreshold),
+        quantity: n.quantity,
+        price: n.price,
+        // A cleared cost is "unknown" (null), no longer a silent 0.
+        ...(showCost ? { costPrice: n.costPrice } : {}),
+        lowStockThreshold: n.lowStockThreshold,
         sku: sku.trim(),
         // When a supplier is linked, clear the legacy free-text field so it
         // doesn't shadow the FK on next read.
@@ -107,11 +135,19 @@ export function EditProductModal({
       onClose();
     } catch (error) {
       console.error(error);
+      if (error instanceof ApiError && isValidationBody(error.body)) {
+        const fields = apiFieldErrors(error.body, dict, locale, (p) => p.split(".")[0]);
+        setServerErrors(fields);
+        if (Object.keys(fields).length === 0) alert(error.message);
+        return;
+      }
       alert(t.errors.updateFailed);
-    } finally {
-      setLoading(false);
     }
-  };
+  });
+
+  const tagError = badTag
+    ? validationText({ code: "TOO_LONG", max: PRODUCT_TEXT_MAX.tag }, dict, locale)
+    : serverErrors.tags;
 
   if (!product) return null;
 
@@ -123,6 +159,8 @@ export function EditProductModal({
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
+          maxLength={PRODUCT_TEXT_MAX.name}
+          error={serverErrors.name}
         />
 
         <Input
@@ -130,6 +168,8 @@ export function EditProductModal({
           type="text"
           value={brand}
           onChange={(e) => setBrand(e.target.value)}
+          maxLength={PRODUCT_TEXT_MAX.brand}
+          error={serverErrors.brand}
         />
 
         {/* Category picker — added in the inventory-edit UX pass so the
@@ -148,38 +188,42 @@ export function EditProductModal({
           />
         </div>
 
-        <Input
+        <NumberInput
           label={t.fields.quantity}
-          type="number"
           value={quantity}
-          onChange={(e) => setQuantity(Number(e.target.value))}
-          min={0}
+          onValueChange={setQuantity}
+          spec={EDIT_PRODUCT_SPECS.quantity}
+          showError={showErrors}
+          error={serverErrors.quantity}
         />
 
-        <Input
+        <NumberInput
           label={t.fields.price}
-          type="number"
           value={price}
-          onChange={(e) => setPrice(Number(e.target.value))}
-          min={0}
+          onValueChange={setPrice}
+          spec={EDIT_PRODUCT_SPECS.price}
+          showError={showErrors}
+          error={serverErrors.price}
         />
 
         {showCost && (
-          <Input
+          <NumberInput
             label={t.fields.costPrice}
-            type="number"
             value={costPrice}
-            onChange={(e) => setCostPrice(Number(e.target.value))}
-            min={0}
+            onValueChange={setCostPrice}
+            spec={EDIT_PRODUCT_SPECS.costPrice}
+            showError={showErrors}
+            error={serverErrors.costPrice}
           />
         )}
 
-        <Input
+        <NumberInput
           label={t.fields.lowStockThreshold}
-          type="number"
           value={lowStockThreshold}
-          onChange={(e) => setLowStockThreshold(Number(e.target.value))}
-          min={1}
+          onValueChange={setLowStockThreshold}
+          spec={EDIT_PRODUCT_SPECS.lowStockThreshold}
+          showError={showErrors}
+          error={serverErrors.lowStockThreshold}
         />
 
         <div className="relative">
@@ -188,6 +232,12 @@ export function EditProductModal({
             type="text"
             value={sku}
             onChange={(e) => setSku(e.target.value)}
+            maxLength={PRODUCT_TEXT_MAX.sku}
+            dir="ltr"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            error={serverErrors.sku}
             className="pe-12"
           />
           <button
@@ -215,6 +265,8 @@ export function EditProductModal({
             type="text"
             value={supplier}
             onChange={(e) => setSupplier(e.target.value)}
+            maxLength={PRODUCT_TEXT_MAX.supplier}
+            error={serverErrors.supplier}
           />
         )}
 
@@ -223,6 +275,8 @@ export function EditProductModal({
           type="text"
           value={location}
           onChange={(e) => setLocation(e.target.value)}
+          maxLength={PRODUCT_TEXT_MAX.location}
+          error={serverErrors.location}
         />
 
         <Input
@@ -231,13 +285,14 @@ export function EditProductModal({
           value={tags}
           onChange={(e) => setTags(e.target.value)}
           placeholder={t.fields.tagsPlaceholder}
+          error={tagError}
         />
 
         <div className="flex gap-3 pt-4">
           <Button variant="ghost" onClick={onClose} className="flex-1">
             {dict.app.common.cancel}
           </Button>
-          <Button onClick={handleSave} loading={loading} className="flex-1">
+          <Button onClick={handleSave} loading={loading} disabled={loading} className="flex-1">
             {t.save}
           </Button>
         </div>
@@ -247,7 +302,7 @@ export function EditProductModal({
         isOpen={scannerOpen}
         onClose={() => setScannerOpen(false)}
         onDetected={(code) => {
-          setSku(code);
+          setSku(code.slice(0, PRODUCT_TEXT_MAX.sku));
           setScannerOpen(false);
         }}
       />

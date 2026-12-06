@@ -1,5 +1,6 @@
 "use client";
 
+import { numberInputAttrs, sanitizeNumberField, type NumberFieldSpec } from "@/lib/forms/number-field";
 import { useEffect, useMemo } from "react";
 import Link from "next/link";
 import { isValidIpaLink } from "@matgary/domain/collections/ipa";
@@ -25,6 +26,9 @@ import {
   type TransferIssue,
   type TransferWarningCode,
 } from "./rules";
+
+/** Split-part amount (cart collectionParts[].amount: > 0, ≤ 10,000,000). */
+const PART_AMOUNT_SPEC: NumberFieldSpec = { kind: "money", max: 10_000_000 };
 
 const ERROR_KEY: Record<TransferErrorCode, string> = {
   account_required: "accountRequired",
@@ -278,13 +282,11 @@ export function TransferPanel({
                     <span className="block text-[11px] text-text-secondary mb-0.5">{t.partAmount}</span>
                     <input
                       data-testid={`pos-collection-part-${n}-amount`}
-                      type="number"
-                      step="0.01"
-                      min={0}
-                      inputMode="decimal"
-                      dir="ltr"
+                      // Text + decimal keypad: a number-type input drops Arabic
+                      // digits. validateTransfer parses with the shared rules.
+                      {...numberInputAttrs(PART_AMOUNT_SPEC)}
                       value={p.amount}
-                      onChange={(e) => setPart({ amount: e.target.value })}
+                      onChange={(e) => setPart({ amount: sanitizeNumberField(e.target.value, PART_AMOUNT_SPEC) })}
                       className={inputCls}
                     />
                   </label>

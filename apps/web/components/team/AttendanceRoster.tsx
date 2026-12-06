@@ -16,6 +16,10 @@ import { Modal } from "@/components/ui/Modal";
 import { cn } from "@/lib/utils";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatTime } from "@/lib/i18n/format";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { validationText } from "@/lib/forms/messages";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+import { ATTENDANCE_NOTE_MAX } from "@/components/team/form-rules";
 import { MonthlyAttendance } from "./MonthlyAttendance";
 
 type Toast = { type: "success" | "error"; message: string };
@@ -101,7 +105,7 @@ export function AttendanceRoster({ onToast }: Props) {
       });
       const json = await res.json();
       if (!res.ok) {
-        onToast({ type: "error", message: json.error || t.toast.saveFailed });
+        onToast({ type: "error", message: apiErrorMessage(json, t.toast.saveFailed) });
         return;
       }
       onToast({
@@ -475,8 +479,19 @@ function EditEventForm({
   const [type, setType] = useState(event.type);
   const [note, setNote] = useState(event.note ?? "");
   const [busy, setBusy] = useState(false);
+  const [timeError, setTimeError] = useState<string | undefined>();
+  const lock = useSubmitLock();
+  const locale = useLocale();
 
-  const save = async () => {
+  const save = () => lock.run(doSave);
+  const doSave = async () => {
+    // A cleared time input used to become NaN:NaN → Invalid Date → a thrown
+    // RangeError from toISOString(); now it is an inline error.
+    if (!/^\d{2}:\d{2}$/.test(time)) {
+      setTimeError(validationText({ code: time ? "INVALID_DATE" : "REQUIRED" }, dict, locale));
+      return;
+    }
+    setTimeError(undefined);
     setBusy(true);
     try {
       const [h, m] = time.split(":").map(Number);
@@ -493,7 +508,7 @@ function EditEventForm({
       });
       const json = await res.json();
       if (!res.ok) {
-        onToast({ type: "error", message: json.error || t.saveFailed });
+        onToast({ type: "error", message: apiErrorMessage(json, t.saveFailed) });
         return;
       }
       onToast({ type: "success", message: t.saveSuccess });
@@ -528,11 +543,14 @@ function EditEventForm({
             type="time"
             value={time}
             onChange={(e) => setTime(e.target.value)}
+            error={timeError}
+            dir="ltr"
           />
         </div>
         <Input
           label={t.noteLabel}
           value={note}
+          maxLength={ATTENDANCE_NOTE_MAX}
           onChange={(e) => setNote(e.target.value)}
           placeholder={t.notePlaceholder}
         />
