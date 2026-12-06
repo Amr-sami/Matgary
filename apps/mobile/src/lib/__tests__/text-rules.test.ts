@@ -2,9 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { egyptMobileE164, optionalEmailError, optionalMobileError, textError } from "../text-rules.ts";
-import { localToday, toLocalIsoDay } from "../day.ts";
-import type { Translate } from "../number-field.ts";
+import { egyptMobileE164, optionalEmailError, optionalMobileError, textError } from "../text-rules";
+import { localToday, toLocalIsoDay } from "../day";
+import type { Translate } from "../number-field";
 
 const t: Translate = (path, vars) =>
   path.startsWith("common.validation.") ? `${path.slice(18)}${vars?.max ? ":" + vars.max : ""}${vars?.min ? ":" + vars.min : ""}` : path;

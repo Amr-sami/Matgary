@@ -15,7 +15,7 @@ import {
   sanitizeNumberField,
   validationIssueText,
   type Translate,
-} from "../number-field.ts";
+} from "../number-field";
 
 /** A translator that echoes key + vars, like the real one for unknown keys. */
 const KNOWN = new Set([

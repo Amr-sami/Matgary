@@ -8,8 +8,8 @@ import assert from "node:assert/strict";
 
 import { ApiClient, ApiError, readValidationFields, type AuthTokens, type TokenStore } from "@matgary/api-client";
 
-import { fieldErrorsFromServer, validationErrorText } from "../../lib/server-validation.ts";
-import type { Translate } from "../../lib/number-field.ts";
+import { fieldErrorsFromServer, validationErrorText } from "../../lib/server-validation";
+import type { Translate } from "../../lib/number-field";
 
 const t: Translate = (path, vars) => {
   if (!path.startsWith("common.validation.")) return path;
