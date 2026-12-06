@@ -10,11 +10,17 @@ import { users, tenantMembers, shopSettings, tenants, branches } from "./db/sche
 import { authConfig } from "./auth.config";
 import type { Permission } from "./permissions";
 import { logActivity } from "./repo/activity";
-import { cacheRemember } from "./cache";
-import { bustUserContextCache, userContextKey } from "./session-revocation";
+import { cacheDel, cacheGet, cacheSet } from "./cache";
+import {
+  bustUserContextCache,
+  userContextBustKey,
+  userContextKey,
+} from "./session-revocation";
 import { reserveLoginAttempt, reserveTotpAttempt } from "./auth-throttle";
 import { isLegacyTotpSecret, openTotpSecret, sealTotpSecret } from "./totp-secret";
-import { findRecoveryCodeIndex, verifyTotp } from "./totp";
+import { findRecoveryCodeIndex } from "./totp";
+import { verifyTotpOnce } from "./totp-replay";
+import { isDemoTemplateMember } from "./auth-demo-template";
 import { logger } from "./logger";
 import { UNKNOWN_IP, clientIp } from "@/lib/request-ip";
 
@@ -184,7 +190,12 @@ async function loadTenantContext(userId: string): Promise<UserContext> {
   // Cache the resolved context for ~1 min. The JWT callback runs on every
   // page load, so without this we hit 4 tables per request. Callers that
   // mutate any of these fields invoke bustUserContextCache(userId).
-  return cacheRemember(userContextKey(userId), USER_CONTEXT_TTL_SEC, async () => {
+  //
+  // SEC-14 — refill race: the result is cached only if no bust happened
+  // since this load STARTED (bustUserContextCache leaves a stamp), so a load
+  // that read the DB just before a revocation cannot put the pre-revocation
+  // bundle back for 60 s.
+  return rememberUnlessBusted(userId, async () => {
     // Pre-tenant: tenant_members is readable only for THIS user's rows
     // (app.user_id scope, migration 0088). users carries no RLS.
     const [membership] = await withUserScope(userId, (tx) =>
@@ -300,6 +311,26 @@ async function loadTenantContext(userId: string): Promise<UserContext> {
       isDemo,
     };
   });
+}
+
+async function rememberUnlessBusted(
+  userId: string,
+  loader: () => Promise<UserContext>,
+): Promise<UserContext> {
+  const key = userContextKey(userId);
+  const hit = await cacheGet<UserContext>(key);
+  if (hit !== null) return hit;
+  const startedAt = Date.now();
+  const value = await loader();
+  const bustedAt = await cacheGet<number>(userContextBustKey(userId));
+  if (typeof bustedAt === "number" && bustedAt >= startedAt) return value;
+  await cacheSet(key, value, USER_CONTEXT_TTL_SEC);
+  // A bust that landed between the check and the write: undo the write.
+  const bustedAfter = await cacheGet<number>(userContextBustKey(userId));
+  if (typeof bustedAfter === "number" && bustedAfter >= startedAt) {
+    await cacheDel(key);
+  }
+  return value;
 }
 
 // Defer-imported wrapper — we can't `import { ensureSubscription }` at the
@@ -467,6 +498,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         );
         if (!user || !user.passwordHash || !ok) return null;
 
+        // M-6 — the demo template is a data source, never a session. Same
+        // generic failure as a wrong password; the attempt stays spent.
+        if (await isDemoTemplateMember(user.id)) {
+          logger.warn({ event: "auth.demo_template_login_refused", userId: user.id });
+          return null;
+        }
+
         // ── 2FA gate ──────────────────────────────────────────────────
         // If the user has TOTP enrolled, the password is necessary but not
         // sufficient. The login form pre-checks via /api/auth/2fa-needed and
@@ -478,7 +516,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           // Per-user second-factor budget, reserved before the check.
           const totpAttempt = await reserveTotpAttempt(user.id);
           if (!totpAttempt.ok) return null;
-          const passed = verifyTotp(supplied, openTotpSecret(user.totpSecret));
+          // L-A2 — the code's time step is consumed: no replay within the window.
+          const passed = await verifyTotpOnce(`user:${user.id}`, supplied, openTotpSecret(user.totpSecret));
           if (!passed) {
             // Could be a recovery code; try that path.
             const hashes = (user.recoveryCodesHash ?? []) as string[];

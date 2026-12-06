@@ -93,24 +93,37 @@ export function verifyTotp(
   secret: string,
   nowSec: number = Math.floor(Date.now() / 1000),
 ): boolean {
+  return matchTotpStep(token, secret, nowSec) !== null;
+}
+
+/**
+ * The RFC 6238 time step (counter) `token` is valid for, within the ±1 step
+ * window, or null. Callers that ACCEPT a code record this step so the same
+ * code cannot be replayed (L-A2, lib/totp-replay.ts).
+ */
+export function matchTotpStep(
+  token: string,
+  secret: string,
+  nowSec: number = Math.floor(Date.now() / 1000),
+): number | null {
   // Input-validation pass: Arabic-Indic / Persian digits (an Arabic keypad)
   // fold to ASCII; spaces, dashes and bidi marks are dropped. Letters are not,
   // so the 6-digit check below still rejects them.
   const stripped = normalizeNumberText(token).replace(/[-+]/g, "");
-  if (!/^\d{6}$/.test(stripped)) return false;
+  if (!/^\d{6}$/.test(stripped)) return null;
   let secretBuf: Buffer;
   try {
     secretBuf = base32Decode(secret);
   } catch {
-    return false;
+    return null;
   }
   const step = Math.floor(nowSec / PERIOD_SECONDS);
   for (let off = -WINDOW_TOLERANCE; off <= WINDOW_TOLERANCE; off++) {
     const ctr = step + off;
     if (ctr < 0) continue; // negative counters don't exist in real TOTP timing
-    if (hotp(secretBuf, ctr) === stripped) return true;
+    if (hotp(secretBuf, ctr) === stripped) return ctr;
   }
-  return false;
+  return null;
 }
 
 export interface RecoveryCodePair {

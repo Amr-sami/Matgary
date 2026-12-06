@@ -14,6 +14,15 @@ regex = '''(?i)(?:apiTokenInstance|greenApiToken|token)["'\s]*[:=]\s*["'`]([0-9a
 secretGroup = 1
 keywords = ["token", "apitokeninstance", "greenapitoken"]
 
+# Seed scripts are NOT allowlisted (M-6): they run against production
+# databases, so a credential in one is a real credential.
+#
+# Test paths stay path-allowlisted here because gitleaks v8.21 (the pinned CI
+# image) cannot scope an allowlist to single built-in rules. They are still
+# scanned in the same CI job by scripts/secret-scan.mjs, which runs every rule
+# on test files and drops a generic hit only when the value itself is
+# self-describingly synthetic or a published test vector. Bumping the image to
+# a version with [[allowlists]] targetRules would let this list shrink too.
 [allowlist]
 description = "Fixtures, lockfiles and examples"
 paths = [
@@ -23,7 +32,6 @@ paths = [
   '''(^|/)tests?/.*''',
   '''(^|/)__tests__/.*''',
   '''\.(test|spec)\.[cm]?[jt]sx?$''',
-  '''^apps/web/scripts/seed-[^/]+\.ts$''',
   '''^scripts/secret-scan\.mjs$''',
 ]
 # Obvious placeholders anywhere.

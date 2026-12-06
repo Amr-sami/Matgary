@@ -19,6 +19,7 @@
 // whenever the trial's dashboard starts looking empty.
 
 import "dotenv/config";
+import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { eq, sql } from "drizzle-orm";
@@ -46,7 +47,29 @@ import { recordReturn, recordSale } from "@/lib/repo/operations";
 import { logActivity } from "@/lib/repo/activity";
 
 const TEMPLATE_EMAIL = "demo-template@matgary.local";
-const TEMPLATE_PASSWORD = "DemoTemplate!2026"; // never used; clones get their own throwaway pw
+// M-6 — the template owner never signs in (demo visitors get their own
+// throwaway user on a CLONE; lib/auth-demo-template.ts refuses any password
+// login to a template tenant). Its password is therefore random and
+// discarded on every run: no value is committed, and re-running the seed
+// replaces whatever hash a deployed DB holds (including the value that used
+// to be committed here) and signs out any session it had.
+//
+// DEMO_TEMPLATE_OWNER_PASSWORD may set a known value for LOCAL inspection
+// only (≥ 16 chars); it is refused when NODE_ENV=production.
+function resolveTemplatePassword(): string {
+  const fromEnv = process.env.DEMO_TEMPLATE_OWNER_PASSWORD;
+  if (fromEnv) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error(
+        "DEMO_TEMPLATE_OWNER_PASSWORD must not be set in production: the demo template owner has no usable password.",
+      );
+    }
+    if (fromEnv.length < 16) throw new Error("DEMO_TEMPLATE_OWNER_PASSWORD must be at least 16 characters.");
+    return fromEnv;
+  }
+  return randomBytes(32).toString("base64url");
+}
+const TEMPLATE_PASSWORD = resolveTemplatePassword();
 const TEMPLATE_STORE_NAME = "متجر التجربة";
 const TEMPLATE_STORE_SLUG = "demo-template";
 
@@ -196,6 +219,18 @@ async function findOrCreateTemplate(): Promise<{
       .where(eq(users.email, TEMPLATE_EMAIL))
       .limit(1);
     let userId = u?.id;
+    if (userId) {
+      // Rotate on every run (see resolveTemplatePassword) and revoke sessions.
+      await db
+        .update(users)
+        .set({
+          passwordHash: await bcrypt.hash(TEMPLATE_PASSWORD, 12),
+          tokenVersion: sql`${users.tokenVersion} + 1`,
+        })
+        .where(eq(users.id, userId));
+      await db.execute(sql`DELETE FROM auth_devices WHERE user_id = ${userId}`);
+      await db.execute(sql`DELETE FROM sessions WHERE user_id = ${userId}`);
+    }
     if (!userId) {
       const passwordHash = await bcrypt.hash(TEMPLATE_PASSWORD, 12);
       const [created] = await db
@@ -230,7 +265,8 @@ async function findOrCreateTemplate(): Promise<{
       .values({ email: TEMPLATE_EMAIL, name: "Demo Owner", passwordHash })
       .onConflictDoUpdate({
         target: users.email,
-        set: { name: "Demo Owner" },
+        // M-6 — an existing row gets the fresh random hash too.
+        set: { name: "Demo Owner", passwordHash, tokenVersion: sql`${users.tokenVersion} + 1` },
       })
       .returning({ id: users.id });
     const [t] = await tx

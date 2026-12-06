@@ -563,3 +563,97 @@ describe("AI preview_add_payroll_adjustment", () => {
     }
   });
 });
+
+/* ─────────── L-A1: no self-compensation for a non-owner ─────────── */
+
+describe("L-A1 — a manage_payroll non-owner cannot set their own compensation", () => {
+  function managerCtx(t: { tenantId: string }, userId: string): AgentContext {
+    return {
+      tenantId: t.tenantId,
+      userId,
+      branchId: null,
+      role: "staff",
+      permissions: ["manage_payroll"],
+      locale: "en",
+    } as AgentContext;
+  }
+
+  it("preview refuses CANNOT_SET_OWN_COMPENSATION (and the bonus-toggle twin)", async () => {
+    const res = await executeTool(
+      managerCtx(tenantA, staffA.userId),
+      "preview_update_compensation",
+      JSON.stringify({ employeeId: staffA.userId, payType: "fixed", baseSalaryMonthly: 99999 }),
+    );
+    expect(res.ok).toBe(false);
+    expect((res as { error: string }).error).toBe("CANNOT_SET_OWN_COMPENSATION");
+    const toggle = await executeTool(
+      managerCtx(tenantA, staffA.userId),
+      "preview_toggle_bonus_eligibility",
+      JSON.stringify({ employeeId: staffA.userId, bonusEligible: true }),
+    );
+    expect(toggle.ok).toBe(false);
+    expect((toggle as { error: string }).error).toBe("CANNOT_SET_OWN_COMPENSATION");
+  });
+
+  it("execution re-checks from the live role: a staged self-raise is refused, nothing written", async () => {
+    const { createPending } = await import("@/lib/ai/write/pending");
+    // A row staged by any path (e.g. while the caller was still owner, or a
+    // forged preview) — the executor alone must refuse it.
+    const tok = await createPending({
+      tenantId: tenantA.tenantId,
+      userId: staffA.userId,
+      branchId: null,
+      action: "payroll_update_compensation",
+      params: {
+        employeeId: staffA.userId,
+        payType: "fixed",
+        baseSalaryMonthly: 88888,
+        hourlyRate: null,
+        commissionRate: 0,
+        bonusEligible: false,
+        effectiveFrom: "2026-09-01T00:00:00Z",
+      },
+      preview: { employeeId: staffA.userId },
+    });
+    const res = await confirmAs(tenantA.tenantId, staffA.userId, tok.token, {
+      role: "staff",
+      permissions: ["manage_payroll"],
+    });
+    expect(res).toEqual({ ok: false, reason: "CANNOT_SET_OWN_COMPENSATION" });
+    const rows = await withTenant(tenantA.tenantId, (tx) =>
+      tx
+        .select()
+        .from(employeeCompensation)
+        .where(
+          and(
+            eq(employeeCompensation.tenantId, tenantA.tenantId),
+            eq(employeeCompensation.employeeId, staffA.userId),
+          ),
+        ),
+    );
+    expect(rows.some((r) => Number(r.baseSalaryMonthly) === 88888)).toBe(false);
+  });
+
+  it("the manager may still set a colleague's compensation; the owner may set their own", async () => {
+    const colleague = await addMember(tenantA.tenantId, "Colleague Payroll");
+    const forColleague = await executeTool(
+      managerCtx(tenantA, staffA.userId),
+      "preview_update_compensation",
+      JSON.stringify({ employeeId: colleague.userId, payType: "fixed", baseSalaryMonthly: 4000 }),
+    );
+    const t1 = extractToken(forColleague);
+    expect(
+      (await confirmAs(tenantA.tenantId, staffA.userId, t1, { role: "staff", permissions: ["manage_payroll"] })).ok,
+    ).toBe(true);
+
+    const own = await executeTool(
+      ownerCtx(tenantA),
+      "preview_update_compensation",
+      JSON.stringify({ employeeId: tenantA.userId, payType: "fixed", baseSalaryMonthly: 7000 }),
+    );
+    const t2 = extractToken(own);
+    expect(
+      (await confirmAs(tenantA.tenantId, tenantA.userId, t2, { role: "owner", permissions: ["manage_payroll"] })).ok,
+    ).toBe(true);
+  });
+});

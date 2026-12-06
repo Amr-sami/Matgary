@@ -69,14 +69,30 @@ const { issueTwoFactorChallenge, redeemTwoFactorChallenge } = await import("@/li
 const F = await import("./_auth-fixtures");
 const { sealTotpSecret } = await import("@/lib/totp-secret");
 const { wrongCode, totpCode } = await import("./_totp");
+const { wipeOwnRateLimitKeys } = await import("./_rl-cleanup");
 
 const SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
 let fx: Awaited<ReturnType<typeof F.makeTenant>>;
 let ADMIN_EMAIL = "";
+let ADMIN_ID = "";
 
 async function wipe(): Promise<void> {
-  const keys = await redis!.keys("matgary:*:rl:*");
-  if (keys.length) await redis!.del(...keys);
+  // Only this suite's own buckets (never other processes' state).
+  await wipeOwnRateLimitKeys([
+    fx?.slug,
+    fx?.ownerId,
+    fx?.tenantId,
+    ADMIN_EMAIL,
+    ADMIN_ID,
+    "t.burst:",
+    "t.fc:",
+    "t.fo:",
+    "victim@x.test",
+    ":10.77.",
+    ...["10.1.1.1", "10.1.1.2", "10.1.1.3", "10.2.2.2", "10.3.3.3", "10.4.4.4", "10.66.0.1", "10.9.9.9"].map(
+      (ip) => `:${ip}`,
+    ),
+  ]);
 }
 
 beforeAll(async () => {
@@ -88,6 +104,10 @@ beforeAll(async () => {
     INSERT INTO admins (email, password_hash, display_name, role, must_rotate)
     VALUES (${ADMIN_EMAIL}, ${hash}, 'Thr', 'ops_admin', false)
   `);
+  const [adm] = await F.rows<{ id: string }>(
+    adminDb().execute(sql`SELECT id::text AS id FROM admins WHERE email = ${ADMIN_EMAIL}`),
+  );
+  ADMIN_ID = adm.id;
 }, 60_000);
 
 afterAll(async () => {

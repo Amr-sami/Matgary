@@ -600,12 +600,19 @@
     {
       "idx": 85,
       "version": "7",
+      "when": 1796590000000,
+      "tag": "0086_admin_mfa_enrollment_codes",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
       "when": 1796595000000,
       "tag": "0087_sale_exception_kinds",
       "breakpoints": true
     },
     {
-      "idx": 86,
+      "idx": 87,
       "version": "7",
       "when": 1796596000000,
       "tag": "0088_pre_tenant_scopes",

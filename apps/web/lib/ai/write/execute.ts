@@ -70,6 +70,7 @@ import {
   type SupplierAccountPaymentMethod,
 } from "@/lib/repo/supplier-account-payment";
 import { createCompensation } from "@/lib/repo/payroll";
+import { getManagedMember } from "@/lib/repo/team";
 import { normalizeMonth } from "@/lib/payroll/engine";
 import { fetchOperationById } from "../operations/record";
 import { recordOperation } from "../operations/record";
@@ -2264,6 +2265,20 @@ async function execPayrollUpdateCompensation(ctx: ExecuteContext): Promise<Execu
       blocks: [{ kind: "text", text: trRow(row, "execute.invalidParams") }],
       debug: { action: row.action, reason: "INVALID_PARAMS" },
     };
+  }
+  // L-A1 — same rule as POST /api/team/[userId]/compensation: only the owner
+  // sets their own compensation. Decided HERE, at execution, from the actor's
+  // live membership (not the preview-time role): a manage_payroll staff
+  // member cannot raise their own salary through the assistant either.
+  if (employeeId === row.userId) {
+    const actor = await getManagedMember(row.tenantId, row.userId);
+    if (actor?.role !== "owner") {
+      return {
+        ok: false,
+        blocks: [{ kind: "text", text: "Payroll: CANNOT_SET_OWN_COMPENSATION. Only the owner can change their own compensation." }],
+        debug: { action: row.action, reason: "CANNOT_SET_OWN_COMPENSATION" },
+      };
+    }
   }
   const effective =
     typeof p.effectiveFrom === "string" ? new Date(p.effectiveFrom) : new Date();

@@ -15,9 +15,10 @@ import { legacyCodeValidationResponse } from "@/lib/api/validation-response";
 // POST   — register (or refresh) the caller's token. Idempotent: the same
 //          token twice just bumps `last_seen_at`. If the token already exists
 //          under ANOTHER user (shared tablet, staff signed out, owner signed
-//          in) the row is re-owned by the caller, because an Expo token
-//          identifies a physical install and the previous user no longer
-//          holds it. The write itself lives in lib/push/register.ts.
+//          in) the row is re-owned by the caller only from the SAME install
+//          and only once the previous holder no longer uses it there (signed
+//          out: token disabled or no live device session on that install —
+//          L-A3, migration 0086). The write lives in lib/push/register.ts.
 // DELETE — stop sending to one token. Idempotent and blind: unknown token,
 //          already-disabled token and a real disable all return 200.
 //

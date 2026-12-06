@@ -103,6 +103,9 @@ vi.mock("@/lib/cache", () => ({
   }),
 }));
 vi.mock("@/lib/redis", () => ({ redis: null, isCacheEnabled: () => true }));
+// The fake db answers every query with the one user row; the demo-template
+// guard (M-6, covered by demo-template-login.test.ts) is not under test here.
+vi.mock("@/lib/auth-demo-template", () => ({ isDemoTemplateMember: async () => false }));
 
 vi.mock("@/lib/ratelimit", () => ({
   rateLimit: vi.fn(async () => ({ ok: true, count: 0, resetAt: 0 })),

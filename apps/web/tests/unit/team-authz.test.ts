@@ -28,6 +28,7 @@ vi.mock("@auth/drizzle-adapter", () => ({ DrizzleAdapter: () => ({}) }));
 
 const { redis } = await import("@/lib/redis");
 const F = await import("./_auth-fixtures");
+const { wipeOwnRateLimitKeys } = await import("./_rl-cleanup");
 const memberRoute = await import("@/app/api/team/[userId]/route");
 const teamRoute = await import("@/app/api/team/route");
 const pwdRoute = await import("@/app/api/team/[userId]/password/route");
@@ -64,8 +65,13 @@ afterAll(async () => {
 }, 60_000);
 
 beforeEach(async () => {
-  const keys = await redis!.keys("matgary:*:rl:*");
-  if (keys.length) await redis!.del(...keys);
+  // Only this suite's own buckets (never other processes' state).
+  await wipeOwnRateLimitKeys([
+    fx.slug,
+    fx.tenantId,
+    fx.ownerId,
+    ...[manager, peerAdmin, cashier, payroll].map((s) => s?.userId),
+  ]);
 });
 
 function as(bearer: string, method: string) {
@@ -264,7 +270,17 @@ describe("SEC-28 — a push token cannot be taken over by another account", () =
     const [d] = await F.rows<{ install_id: string }>(
       (await import("@/lib/db")).withTenant(fx.tenantId, (tx) => tx.execute(sql`SELECT install_id FROM auth_devices WHERE id = ${owner.deviceId}`)),
     );
+    // The holder (owner.deviceId) is still signed in on that install.
     const sameInstall = await F.nativeSession(payroll.userId, d.install_id);
+    // L-A3 — not while the holder is still signed in there (the install id
+    // is client-chosen; a spoofed one must not take it over)…
+    expect((await register(sameInstall.bearer)).status).toBe(409);
+    expect((await tokenOwner()).user_id).toBe(fx.ownerId);
+    // …only once they signed out on that install.
+    await db.execute(sql`
+      UPDATE auth_devices SET revoked_at = now(), revoked_reason = 'logout'
+       WHERE user_id = ${fx.ownerId} AND install_id = ${d.install_id} AND revoked_at IS NULL
+    `);
     expect((await register(sameInstall.bearer)).status).toBe(200);
     expect((await tokenOwner()).user_id).toBe(payroll.userId);
   });

@@ -10,7 +10,7 @@ import {
   createSession,
 } from "@/lib/admin/session";
 import { gateAdminTotpAttempt, gateLoginAttempt } from "@/lib/admin/rate-limit";
-import { verifyTotp } from "@/lib/totp";
+import { verifyTotpOnce } from "@/lib/totp-replay";
 import { isLegacyTotpSecret, openTotpSecret, sealTotpSecret } from "@/lib/totp-secret";
 import { logAuditEvent } from "@/lib/admin/audit";
 import { clientIp } from "@/lib/request-ip";
@@ -129,7 +129,8 @@ export async function POST(req: NextRequest) {
     }
     const totpGate = await gateAdminTotpAttempt(admin.id);
     if (!totpGate.ok) return rateLimited(totpGate.retryAfterMs);
-    if (!verifyTotp(totp.replace(/\s+/g, ""), openTotpSecret(admin.totpSecret))) {
+    // L-A2 — the code's time step is consumed (no replay within ~90 s).
+    if (!(await verifyTotpOnce(`admin:${admin.id}`, totp.replace(/\s+/g, ""), openTotpSecret(admin.totpSecret)))) {
       await logAuditEvent({ adminId: admin.id, action: "auth.login.bad_totp", ip, userAgent: ua });
       return NextResponse.json({ error: "INVALID_TOTP" }, { status: 401 });
     }

@@ -8,6 +8,7 @@ import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { Toast } from "@/components/ui/Toast";
+import { adminMfaIssueStrings } from "@/lib/admin/mfa-strings";
 
 /** POST /api/admin/admins: email ≤ 200, displayName 1–80. */
 export const ADMIN_LIMITS = { email: 200, name: 80 } as const;
@@ -26,6 +27,8 @@ interface AdminRow {
   role: "super_admin" | "ops_admin" | "it_admin";
   disabled: boolean;
   mustRotate: boolean;
+  /** M-7 — has an authenticator. */
+  mfaEnrolled: boolean;
   lastLoginAt: string | null;
   lastPasswordChangeAt: string | null;
   createdAt: string;
@@ -37,6 +40,7 @@ export function AdminsClient({ currentAdminId }: { currentAdminId: string }) {
   const dict = useDictionary();
   const locale = useLocale();
   const t = dict.app.admin.adminMgmt;
+  const mfaT = adminMfaIssueStrings(locale);
   const dateLocale = locale === "ar" ? "ar-EG" : "en-US";
 
   const [rows, setRows] = useState<AdminRow[]>([]);
@@ -47,6 +51,9 @@ export function AdminsClient({ currentAdminId }: { currentAdminId: string }) {
   const [deleting, setDeleting] = useState<AdminRow | null>(null);
   const [tempPasswordInfo, setTempPasswordInfo] = useState<
     { email: string; password: string } | null
+  >(null);
+  const [issuedCode, setIssuedCode] = useState<
+    { email: string; code: string; expiresAt: string } | null
   >(null);
   const [toast, setToast] = useState<
     { type: "success" | "error"; message: string } | null
@@ -130,6 +137,18 @@ export function AdminsClient({ currentAdminId }: { currentAdminId: string }) {
     return true;
   };
 
+  // M-7 — one-time MFA setup code for an admin without an authenticator.
+  const onIssueMfaCode = async (row: AdminRow) => {
+    const res = await fetch(`/api/admin/admins/${row.id}/mfa-enrollment-code`, { method: "POST" });
+    const j = (await res.json().catch(() => ({}))) as { code?: string; expiresAt?: string; error?: string };
+    if (!res.ok || !j.code || !j.expiresAt) {
+      const msg = (j.error && mfaT.errors[j.error]) || t.toast.errorGeneric;
+      setToast({ type: "error", message: msg });
+      return;
+    }
+    setIssuedCode({ email: row.email, code: j.code, expiresAt: j.expiresAt });
+  };
+
   return (
     <div className="max-w-6xl mx-auto space-y-5">
       <header className="flex items-start justify-between gap-3">
@@ -176,6 +195,11 @@ export function AdminsClient({ currentAdminId }: { currentAdminId: string }) {
                       {r.mustRotate && (
                         <span className="block text-[10px] text-orange-700 mt-0.5">
                           ⚠ {t.mustRotateBadge}
+                        </span>
+                      )}
+                      {!r.mfaEnrolled && (
+                        <span className="block text-[10px] text-orange-700 mt-0.5">
+                          ⚠ {mfaT.notEnrolledBadge}
                         </span>
                       )}
                     </td>
@@ -231,6 +255,18 @@ export function AdminsClient({ currentAdminId }: { currentAdminId: string }) {
                       >
                         {t.rowActions.resetPassword}
                       </button>
+                      {!r.mfaEnrolled && !r.isCurrent && !r.disabled && (
+                        <>
+                          <span className="text-text-secondary">·</span>
+                          <button
+                            type="button"
+                            onClick={() => void onIssueMfaCode(r)}
+                            className="text-xs text-text-secondary hover:text-accent"
+                          >
+                            {mfaT.action}
+                          </button>
+                        </>
+                      )}
                       <span className="text-text-secondary">·</span>
                       <button
                         type="button"
@@ -344,6 +380,13 @@ export function AdminsClient({ currentAdminId }: { currentAdminId: string }) {
         info={tempPasswordInfo}
         t={t}
         onClose={() => setTempPasswordInfo(null)}
+      />
+
+      <MfaCodeModal
+        info={issuedCode}
+        t={mfaT}
+        dateLocale={dateLocale}
+        onClose={() => setIssuedCode(null)}
       />
 
       {toast && (
@@ -621,6 +664,54 @@ function TempPasswordModal({
         </div>
         <div className="flex justify-end pt-2 border-t border-border">
           <Button onClick={onClose}>{t.tempPasswordModal.done}</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function MfaCodeModal({
+  info,
+  t,
+  dateLocale,
+  onClose,
+}: {
+  info: { email: string; code: string; expiresAt: string } | null;
+  t: ReturnType<typeof adminMfaIssueStrings>;
+  dateLocale: string;
+  onClose: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  if (!info) return null;
+  return (
+    <Modal isOpen={!!info} onClose={onClose} title={t.title}>
+      <div className="space-y-3">
+        <p className="text-sm text-text-secondary" dir="auto">
+          {t.intro
+            .replace("{email}", info.email)
+            .replace("{time}", new Date(info.expiresAt).toLocaleString(dateLocale))}
+        </p>
+        <div className="flex items-center gap-2">
+          <code dir="ltr" className="flex-1 font-mono text-base bg-bg-main/50 rounded-lg px-3 py-2 select-all break-all">
+            {info.code}
+          </code>
+          <Button
+            variant="secondary"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(info.code);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1500);
+              } catch {
+                /* clipboard blocked — the code can still be selected */
+              }
+            }}
+          >
+            {copied ? t.copied : t.copy}
+          </Button>
+        </div>
+        <div className="flex justify-end pt-2 border-t border-border">
+          <Button onClick={onClose}>{t.done}</Button>
         </div>
       </div>
     </Modal>

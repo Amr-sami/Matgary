@@ -9,6 +9,7 @@ import { users } from "@/lib/db/schema";
 import { normalizeIdentifier, resolveTenantContext } from "@/lib/auth";
 import { reserveLoginAttempt } from "@/lib/auth-throttle";
 import { issueTwoFactorChallenge } from "@/lib/api/native-login";
+import { isDemoTemplateMember } from "@/lib/auth-demo-template";
 import { mintNativeSession } from "@/lib/api/native-session";
 import { clientIp } from "@/lib/request-ip";
 import { zText } from "@/lib/validation/schemas";
@@ -89,6 +90,11 @@ export async function POST(req: Request) {
   const ok = await bcrypt.compare(body.password, user?.passwordHash ?? DUMMY);
   if (!user || !ok) {
     // The reserved slots stay spent — this was a failed guess.
+    return NextResponse.json({ error: "INVALID_CREDENTIALS" }, { status: 401 });
+  }
+  // M-6 — nobody signs in to the demo TEMPLATE tenant (lib/auth-demo-template).
+  // Indistinguishable from a wrong password; the reserved slots stay spent.
+  if (await isDemoTemplateMember(user.id)) {
     return NextResponse.json({ error: "INVALID_CREDENTIALS" }, { status: 401 });
   }
   await attempt.release();
