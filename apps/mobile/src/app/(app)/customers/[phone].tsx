@@ -65,6 +65,9 @@ import {
   SkeletonText,
 } from "@/components/ui/skeleton";
 import { t } from "@/i18n";
+import { SETTLE_AMOUNT } from "@/lib/field-rules";
+import { NUMBER_TEXT_MAX, numberFieldError, parseNumberField, sanitizeNumberField } from "@/lib/number-field";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 
 /**
  * Doc 02 §1.1 row 6 — RECOMPOSE: ledger + wallet + tap-to-settle per invoice
@@ -198,6 +201,7 @@ export default function CustomerDetailScreen() {
 
   const [settleTarget, setSettleTarget] = useState<LedgerInvoice | null>(null);
 
+  const once = useSingleFlight();
   const settle = useMutation({
     mutationFn: (input: { invoice: LedgerInvoice; amount: number; method: Method; extras: SettleExtras; key: string }) =>
       catalog.settleCustomer(
@@ -322,13 +326,16 @@ export default function CustomerDetailScreen() {
   });
 
   // Partial-pay derived values — depend on `ledger`, so computed here.
-  const partialTyped = Number(partialAmount.replace(/[^\d.]/g, "")) || 0;
+  // Shared parser: the old [^\d.] strip turned Arabic digits into 0.
+  const partialR = parseNumberField(partialAmount, SETTLE_AMOUNT);
+  const partialTyped = partialR.ok ? (partialR.value ?? 0) : 0;
   const partialMax = ledger?.outstandingBalance ?? 0;
   const partialResolved = Math.max(0, Math.min(partialTyped, partialMax));
   const partialOverpay = partialTyped > partialMax && partialMax > 0;
   const submitPartial = () => {
     if (!partialKeyRef.current || partialResolved <= 0) return;
-    partialPay.mutate({ amount: partialResolved, method: partialMethod, key: partialKeyRef.current });
+    const key = partialKeyRef.current;
+    void once(() => partialPay.mutateAsync({ amount: partialResolved, method: partialMethod, key }));
   };
   const unpaid = useMemo(() => ledger?.invoices.filter((i) => !i.isPaid) ?? [], [ledger]);
   const oldestUnpaid = useMemo(() => {
@@ -770,7 +777,8 @@ export default function CustomerDetailScreen() {
         }}
         onSubmit={(amount, method, extras, key) => {
           if (!settleTarget) return;
-          settle.mutate({ invoice: settleTarget, amount, method, extras, key });
+          const invoice = settleTarget;
+          void once(() => settle.mutateAsync({ invoice, amount, method, extras, key }));
         }}
       />
 
@@ -802,8 +810,12 @@ export default function CustomerDetailScreen() {
         <Field
           label={t("app.customers.settle.amountLabel")}
           value={partialAmount}
-          onChangeText={setPartialAmount}
+          onChangeText={(v) => setPartialAmount(sanitizeNumberField(v, SETTLE_AMOUNT))}
           keyboardType="decimal-pad"
+          maxLength={NUMBER_TEXT_MAX}
+          autoCorrect={false}
+          ltr
+          error={partialAmount.trim() ? numberFieldError(partialR, t) : null}
           editable={!partialPay.isPending}
           testID="partial-pay-amount"
         />
@@ -824,7 +836,7 @@ export default function CustomerDetailScreen() {
         testID="mark-all-confirm"
         primaryAction={{
           label: t("app.common.confirm"),
-          onPress: () => markAll.mutate(),
+          onPress: () => void once(() => markAll.mutateAsync()),
           loading: markAll.isPending,
           testID: "mark-all-confirm-submit",
         }}
@@ -897,7 +909,8 @@ function SettleSheet({
   }, [invoice]);
 
   const balance = invoice?.balance ?? 0;
-  const typed = Number(amountInput.replace(/[^\d.]/g, "")) || 0;
+  const amountR = parseNumberField(amountInput, SETTLE_AMOUNT);
+  const typed = amountR.ok ? (amountR.value ?? 0) : 0;
   const amount = Math.max(0, Math.min(typed, balance));
   const wouldOverpay = typed > balance;
 
@@ -942,7 +955,7 @@ function SettleSheet({
         label: `${t("app.customers.settle.submit")} · ${money(amount)}`,
         onPress: submit,
         loading: busy,
-        disabled: amount <= 0 || !validation.ok,
+        disabled: amount <= 0 || !amountR.ok || !validation.ok,
         testID: "settle-submit",
       }}
       secondaryAction={{ label: t("app.common.cancel"), onPress: onClose, disabled: busy }}
@@ -963,8 +976,12 @@ function SettleSheet({
       <Field
         label={t("app.customers.settle.amountLabel")}
         value={amountInput}
-        onChangeText={setAmountInput}
+        onChangeText={(v) => setAmountInput(sanitizeNumberField(v, SETTLE_AMOUNT))}
         keyboardType="decimal-pad"
+        maxLength={NUMBER_TEXT_MAX}
+        autoCorrect={false}
+        ltr
+        error={amountInput.trim() ? numberFieldError(amountR, t) : null}
         editable={!busy}
         testID="settle-amount"
       />

@@ -52,3 +52,43 @@ export function paidNowRules(total: number): NumberFieldRules {
 
 /** POST /api/returns/batch `reason max500`. */
 export const RETURN_REASON_MAX = 500;
+
+// ---- Customer settle / partial pay (POST /api/sales/settle) ----
+/**
+ * `amount positive max 10_000_000`. The sheets keep their explicit,
+ * announced clamp to the balance ("we won't credit the excess").
+ */
+export const SETTLE_AMOUNT: NumberFieldRules = { kind: "money", max: 10_000_000 };
+
+// ---- Suppliers (POST/PATCH /api/suppliers) — phone stays free text (rule 14) ----
+export const SUPPLIER = {
+  NAME_MAX: 120,
+  PHONE_MAX: 40,
+  EMAIL_MAX: 120,
+  ADDRESS_MAX: 255,
+  NOTES_MAX: 2000,
+} as const;
+
+// ---- Expenses (POST /api/expenses: title 1–200, amount min 0, note ≤ 500) ----
+export const EXPENSE = {
+  TITLE_MAX: 200,
+  NOTE_MAX: 500,
+  REFERENCE_MAX: 80,
+  DESCRIPTION_MAX: 500,
+  /**
+   * stricter (kept): the server accepts 0; the mobile expense / supplier-pay
+   * / money-movement sheets already required > 0 — undefined rule 6.
+   */
+  amount: { kind: "money", min: 0.01 } as NumberFieldRules,
+} as const;
+
+// ---- Purchase orders (POST /api/purchase-orders) ----
+export const PURCHASE = {
+  LINE_NAME_MAX: 200,
+  NOTES_MAX: 2000,
+  /** Server `quantity int min1` (DB CHECK > 0) — adopted (client allowed 0). */
+  quantity: { kind: "integer", min: 1 } as NumberFieldRules,
+  /** `unitCost min0`, numeric(14,2). */
+  unitCost: { kind: "money" } as NumberFieldRules,
+} as const;
+
