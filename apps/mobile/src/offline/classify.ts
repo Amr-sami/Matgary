@@ -22,6 +22,18 @@ export type Outcome =
   | { kind: "retryable-server"; delayMs: number; rateLimited?: boolean }
   /** Session, billing wall, or TOTP. Leave the row queued and stop draining. */
   | { kind: "auth-wait" }
+  /**
+   * Second review M-4: the server refused the sale for a PERMISSION the
+   * person who rang it does not hold (price override, backdate past 72 h,
+   * oversell, or a plain 403). The goods already left the store, so the row
+   * is never dropped: it is kept as `failed` with the server's code, the
+   * queue screen says "held for review — needs <permission>", and it can be
+   * re-sent (same Idempotency-Key; the server caches only 2xx) by someone
+   * who holds the permission or after the owner grants it, or discarded
+   * explicitly (with its audit copy). The server also logs the refusal to
+   * the owner's activity feed (`sale.replay_held`).
+   */
+  | { kind: "held-for-review"; code: string; message: string }
   /** A 4xx that a retry cannot fix. Keep the row as `failed` for a human. */
   | {
       kind: "terminal-failure";
@@ -46,6 +58,13 @@ export const USER_ACTIONABLE_CODES: ReadonlySet<string> = new Set([
   "PRODUCT_NOT_FOUND",
   "PRODUCT_WRONG_BRANCH",
   "BRANCH_MISMATCH",
+]);
+
+/** 403 refusals that need a permission, not a correction (M-4). */
+export const PERMISSION_HOLD_CODES: ReadonlySet<string> = new Set([
+  "PRICE_OVERRIDE_FORBIDDEN",
+  "BACKDATE_FORBIDDEN",
+  "OVERSELL_FORBIDDEN",
 ]);
 
 /** 409 codes that mean "already recorded under this idempotency key". */
@@ -133,8 +152,15 @@ export function classifyOutcome(
     case "validation":
       return terminal(err, err.code != null && USER_ACTIONABLE_CODES.has(err.code));
 
-    case "notFound":
     case "forbidden":
+      // M-4: held for review, never terminal-and-forgotten.
+      return {
+        kind: "held-for-review",
+        code: err.code && PERMISSION_HOLD_CODES.has(err.code) ? err.code : err.code ?? "forbidden",
+        message: err.message,
+      };
+
+    case "notFound":
       return terminal(err, false);
   }
 }

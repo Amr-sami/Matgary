@@ -83,9 +83,21 @@ test("validation: stock/product/branch codes are actionable, the rest are not", 
   assert.equal(bad.kind === "terminal-failure" && bad.actionable, false);
 });
 
-test("forbidden and notFound are terminal, not actionable", () => {
-  assert.equal(classifyOutcome(err({ kind: "forbidden", status: 403 }), 1).kind, "terminal-failure");
+test("notFound is terminal, not actionable", () => {
   assert.equal(classifyOutcome(err({ kind: "notFound", status: 404 }), 1).kind, "terminal-failure");
+});
+
+// Second review M-4: a replay refused for a missing permission is held for
+// review with the server's code — never a silent terminal drop.
+test("permission refusals are held for review with the server's code", () => {
+  for (const code of ["PRICE_OVERRIDE_FORBIDDEN", "BACKDATE_FORBIDDEN", "OVERSELL_FORBIDDEN"]) {
+    const o = classifyOutcome(err({ kind: "forbidden", status: 403, code }), 1);
+    assert.equal(o.kind, "held-for-review");
+    assert.equal(o.kind === "held-for-review" && o.code, code);
+  }
+  const plain = classifyOutcome(err({ kind: "forbidden", status: 403 }), 1);
+  assert.equal(plain.kind, "held-for-review");
+  assert.equal(plain.kind === "held-for-review" && plain.code, "forbidden");
 });
 
 test("backoff doubles from 1s and never exceeds the 5-minute cap", () => {
