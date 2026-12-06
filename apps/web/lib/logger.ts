@@ -48,21 +48,74 @@ function asJson(): boolean {
 // fields we *want* sanitised either match by name or are already objects
 // we don't want bleeding into log output (Buffers, Errors-with-stacks,
 // big jsonb blobs from raw_metadata).
-const SENSITIVE_KEYS = new Set([
-  "accessToken",
-  "access_token",
-  "token",
-  "appSecret",
-  "app_secret",
-  "client_secret",
-  "secret",
-  "Authorization",
-  "authorization",
-  "password",
-  "passwordHash",
-  "rawMetadata",
-  "raw_metadata",
-]);
+const SENSITIVE_KEYS = new Set(
+  [
+    "accessToken",
+    "access_token",
+    "token",
+    "appSecret",
+    "app_secret",
+    "client_secret",
+    "secret",
+    "Authorization",
+    "authorization",
+    "password",
+    "passwordHash",
+    "rawMetadata",
+    "raw_metadata",
+    // Informational audit item: keys the original list missed.
+    "refreshToken",
+    "idToken",
+    "pushToken",
+    "expoPushToken",
+    "apiKey",
+    "x-api-key",
+    "privateKey",
+    "cookie",
+    "set-cookie",
+    "otp",
+    "otpCode",
+    "totp",
+    "totpSecret",
+    "recoveryCodes",
+    "verificationCode",
+    "resetCode",
+    "code_verifier",
+    "hmac",
+    "signature",
+    "nationalId",
+    "nationalIdNumber",
+    "idNumber",
+    "iban",
+    "cardNumber",
+    "pan",
+    "cvv",
+    "pin",
+  ].map(normaliseKey),
+);
+
+/** Case / separator-insensitive key form: "X-Api-Key" → "xapikey". */
+function normaliseKey(k: string): string {
+  return k.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/** "redact" for secrets / identifiers, "phone" for phone numbers (last 4
+ *  digits kept, per the header comment), null otherwise. Suffix rules catch
+ *  `greenApiToken`, `whatsappCloudToken`, `cronSecret`, `newPassword`… while
+ *  leaving counters such as `inputTokens` / `tokenCount` alone. */
+function sensitivity(key: string): "redact" | "phone" | null {
+  const n = normaliseKey(key);
+  if (SENSITIVE_KEYS.has(n)) return "redact";
+  if (/(token|secret|password|passwd|apikey|privatekey|otp|sessionid)$/.test(n)) return "redact";
+  if (/(phone|msisdn|mobile)(number|e164)?$/.test(n)) return "phone";
+  return null;
+}
+
+function maskPhone(v: unknown): unknown {
+  if (typeof v !== "string") return v;
+  const digits = v.replace(/\D/g, "");
+  return digits.length > 4 ? `***${digits.slice(-4)}` : "***";
+}
 
 function sanitiseValue(v: unknown, depth = 0): unknown {
   if (depth > 4) return "[depth]";
@@ -71,7 +124,9 @@ function sanitiseValue(v: unknown, depth = 0): unknown {
     return v;
   }
   if (v instanceof Error) {
-    return { name: v.name, message: v.message };
+    // drizzle's "Failed query: … params: …" carries bound customer values.
+    const p = v.message.search(/\bparams:/);
+    return { name: v.name, message: p >= 0 ? `${v.message.slice(0, p)}params: [redacted]` : v.message };
   }
   if (Array.isArray(v)) {
     return v.slice(0, 20).map((x) => sanitiseValue(x, depth + 1));
@@ -79,8 +134,19 @@ function sanitiseValue(v: unknown, depth = 0): unknown {
   if (typeof v === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-      if (SENSITIVE_KEYS.has(k)) {
-        out[k] = typeof val === "string" && val.length > 0 ? "[redacted]" : null;
+      const kind = sensitivity(k);
+      if (kind === "redact") {
+        // Numbers / booleans (e.g. hasToken: true) carry no secret.
+        out[k] =
+          val == null || typeof val === "number" || typeof val === "boolean"
+            ? val
+            : typeof val === "string" && val.length === 0
+              ? null
+              : "[redacted]";
+        continue;
+      }
+      if (kind === "phone") {
+        out[k] = maskPhone(val);
         continue;
       }
       out[k] = sanitiseValue(val, depth + 1);
@@ -89,6 +155,9 @@ function sanitiseValue(v: unknown, depth = 0): unknown {
   }
   return String(v);
 }
+
+/** Test seam: the sanitiser applied to every log line. */
+export const __sanitiseForTests = (v: unknown) => sanitiseValue(v);
 
 export interface LogFields {
   event: string;
