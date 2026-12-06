@@ -26,6 +26,7 @@ import { DollarSign, ShoppingCart, RotateCcw } from "@/lib/icons";
 import type { Sale } from "@/lib/types";
 import { formatCurrency } from "@/lib/i18n/format";
 import type { Locale } from "@/lib/i18n/config";
+import { localDateString } from "@/lib/forms/dates";
 
 export interface ReportsPageBodyProps {
   locale: Locale;
@@ -73,9 +74,11 @@ export function ReportsPageBody({ locale, strings }: ReportsPageBodyProps) {
     } else {
       ({ start, end } = getThisMonthRange());
     }
+    // Local calendar days (the UTC day started this range on yesterday's
+    // date between 00:00 and 02:00/03:00 Cairo time).
     setDateRange({
-      start: start.toISOString().split("T")[0],
-      end: end.toISOString().split("T")[0],
+      start: localDateString(start),
+      end: localDateString(end),
     });
   }, [searchParams]);
 

@@ -8,6 +8,16 @@ import { addExpense } from "@/lib/api/expenses";
 import type { ExpenseCategory } from "@/lib/types";
 import { Wallet, Plus } from "@/lib/icons";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { NumberInput } from "../ui/NumberInput";
+import { parseNumberField, type NumberFieldSpec } from "@/lib/forms/number-field";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+
+/** Legacy expense form: the client already refused 0 (`!amount`) — kept
+ *  (stricter than POST /api/expenses `amount min(0)`, decision 5). */
+const AMOUNT_SPEC: NumberFieldSpec = { kind: "money", min: 0.01 };
+/** POST /api/expenses: title 1–200, note ≤ 500. */
+const TITLE_MAX = 200;
+const NOTE_MAX = 500;
 
 interface ExpenseFormProps {
   onSuccess: () => void;
@@ -28,42 +38,47 @@ export function ExpenseForm({ onSuccess }: ExpenseFormProps) {
   const t = dict.app.expenses.form;
   const categoryLabels = dict.app.catalog.expenseCategory;
   const [title, setTitle] = useState("");
-  const [amount, setAmount] = useState<number | "">("");
+  const [amount, setAmount] = useState("");
   const [category, setCategory] = useState<ExpenseCategory>("other");
   const [supplierId, setSupplierId] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurrencePeriod, setRecurrencePeriod] = useState<"monthly" | "weekly">("monthly");
-  const [loading, setLoading] = useState(false);
+  const { pending: loading, run } = useSubmitLock();
+  const [tried, setTried] = useState(false);
+  const parsed = parseNumberField(amount, AMOUNT_SPEC);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title || !amount) return;
+    setTried(true);
+    if (!title.trim() || !parsed.ok) return;
+    const value = parsed.value as number;
 
-    setLoading(true);
-    try {
-      await addExpense({
-        title,
-        amount: Number(amount),
-        category,
-        supplierId: supplierId,
-        isRecurring,
-        recurrencePeriod: isRecurring ? recurrencePeriod : null,
-        note: note || undefined,
-      });
-      setTitle("");
-      setAmount("");
-      setCategory("other");
-      setSupplierId(null);
-      setIsRecurring(false);
-      setRecurrencePeriod("monthly");
-      setNote("");
-      onSuccess();
-    } catch (error: any) {
-      alert(error.message);
-    } finally {
-      setLoading(false);
-    }
+    void run(async () => {
+      try {
+        await addExpense({
+          title: title.trim(),
+          amount: value,
+          category,
+          supplierId: supplierId,
+          isRecurring,
+          recurrencePeriod: isRecurring ? recurrencePeriod : null,
+          note: note || undefined,
+        });
+        setTitle("");
+        setAmount("");
+        setCategory("other");
+        setSupplierId(null);
+        setIsRecurring(false);
+        setRecurrencePeriod("monthly");
+        setNote("");
+        setTried(false);
+        onSuccess();
+      } catch (error) {
+        // ApiError: the server's localised message for VALIDATION_ERROR.
+        alert(error instanceof Error ? error.message : String(error));
+      }
+    });
   };
 
   return (
@@ -78,16 +93,19 @@ export function ExpenseForm({ onSuccess }: ExpenseFormProps) {
           label={t.titleLabel}
           placeholder={t.titlePlaceholder}
           value={title}
+          maxLength={TITLE_MAX}
           onChange={(e) => setTitle(e.target.value)}
           required
         />
 
-        <Input
+        <NumberInput
+          id="expense-amount"
           label={t.amountLabel}
-          type="number"
+          spec={AMOUNT_SPEC}
           placeholder={t.amountPlaceholder}
           value={amount}
-          onChange={(e) => setAmount(e.target.value === "" ? "" : Number(e.target.value))}
+          onValueChange={setAmount}
+          showError={tried}
           required
         />
 
@@ -169,6 +187,7 @@ export function ExpenseForm({ onSuccess }: ExpenseFormProps) {
           label={t.noteLabel}
           placeholder={t.notePlaceholder}
           value={note}
+          maxLength={NOTE_MAX}
           onChange={(e) => setNote(e.target.value)}
         />
 

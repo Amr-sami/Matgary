@@ -12,6 +12,10 @@ import { useCollectionAccounts } from "@/hooks/useCollectionAccounts";
 import { TransferPanel } from "@/components/collections/TransferPanel";
 import { CollectionPill } from "@/components/collections/CollectionPill";
 import { errorCopy } from "@/components/collections/copy";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+import { apiErrorMessage, isValidationBody } from "@/lib/forms/api-error";
+import { SETTLE_AMOUNT_SPEC, amountToField, checkSettleAmount } from "@/components/customers/settle-amount";
 import { newIdempotencyKey } from "@/lib/api/collections";
 import {
   EMPTY_TRANSFER,
@@ -103,12 +107,12 @@ function SettleBody({
     state: accountsState,
   } = useCollectionAccounts({ enabled: collectionsOn });
 
-  const [amountInput, setAmountInput] = useState(() => (invoice.balance > 0 ? String(invoice.balance) : ""));
+  const [amountInput, setAmountInput] = useState(() => amountToField(invoice.balance));
   const [pickedMethod, setMethod] = useState<SettleMethod>("cash");
   // The feature flipped off while `wallet` was picked → cash.
   const method: SettleMethod = !collectionsOn && pickedMethod === "wallet" ? "cash" : pickedMethod;
   const [transfer, setTransfer] = useState<TransferDraft>(EMPTY_TRANSFER);
-  const [submitting, setSubmitting] = useState(false);
+  const { pending: submitting, run } = useSubmitLock();
   const [history, setHistory] = useState<PaymentEvent[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -136,11 +140,14 @@ function SettleBody({
     };
   }, [invoice.invoiceId, customerPhone]);
 
-  const amount = useMemo(
-    () => Math.max(0, Math.min(Number(amountInput) || 0, invoice.balance)),
+  // Shared parser: junk / >2 dp / 0 is an inline error and paying more than
+  // the balance is an error (it used to be clamped silently to the balance).
+  const amountCheck = useMemo(
+    () => checkSettleAmount(amountInput, invoice.balance),
     [amountInput, invoice.balance],
   );
-  const wouldOverpay = Number(amountInput) > invoice.balance;
+  const amount = amountCheck.ok ? amountCheck.amount : 0;
+  const wouldOverpay = !amountCheck.ok && amountCheck.reason === "overpay";
 
   const digital = collectionsOn && isDigital(method);
   const listed = digital ? accountsForMethod(accounts, method, accountsBranchId) : [];
@@ -157,13 +164,12 @@ function SettleBody({
   const methodLabels = dict.app.catalog.payment as Record<string, string>;
   const historyLabels = { methods: methodLabels, initial: dict.app.collections.web.ledger.initialPayment };
 
-  const submit = async () => {
-    if (amount <= 0) {
-      setError(t.amountRequired);
+  const submit = () => run(async () => {
+    if (!amountCheck.ok || amount <= 0) {
+      if (!amountCheck.ok && amountCheck.reason === "parse" && amountCheck.empty) setError(t.amountRequired);
       return;
     }
     if (check.errors.length > 0) return;
-    setSubmitting(true);
     setError(null);
     try {
       const res = await fetch("/api/sales/settle", {
@@ -190,6 +196,7 @@ function SettleBody({
               dict.app.collections.errors as Record<string, string>,
             ],
             t.failed,
+            isValidationBody(j) ? apiErrorMessage(j, "") || undefined : undefined,
           ),
         );
         return;
@@ -201,10 +208,8 @@ function SettleBody({
       // Network failure: the modal stays open with the same key, so a retry
       // replays instead of recording twice.
       setError(t.failed);
-    } finally {
-      setSubmitting(false);
     }
-  };
+  });
 
   return (
     <Modal isOpen onClose={onClose} title={t.title.replace("{invoice}", invoice.invoiceId)}>
@@ -235,22 +240,19 @@ function SettleBody({
         <div className="space-y-3">
           <label className="block">
             <span className="block text-xs font-medium text-text-secondary mb-1">{t.amount}</span>
-            <div className="flex gap-2">
-              <input
-                type="number"
-                min={0}
-                max={invoice.balance}
-                step="0.01"
-                inputMode="decimal"
+            <div className="flex gap-2 items-start">
+              <NumberInput
+                spec={SETTLE_AMOUNT_SPEC}
                 value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
+                onValueChange={setAmountInput}
                 placeholder="0"
-                dir="ltr"
-                className="flex-1 px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
+                wrapperClassName="flex-1"
+                errorClassName="text-[11px] text-danger mt-1"
+                className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent"
               />
               <button
                 type="button"
-                onClick={() => setAmountInput(String(invoice.balance))}
+                onClick={() => setAmountInput(amountToField(invoice.balance))}
                 className="shrink-0 px-3 py-2 rounded-lg border border-accent text-accent text-xs font-semibold hover:bg-accent-light"
               >
                 {t.payRest}
@@ -363,7 +365,7 @@ function SettleBody({
             data-testid="settle-submit"
             onClick={submit}
             loading={submitting}
-            disabled={amount <= 0 || check.errors.length > 0}
+            disabled={!amountCheck.ok || amount <= 0 || check.errors.length > 0}
           >
             <Wallet className="w-4 h-4 me-1" />
             {t.submit.replace("{amount}", formatPrice(amount))}

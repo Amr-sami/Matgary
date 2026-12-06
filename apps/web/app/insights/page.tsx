@@ -24,6 +24,7 @@ import {
   ShoppingCart,
 } from "@/lib/icons";
 import { type DateRangeKey } from "@/components/sales/SalesFilters";
+import { isRangeInverted } from "@/lib/forms/dates";
 
 type TabKey = "overview" | "deep" | "staff";
 
@@ -107,6 +108,7 @@ export default function InsightsPage() {
   const [dateRange, setDateRange] = useState<DateRangeKey>("all");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
+  const customInverted = isRangeInverted(customFrom, customTo);
 
   const insightsWindow = useMemo(
     () => resolveInsightsWindow(dateRange, customFrom, customTo) ?? undefined,
@@ -170,8 +172,10 @@ export default function InsightsPage() {
                 <input
                   type="date"
                   value={customFrom}
+                  max={customTo || undefined}
+                  aria-invalid={customInverted || undefined}
                   onChange={(e) => setCustomFrom(e.target.value)}
-                  className="px-3 py-1.5 rounded-md border border-border focus:outline-none focus:border-accent"
+                  className={`px-3 py-1.5 rounded-md border focus:outline-none focus:border-accent ${customInverted ? "border-danger" : "border-border"}`}
                 />
               </div>
               <div className="flex flex-col gap-1">
@@ -181,8 +185,10 @@ export default function InsightsPage() {
                 <input
                   type="date"
                   value={customTo}
+                  min={customFrom || undefined}
+                  aria-invalid={customInverted || undefined}
                   onChange={(e) => setCustomTo(e.target.value)}
-                  className="px-3 py-1.5 rounded-md border border-border focus:outline-none focus:border-accent"
+                  className={`px-3 py-1.5 rounded-md border focus:outline-none focus:border-accent ${customInverted ? "border-danger" : "border-border"}`}
                 />
               </div>
               {(customFrom || customTo) && (
@@ -196,6 +202,11 @@ export default function InsightsPage() {
                 >
                   {dict.app.dateRange.clear}
                 </button>
+              )}
+              {customInverted && (
+                <p role="alert" className="w-full text-xs text-danger">
+                  {dict.common.forms.dateRangeInverted}
+                </p>
               )}
             </div>
           )}

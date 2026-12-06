@@ -33,6 +33,7 @@ import { can } from "@/lib/permissions";
 import { type DateRangeKey } from "@/components/sales/SalesFilters";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency, formatDate } from "@/lib/i18n/format";
+import { apiErrorMessage } from "@/lib/forms/api-error";
 
 type ToastState = { type: "success" | "error"; message: string } | null;
 type PendingAction =
@@ -269,7 +270,7 @@ export default function PurchasesPage() {
       }
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
-        setToast({ type: "error", message: json.error || errorMsg });
+        setToast({ type: "error", message: apiErrorMessage(json, errorMsg) });
         return;
       }
       setToast({ type: "success", message: successMsg });

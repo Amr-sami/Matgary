@@ -8,6 +8,16 @@ import { addExpense } from "@/lib/api/expenses";
 import type { SupplierDescriptor } from "@/lib/types";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency } from "@/lib/i18n/format";
+import { NumberInput } from "../ui/NumberInput";
+import { numberToField, parseNumberField, type NumberFieldSpec } from "@/lib/forms/number-field";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+
+/** A supplier payment must be > 0 (client rule, stricter than POST
+ *  /api/expenses `amount min(0)` — kept, decision 5). ≤ 2 dp, ≤ storage cap. */
+const PAYMENT_SPEC: NumberFieldSpec = { kind: "money", min: 0.01 };
+/** POST /api/expenses: title 1–200, note ≤ 500. */
+const TITLE_MAX = 200;
+const NOTE_MAX = 500;
 
 interface SupplierPaymentModalProps {
   isOpen: boolean;
@@ -59,31 +69,34 @@ function PaymentForm({
   const [title, setTitle] = useState(() =>
     t.defaultTitle.replace("{name}", supplier.name),
   );
-  const [amount, setAmount] = useState<number | "">(() =>
-    supplier.balance > 0 ? supplier.balance : "",
+  const [amount, setAmount] = useState<string>(() =>
+    supplier.balance > 0 ? numberToField(Math.round(supplier.balance * 100) / 100) : "",
   );
   const [note, setNote] = useState("");
-  const [loading, setLoading] = useState(false);
+  const { pending: loading, run } = useSubmitLock();
+  const [tried, setTried] = useState(false);
+  const parsed = parseNumberField(amount, PAYMENT_SPEC);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || amount === "" || Number(amount) <= 0) return;
-    setLoading(true);
-    try {
-      await addExpense({
-        title: title.trim(),
-        amount: Number(amount),
-        category: "supplier",
-        supplierId: supplier.id,
-        note: note.trim() || undefined,
-      });
-      await onSaved();
-      onClose();
-    } catch (err) {
-      onError(err instanceof Error ? err.message : dict.app.common.error);
-    } finally {
-      setLoading(false);
-    }
+    setTried(true);
+    if (!title.trim() || !parsed.ok) return;
+    const value = parsed.value as number;
+    void run(async () => {
+      try {
+        await addExpense({
+          title: title.trim(),
+          amount: value,
+          category: "supplier",
+          supplierId: supplier.id,
+          note: note.trim() || undefined,
+        });
+        await onSaved();
+        onClose();
+      } catch (err) {
+        onError(err instanceof Error ? err.message : dict.app.common.error);
+      }
+    });
   };
 
   return (
@@ -97,17 +110,14 @@ function PaymentForm({
         </p>
       </div>
 
-      <Input
+      <NumberInput
+        id="supplier-payment-amount"
         label={form.amountLabel}
-        type="number"
-        inputMode="decimal"
-        min={0.01}
-        step="0.01"
+        spec={PAYMENT_SPEC}
         placeholder={form.amountPlaceholder}
         value={amount}
-        onChange={(e) =>
-          setAmount(e.target.value === "" ? "" : Number(e.target.value))
-        }
+        onValueChange={setAmount}
+        showError={tried}
         required
         autoFocus
       />
@@ -115,6 +125,7 @@ function PaymentForm({
       <Input
         label={form.titleLabel}
         value={title}
+        maxLength={TITLE_MAX}
         onChange={(e) => setTitle(e.target.value)}
         required
       />
@@ -123,6 +134,7 @@ function PaymentForm({
         label={form.noteLabel}
         placeholder={form.notePlaceholder}
         value={note}
+        maxLength={NOTE_MAX}
         onChange={(e) => setNote(e.target.value)}
       />
 
@@ -140,7 +152,7 @@ function PaymentForm({
         <Button
           type="submit"
           loading={loading}
-          disabled={!title.trim() || amount === "" || Number(amount) <= 0}
+          disabled={!title.trim() || !parsed.ok}
           className="flex-1"
         >
           {t.submit}

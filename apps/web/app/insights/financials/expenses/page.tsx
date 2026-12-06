@@ -21,6 +21,12 @@ import {
   useDictionary,
   useLocale,
 } from "@/components/i18n/DictionaryProvider";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { parseNumberField, numberToField, type NumberFieldSpec } from "@/lib/forms/number-field";
+import { apiErrorMessage, apiFieldErrors } from "@/lib/forms/api-error";
+import { isDateOnly, localToday } from "@/lib/forms/dates";
+import { validationText } from "@/lib/forms/messages";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
 import {
   useFinanceCategories,
   useFinanceExpenses,
@@ -31,10 +37,17 @@ import {
 const PAYMENT_METHODS = ["cash", "instapay", "wallet", "card", "other"] as const;
 type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
+/** POST/PATCH /api/financials/expenses: amount ≥ 0 (0 stays valid — server
+ *  rule, undefined rule 6), title 1–200, referenceNumber ≤ 80, note ≤ 500. */
+const FIN_EXPENSE_AMOUNT_SPEC: NumberFieldSpec = { kind: "money" };
+const FIN_EXPENSE_LIMITS = { title: 200, reference: 80, note: 500 } as const;
+
 export default function FinancialsExpensesPage() {
   const dict = useDictionary();
   const locale = useLocale();
   const t = dict.app.financials;
+  const fx = dict.app.financials;
+  const c = fx.crud;
   const isRtl = locale === "ar";
 
   const [search, setSearch] = useState("");
@@ -89,11 +102,9 @@ export default function FinancialsExpensesPage() {
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex-1 min-w-[200px]">
           <Input
-            label={locale === "ar" ? "بحث" : "Search"}
+            label={c.search}
             placeholder={
-              locale === "ar"
-                ? "العنوان، المرجع، الملاحظة"
-                : "Title, reference, note"
+              c.searchPlaceholder
             }
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -101,40 +112,40 @@ export default function FinancialsExpensesPage() {
         </div>
         <div className="w-[180px]">
           <Select
-            label={locale === "ar" ? "الحالة" : "Status"}
+            label={c.status}
             value={status}
             onChange={(e) => setStatus(e.target.value as "posted" | "voided" | "any")}
             options={[
-              { value: "posted", label: locale === "ar" ? "مُعتمد" : "Posted" },
-              { value: "voided", label: locale === "ar" ? "مُلغى" : "Voided" },
-              { value: "any", label: locale === "ar" ? "الكل" : "All" },
+              { value: "posted", label: c.statusPosted },
+              { value: "voided", label: c.statusVoided },
+              { value: "any", label: c.statusAll },
             ]}
           />
         </div>
         <div className="w-[220px]">
           <Select
-            label={locale === "ar" ? "الفئة" : "Category"}
+            label={c.category}
             value={categoryId}
             onChange={(e) => setCategoryId(e.target.value)}
-            placeholder={locale === "ar" ? "كل الفئات" : "All categories"}
+            placeholder={c.allCategories}
             options={categoryOptions}
           />
         </div>
         <div className="w-[160px]">
           <Select
-            label={locale === "ar" ? "طريقة الدفع" : "Payment method"}
+            label={c.paymentMethod}
             value={paymentMethod}
             onChange={(e) => setPaymentMethod(e.target.value)}
-            placeholder={locale === "ar" ? "أي طريقة" : "Any method"}
+            placeholder={c.anyMethod}
             options={PAYMENT_METHODS.map((m) => ({
               value: m,
-              label: paymentLabel(m, locale),
+              label: paymentLabel(m, c.paymentMethods),
             }))}
           />
         </div>
         <Button onClick={() => setCreateOpen(true)} className="whitespace-nowrap">
           <Plus className="w-4 h-4 me-1" />
-          {locale === "ar" ? "مصروف جديد" : "New expense"}
+          {fx.expensesPage.newExpense}
         </Button>
       </div>
 
@@ -154,19 +165,19 @@ export default function FinancialsExpensesPage() {
               <thead className="bg-bg-main text-text-secondary text-xs uppercase">
                 <tr>
                   <th className="text-start px-4 py-3">
-                    {locale === "ar" ? "التاريخ" : "Date"}
+                    {c.date}
                   </th>
                   <th className="text-start px-4 py-3">
-                    {locale === "ar" ? "العنوان" : "Title"}
+                    {c.title}
                   </th>
                   <th className="text-start px-4 py-3">
-                    {locale === "ar" ? "الفئة" : "Category"}
+                    {c.category}
                   </th>
                   <th className="text-start px-4 py-3">
-                    {locale === "ar" ? "طريقة الدفع" : "Payment"}
+                    {c.paymentShort}
                   </th>
                   <th className="text-end px-4 py-3">
-                    {locale === "ar" ? "المبلغ" : "Amount"}
+                    {c.amount}
                   </th>
                   <th className="text-end px-4 py-3" />
                 </tr>
@@ -203,7 +214,7 @@ export default function FinancialsExpensesPage() {
                     </td>
                     <td className="px-4 py-3">
                       {row.paymentMethod
-                        ? paymentLabel(row.paymentMethod, locale)
+                        ? paymentLabel(row.paymentMethod, c.paymentMethods)
                         : "—"}
                     </td>
                     <td className="px-4 py-3 text-end tabular-nums font-medium">
@@ -212,7 +223,7 @@ export default function FinancialsExpensesPage() {
                     <td className="px-4 py-3 text-end whitespace-nowrap">
                       {row.status === "voided" ? (
                         <Badge variant="other">
-                          {locale === "ar" ? "مُلغى" : "Voided"}
+                          {c.statusVoided}
                         </Badge>
                       ) : (
                         <div className="inline-flex gap-1">
@@ -221,14 +232,14 @@ export default function FinancialsExpensesPage() {
                             onClick={() => setEditing(row)}
                             className="text-xs px-2 py-1 rounded border border-border hover:border-accent"
                           >
-                            {locale === "ar" ? "تعديل" : "Edit"}
+                            {c.edit}
                           </button>
                           <button
                             type="button"
                             onClick={() => setVoidTarget(row)}
                             className="text-xs px-2 py-1 rounded border border-border hover:border-danger hover:text-danger"
                           >
-                            {locale === "ar" ? "إلغاء" : "Void"}
+                            {c.void}
                           </button>
                         </div>
                       )}
@@ -276,13 +287,9 @@ export default function FinancialsExpensesPage() {
           isOpen={true}
           onClose={() => setVoidTarget(null)}
           onConfirm={handleVoid}
-          title={locale === "ar" ? "إلغاء المصروف؟" : "Void expense?"}
-          message={
-            locale === "ar"
-              ? `سيتم إخفاء "${voidTarget.title}" من الأرباح والخسائر. لن يُحذف من قاعدة البيانات.`
-              : `"${voidTarget.title}" will be excluded from the P&L. The record is preserved for audit.`
-          }
-          confirmText={locale === "ar" ? "إلغاء المصروف" : "Void expense"}
+          title={fx.expensesPage.voidTitle}
+          message={fx.expensesPage.voidMessage.replace("{title}", voidTarget.title)}
+          confirmText={fx.expensesPage.voidConfirm}
           variant="danger"
         />
       )}
@@ -309,16 +316,17 @@ function ExpenseFormModal({
 }) {
   const dict = useDictionary();
   const locale = useLocale();
+  const fx = dict.app.financials;
+  const c = fx.crud;
   const isRtl = locale === "ar";
 
   const [title, setTitle] = useState(initial?.title ?? "");
   const [amount, setAmount] = useState<string>(
-    initial ? String(initial.amount) : "",
+    initial ? numberToField(initial.amount) : "",
   );
+  // "Today" = the device's local calendar day (was the UTC day).
   const [date, setDate] = useState(
-    initial
-      ? initial.date.slice(0, 10)
-      : new Date().toISOString().slice(0, 10),
+    initial ? initial.date.slice(0, 10) : localToday(),
   );
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? "");
   const [paymentMethod, setPaymentMethod] = useState<string>(
@@ -328,30 +336,33 @@ function ExpenseFormModal({
     initial?.referenceNumber ?? "",
   );
   const [note, setNote] = useState(initial?.note ?? "");
-  const [submitting, setSubmitting] = useState(false);
+  const { pending: submitting, run } = useSubmitLock();
+  const [tried, setTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const categoryOptions = useMemo(
     () => flattenCategories(categories, isRtl, { leavesOnly: true }),
     [categories, isRtl],
   );
 
-  async function submit() {
+  const parsedAmount = parseNumberField(amount, FIN_EXPENSE_AMOUNT_SPEC);
+  const dateError = isDateOnly(date) ? undefined : validationText({ code: "INVALID_DATE" }, dict, locale);
+
+  const submit = () => run(async () => {
     setError(null);
-    const amt = Number(amount);
+    setFieldErrors({});
+    setTried(true);
     if (!title.trim()) {
-      setError(locale === "ar" ? "العنوان مطلوب" : "Title is required");
+      setError(c.errors.titleRequired);
       return;
     }
-    if (!Number.isFinite(amt) || amt < 0) {
-      setError(locale === "ar" ? "مبلغ غير صالح" : "Invalid amount");
-      return;
-    }
+    if (!parsedAmount.ok || dateError) return;
+    const amt = parsedAmount.value as number;
     if (!categoryId) {
-      setError(locale === "ar" ? "اختر الفئة" : "Pick a category");
+      setError(c.errors.pickCategory);
       return;
     }
-    setSubmitting(true);
     try {
       const body = {
         title: title.trim(),
@@ -375,16 +386,15 @@ function ExpenseFormModal({
               body: JSON.stringify(body),
             });
       if (!res.ok) {
-        const errBody = await res.json().catch(() => ({ error: "unknown" }));
-        throw new Error(errBody.error ?? `failed (${res.status})`);
+        const errBody = await res.json().catch(() => ({}));
+        setFieldErrors(apiFieldErrors(errBody, dict, locale));
+        throw new Error(apiErrorMessage(errBody, c.errors.unknown));
       }
       await onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "unknown");
-    } finally {
-      setSubmitting(false);
+      setError(err instanceof Error ? err.message : c.errors.unknown);
     }
-  }
+  });
 
   return (
     <Modal
@@ -392,12 +402,8 @@ function ExpenseFormModal({
       onClose={onClose}
       title={
         mode === "create"
-          ? locale === "ar"
-            ? "مصروف جديد"
-            : "New expense"
-          : locale === "ar"
-            ? "تعديل المصروف"
-            : "Edit expense"
+          ? fx.expensesPage.newExpense
+          : fx.expensesPage.editExpense
       }
     >
       <form
@@ -408,41 +414,41 @@ function ExpenseFormModal({
         className="space-y-4"
       >
         <Input
-          label={locale === "ar" ? "العنوان" : "Title"}
+          label={c.title}
           value={title}
+          maxLength={FIN_EXPENSE_LIMITS.title}
           onChange={(e) => setTitle(e.target.value)}
+          error={fieldErrors.title}
           required
         />
         <div className="grid grid-cols-2 gap-3">
-          <Input
-            type="number"
-            min="0"
-            step="0.01"
-            label={locale === "ar" ? "المبلغ" : "Amount"}
+          <NumberInput
+            id="fin-expense-amount"
+            spec={FIN_EXPENSE_AMOUNT_SPEC}
+            label={c.amount}
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onValueChange={setAmount}
+            showError={tried}
+            error={fieldErrors.amount}
             required
           />
           <Input
             type="date"
-            label={locale === "ar" ? "التاريخ" : "Date"}
+            label={c.date}
             value={date}
             onChange={(e) => setDate(e.target.value)}
+            error={(tried ? dateError : undefined) ?? fieldErrors.date}
             required
           />
         </div>
         <Select
-          label={locale === "ar" ? "الفئة" : "Category"}
+          label={c.category}
           value={categoryId}
           onChange={(e) => setCategoryId(e.target.value)}
           placeholder={
             catsLoading
-              ? locale === "ar"
-                ? "جار التحميل..."
-                : "Loading..."
-              : locale === "ar"
-                ? "اختر الفئة"
-                : "Pick a category"
+              ? c.loading
+              : c.pickCategory
           }
           options={categoryOptions}
           disabled={catsLoading}
@@ -450,45 +456,44 @@ function ExpenseFormModal({
         />
         <div className="grid grid-cols-2 gap-3">
           <Select
-            label={locale === "ar" ? "طريقة الدفع" : "Payment method"}
+            label={c.paymentMethod}
             value={paymentMethod}
             onChange={(e) => setPaymentMethod(e.target.value)}
-            placeholder={locale === "ar" ? "لا شيء" : "None"}
+            placeholder={c.none}
             options={PAYMENT_METHODS.map((m) => ({
               value: m,
-              label: paymentLabel(m, locale),
+              label: paymentLabel(m, c.paymentMethods),
             }))}
           />
           <Input
-            label={locale === "ar" ? "رقم المرجع" : "Reference #"}
+            label={c.referenceNumber}
             value={referenceNumber}
+            maxLength={FIN_EXPENSE_LIMITS.reference}
+            dir="ltr"
             onChange={(e) => setReferenceNumber(e.target.value)}
+            error={fieldErrors.referenceNumber}
           />
         </div>
         <Input
-          label={locale === "ar" ? "ملاحظات" : "Notes"}
+          label={c.notes}
           value={note}
+          maxLength={FIN_EXPENSE_LIMITS.note}
           onChange={(e) => setNote(e.target.value)}
+          error={fieldErrors.note}
         />
         {error && (
           <p className="text-sm text-danger">{error}</p>
         )}
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="ghost" onClick={onClose}>
-            {locale === "ar" ? "إلغاء" : "Cancel"}
+            {c.cancel}
           </Button>
           <Button type="submit" disabled={submitting}>
             {submitting
-              ? locale === "ar"
-                ? "جار الحفظ..."
-                : "Saving..."
+              ? c.saving
               : mode === "create"
-                ? locale === "ar"
-                  ? "إضافة"
-                  : "Create"
-                : locale === "ar"
-                  ? "حفظ"
-                  : "Save"}
+                ? c.create
+                : c.save}
           </Button>
         </div>
       </form>
@@ -519,36 +524,14 @@ function flattenCategories(
   return out;
 }
 
-function paymentLabel(m: string, locale: string): string {
-  if (locale === "ar") {
-    return (
-      {
-        cash: "نقدي",
-        instapay: "إنستا باي",
-        wallet: "محفظة",
-        card: "بطاقة",
-        other: "أخرى",
-      } as Record<string, string>
-    )[m] ?? m;
-  }
-  return (
-    {
-      cash: "Cash",
-      instapay: "InstaPay",
-      wallet: "Wallet",
-      card: "Card",
-      other: "Other",
-    } as Record<string, string>
-  )[m] ?? m;
+function paymentLabel(m: string, labels: Record<string, string>): string {
+  return labels[m] ?? m;
 }
 
 function ForbiddenPanel() {
-  const locale = useLocale();
-  const title = locale === "ar" ? "ليست لديك صلاحية الوصول" : "You don't have access";
-  const hint =
-    locale === "ar"
-      ? "تحتاج صلاحية view_financials وmanage_expenses."
-      : "You need view_financials and manage_expenses.";
+  const fx = useDictionary().app.financials;
+  const title = fx.crud.forbiddenTitle;
+  const hint = fx.expensesPage.forbiddenHint;
   return (
     <div className="bg-white rounded-xl border border-border p-8 text-center space-y-2">
       <h3 className="font-semibold text-text-primary">{title}</h3>

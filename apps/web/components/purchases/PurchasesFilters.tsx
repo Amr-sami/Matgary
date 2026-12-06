@@ -6,6 +6,7 @@ import type { SupplierDescriptor } from "@/lib/types";
 import type { PurchaseOrderStatus } from "@/hooks/usePurchaseOrders";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
 import { FilterSelect } from "@/components/ui/FilterSelect";
+import { isRangeInverted } from "@/lib/forms/dates";
 
 export type PaymentStatusKey = "all" | "unpaid" | "partial" | "paid";
 
@@ -63,6 +64,7 @@ export function PurchasesFilters({
   const dict = useDictionary();
   const t = dict.app.purchases.filters;
   const dr = dict.app.dateRange;
+  const rangeInverted = isRangeInverted(customFrom, customTo);
   const rangeLabels: Record<DateRangeKey, string> = {
     today: dr.today,
     yesterday: dr.yesterday,
@@ -113,14 +115,18 @@ export function PurchasesFilters({
           <input
             type="date"
             value={customFrom}
+            max={customTo || undefined}
             onChange={(e) => onCustomFromChange(e.target.value)}
-            className="px-3 py-1.5 rounded-lg border border-border bg-white text-sm"
+            aria-invalid={rangeInverted || undefined}
+            className={cn("px-3 py-1.5 rounded-lg border border-border bg-white text-sm", rangeInverted && "border-danger")}
           />
           <input
             type="date"
             value={customTo}
+            min={customFrom || undefined}
             onChange={(e) => onCustomToChange(e.target.value)}
-            className="px-3 py-1.5 rounded-lg border border-border bg-white text-sm"
+            aria-invalid={rangeInverted || undefined}
+            className={cn("px-3 py-1.5 rounded-lg border border-border bg-white text-sm", rangeInverted && "border-danger")}
           />
           {(customFrom || customTo) && (
             <button
@@ -135,6 +141,9 @@ export function PurchasesFilters({
             </button>
           )}
         </div>
+      )}
+      {dateRange === "custom" && rangeInverted && (
+        <p role="alert" className="text-xs text-danger">{dict.common.forms.dateRangeInverted}</p>
       )}
 
       {/* Status */}

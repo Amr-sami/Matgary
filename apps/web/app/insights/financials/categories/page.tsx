@@ -9,7 +9,8 @@
 
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { apiErrorMessage } from "@/lib/forms/api-error";
 import { useSession } from "next-auth/react";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -254,11 +255,12 @@ function Pill({ children }: { children: React.ReactNode }) {
 
 function errorMessage(
   t: { errors: { slugConflict: string; parentInvalid: string; generic: string } },
-  code: string | undefined,
+  body: unknown,
 ): string {
-  if (code === "SLUG_CONFLICT") return t.errors.slugConflict;
-  if (code === "PARENT_INVALID") return t.errors.parentInvalid;
-  return t.errors.generic;
+  // VALIDATION_ERROR / INVALID_JSON → the server's localised message.
+  return apiErrorMessage(body, t.errors.generic, (code) =>
+    code === "SLUG_CONFLICT" ? t.errors.slugConflict : code === "PARENT_INVALID" ? t.errors.parentInvalid : undefined,
+  );
 }
 
 function CreateCategoryModal({
@@ -281,13 +283,16 @@ function CreateCategoryModal({
   const [nameAr, setNameAr] = useState("");
   const [nameEn, setNameEn] = useState("");
   const [saving, setSaving] = useState(false);
+  const inFlight = useRef(false);
 
   const canSave =
     !!parentId && nameAr.trim().length > 0 && nameEn.trim().length > 0 && !saving;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!canSave) return;
+    // The ref closes the double-submit gap before `saving` re-renders.
+    if (!canSave || inFlight.current) return;
+    inFlight.current = true;
     setSaving(true);
     try {
       const res = await fetch("/api/financials/categories", {
@@ -301,7 +306,7 @@ function CreateCategoryModal({
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => ({}))) as { error?: string };
-        await onDone(errorMessage(t, j.error), false);
+        await onDone(errorMessage(t, j), false);
         return;
       }
       setParentId("");
@@ -311,6 +316,7 @@ function CreateCategoryModal({
     } catch {
       await onDone(t.errors.generic, false);
     } finally {
+      inFlight.current = false;
       setSaving(false);
     }
   }
@@ -373,6 +379,7 @@ function RenameCategoryModal({
   const [nameAr, setNameAr] = useState(target.nameAr);
   const [nameEn, setNameEn] = useState(target.nameEn);
   const [saving, setSaving] = useState(false);
+  const inFlight = useRef(false);
 
   const changed =
     nameAr.trim() !== target.nameAr || nameEn.trim() !== target.nameEn;
@@ -381,7 +388,9 @@ function RenameCategoryModal({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!canSave) return;
+    // The ref closes the double-submit gap before `saving` re-renders.
+    if (!canSave || inFlight.current) return;
+    inFlight.current = true;
     setSaving(true);
     try {
       const res = await fetch(`/api/financials/categories/${target.id}`, {
@@ -391,13 +400,14 @@ function RenameCategoryModal({
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => ({}))) as { error?: string };
-        await onDone(errorMessage(t, j.error), false);
+        await onDone(errorMessage(t, j), false);
         return;
       }
       await onDone(t.renamed, true);
     } catch {
       await onDone(t.errors.generic, false);
     } finally {
+      inFlight.current = false;
       setSaving(false);
     }
   }

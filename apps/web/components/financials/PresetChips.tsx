@@ -7,8 +7,9 @@
 
 import { useState } from "react";
 import { cn } from "@/lib/utils";
-import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
+import { useDictionary } from "@/components/i18n/DictionaryProvider";
 import type { DatePresetKey } from "@/lib/finance/dates";
+import { isRangeInverted } from "@/lib/forms/dates";
 
 const ORDER: DatePresetKey[] = [
   "today",
@@ -38,13 +39,19 @@ export function PresetChips({
   onCustomChange,
 }: Props) {
   const dict = useDictionary();
-  const locale = useLocale();
+  const dr = dict.app.dateRange;
   const labels = dict.app.financials.presets as Record<string, string>;
-  const customLabel = locale === "ar" ? "مخصّص" : "Custom";
+  const customLabel = dr.custom;
 
   // Local mirror so the inputs don't need a parent round-trip per keystroke.
   const [from, setFrom] = useState(customFrom ?? "");
   const [to, setTo] = useState(customTo ?? "");
+  const inverted = isRangeInverted(from, to);
+  // An inverted range is shown as an inline error and NOT sent to the
+  // server (it would only return an empty period).
+  const emit = (f: string, t: string) => {
+    if (!isRangeInverted(f, t)) onCustomChange?.(f, t);
+  };
 
   return (
     <div className="space-y-2">
@@ -76,32 +83,47 @@ export function PresetChips({
         <div className="flex flex-wrap items-end gap-3 bg-white border border-border rounded-lg p-3">
           <div className="flex flex-col gap-1">
             <label className="text-xs text-text-secondary">
-              {locale === "ar" ? "من" : "From"}
+              {dr.from}
             </label>
             <input
               type="date"
               value={from}
+              max={to || undefined}
+              aria-invalid={inverted || undefined}
               onChange={(e) => {
                 setFrom(e.target.value);
-                onCustomChange(e.target.value, to);
+                emit(e.target.value, to);
               }}
-              className="px-3 py-1.5 rounded-md border border-border focus:outline-none focus:border-accent text-sm"
+              className={cn(
+                "px-3 py-1.5 rounded-md border border-border focus:outline-none focus:border-accent text-sm",
+                inverted && "border-danger",
+              )}
             />
           </div>
           <div className="flex flex-col gap-1">
             <label className="text-xs text-text-secondary">
-              {locale === "ar" ? "إلى" : "To"}
+              {dr.to}
             </label>
             <input
               type="date"
               value={to}
+              min={from || undefined}
+              aria-invalid={inverted || undefined}
               onChange={(e) => {
                 setTo(e.target.value);
-                onCustomChange(from, e.target.value);
+                emit(from, e.target.value);
               }}
-              className="px-3 py-1.5 rounded-md border border-border focus:outline-none focus:border-accent text-sm"
+              className={cn(
+                "px-3 py-1.5 rounded-md border border-border focus:outline-none focus:border-accent text-sm",
+                inverted && "border-danger",
+              )}
             />
           </div>
+          {inverted && (
+            <p role="alert" className="w-full text-xs text-danger">
+              {dict.common.forms.dateRangeInverted}
+            </p>
+          )}
         </div>
       )}
     </div>

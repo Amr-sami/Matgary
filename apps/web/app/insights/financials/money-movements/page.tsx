@@ -18,6 +18,12 @@ import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { formatCurrency } from "@/lib/i18n/format";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { parseNumberField, type NumberFieldSpec } from "@/lib/forms/number-field";
+import { apiErrorMessage, apiFieldErrors } from "@/lib/forms/api-error";
+import { isDateOnly, localToday } from "@/lib/forms/dates";
+import { validationText } from "@/lib/forms/messages";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
 import {
   MONEY_MOVEMENT_KINDS,
   useMoneyMovements,
@@ -27,10 +33,18 @@ import {
 
 const PAYMENT_METHODS = ["cash", "instapay", "wallet", "card", "other"] as const;
 
+/** POST /api/financials/money-movements: amount ≥ 0 (0 stays valid — server
+ *  rule, undefined rule 6), description ≤ 500. */
+const MOVEMENT_AMOUNT_SPEC: NumberFieldSpec = { kind: "money" };
+const DESCRIPTION_MAX = 500;
+
 export default function FinancialsMoneyMovementsPage() {
   const dict = useDictionary();
   const locale = useLocale();
   const t = dict.app.financials;
+  const fx = dict.app.financials;
+  const c = fx.crud;
+  const kinds = fx.movementsPage.kinds as Record<string, string>;
 
   const [kindFilter, setKindFilter] = useState<string>("");
   const [status, setStatus] = useState<"active" | "voided" | "any">("active");
@@ -74,40 +88,38 @@ export default function FinancialsMoneyMovementsPage() {
     <div className="space-y-4">
       {/* Explainer strip — Money Movements are NOT P&L. */}
       <div className="rounded-xl border border-border bg-white p-4 text-sm text-text-secondary">
-        {locale === "ar"
-          ? "الحركات المالية مُنفصلة تمامًا عن الأرباح والخسائر. الإيداعات والسحوبات والقروض والتحويلات لا تظهر كإيرادات أو مصاريف."
-          : "Money movements are kept separate from P&L. Deposits, withdrawals, loans, and transfers are not revenue or expenses."}
+        {fx.movementsPage.explainer}
       </div>
 
       {/* Toolbar */}
       <div className="flex flex-wrap items-end gap-3">
         <div className="w-[200px]">
           <Select
-            label={locale === "ar" ? "النوع" : "Kind"}
+            label={c.kind}
             value={kindFilter}
             onChange={(e) => setKindFilter(e.target.value)}
-            placeholder={locale === "ar" ? "جميع الأنواع" : "All kinds"}
+            placeholder={c.allKinds}
             options={MONEY_MOVEMENT_KINDS.map((k) => ({
               value: k,
-              label: kindLabel(k, locale),
+              label: kindLabel(k, kinds),
             }))}
           />
         </div>
         <div className="w-[180px]">
           <Select
-            label={locale === "ar" ? "الحالة" : "Status"}
+            label={c.status}
             value={status}
             onChange={(e) => setStatus(e.target.value as "active" | "voided" | "any")}
             options={[
-              { value: "active", label: locale === "ar" ? "نشط" : "Active" },
-              { value: "voided", label: locale === "ar" ? "مُلغى" : "Voided" },
-              { value: "any", label: locale === "ar" ? "الكل" : "All" },
+              { value: "active", label: c.statusActive },
+              { value: "voided", label: c.statusVoided },
+              { value: "any", label: c.statusAll },
             ]}
           />
         </div>
         <Button onClick={() => setCreateOpen(true)} className="ms-auto whitespace-nowrap">
           <Plus className="w-4 h-4 me-1" />
-          {locale === "ar" ? "حركة جديدة" : "New movement"}
+          {fx.movementsPage.newMovement}
         </Button>
       </div>
 
@@ -149,19 +161,19 @@ export default function FinancialsMoneyMovementsPage() {
               <thead className="bg-bg-main text-text-secondary text-xs uppercase">
                 <tr>
                   <th className="text-start px-4 py-3">
-                    {locale === "ar" ? "التاريخ" : "Date"}
+                    {c.date}
                   </th>
                   <th className="text-start px-4 py-3">
-                    {locale === "ar" ? "النوع" : "Kind"}
+                    {c.kind}
                   </th>
                   <th className="text-start px-4 py-3">
-                    {locale === "ar" ? "الوصف" : "Description"}
+                    {c.descriptionColumn}
                   </th>
                   <th className="text-end px-4 py-3">
-                    {locale === "ar" ? "اتجاه" : "Direction"}
+                    {c.direction}
                   </th>
                   <th className="text-end px-4 py-3">
-                    {locale === "ar" ? "المبلغ" : "Amount"}
+                    {c.amount}
                   </th>
                   <th className="text-end px-4 py-3" />
                 </tr>
@@ -181,15 +193,15 @@ export default function FinancialsMoneyMovementsPage() {
                         { year: "numeric", month: "short", day: "2-digit" },
                       )}
                     </td>
-                    <td className="px-4 py-3">{kindLabel(row.kind, locale)}</td>
+                    <td className="px-4 py-3">{kindLabel(row.kind, kinds)}</td>
                     <td className="px-4 py-3 text-text-secondary">
                       {row.description || "—"}
                     </td>
                     <td className="px-4 py-3 text-end">
                       <Badge variant={row.direction === "in" ? "sold" : "other"}>
                         {row.direction === "in"
-                          ? locale === "ar" ? "وارد" : "In"
-                          : locale === "ar" ? "صادر" : "Out"}
+                          ? c.directionIn
+                          : c.directionOut}
                       </Badge>
                     </td>
                     <td className="px-4 py-3 text-end tabular-nums font-medium">
@@ -198,7 +210,7 @@ export default function FinancialsMoneyMovementsPage() {
                     <td className="px-4 py-3 text-end whitespace-nowrap">
                       {row.voidedAt ? (
                         <Badge variant="other">
-                          {locale === "ar" ? "مُلغى" : "Voided"}
+                          {c.statusVoided}
                         </Badge>
                       ) : (
                         <button
@@ -206,7 +218,7 @@ export default function FinancialsMoneyMovementsPage() {
                           onClick={() => setVoidTarget(row)}
                           className="text-xs px-2 py-1 rounded border border-border hover:border-danger hover:text-danger"
                         >
-                          {locale === "ar" ? "إلغاء" : "Void"}
+                          {c.void}
                         </button>
                       )}
                     </td>
@@ -233,13 +245,11 @@ export default function FinancialsMoneyMovementsPage() {
           isOpen={true}
           onClose={() => setVoidTarget(null)}
           onConfirm={handleVoid}
-          title={locale === "ar" ? "إلغاء الحركة؟" : "Void movement?"}
+          title={fx.movementsPage.voidTitle}
           message={
-            locale === "ar"
-              ? "سيتم إلغاء الحركة وإظهارها كمُلغاة. السجل يُحفظ للمراجعة."
-              : "The movement will be marked voided. The record is preserved for audit."
+            fx.movementsPage.voidMessage
           }
-          confirmText={locale === "ar" ? "إلغاء الحركة" : "Void movement"}
+          confirmText={fx.movementsPage.voidConfirm}
           variant="danger"
         />
       )}
@@ -254,23 +264,31 @@ function MovementFormModal({
   onClose: () => void;
   onSaved: () => Promise<void> | void;
 }) {
+  const dict = useDictionary();
   const locale = useLocale();
+  const fx = dict.app.financials;
+  const c = fx.crud;
+  const kinds = fx.movementsPage.kinds as Record<string, string>;
   const [kind, setKind] = useState<MoneyMovementKind>("owner_deposit");
   const [amount, setAmount] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  // "Today" = the device's local calendar day (was the UTC day).
+  const [date, setDate] = useState(localToday);
   const [paymentMethod, setPaymentMethod] = useState("");
   const [description, setDescription] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const { pending: submitting, run } = useSubmitLock();
+  const [tried, setTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
-  async function submit() {
+  const parsedAmount = parseNumberField(amount, MOVEMENT_AMOUNT_SPEC);
+  const dateError = isDateOnly(date) ? undefined : validationText({ code: "INVALID_DATE" }, dict, locale);
+
+  const submit = () => run(async () => {
     setError(null);
-    const amt = Number(amount);
-    if (!Number.isFinite(amt) || amt < 0) {
-      setError(locale === "ar" ? "مبلغ غير صالح" : "Invalid amount");
-      return;
-    }
-    setSubmitting(true);
+    setFieldErrors({});
+    setTried(true);
+    if (!parsedAmount.ok || dateError) return;
+    const amt = parsedAmount.value as number;
     try {
       const res = await fetch("/api/financials/money-movements", {
         method: "POST",
@@ -284,22 +302,21 @@ function MovementFormModal({
         }),
       });
       if (!res.ok) {
-        const errBody = await res.json().catch(() => ({ error: "unknown" }));
-        throw new Error(errBody.error ?? `failed (${res.status})`);
+        const errBody = await res.json().catch(() => ({}));
+        setFieldErrors(apiFieldErrors(errBody, dict, locale));
+        throw new Error(apiErrorMessage(errBody, c.errors.unknown));
       }
       await onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "unknown");
-    } finally {
-      setSubmitting(false);
+      setError(err instanceof Error ? err.message : c.errors.unknown);
     }
-  }
+  });
 
   return (
     <Modal
       isOpen={true}
       onClose={onClose}
-      title={locale === "ar" ? "حركة مالية جديدة" : "New money movement"}
+      title={fx.movementsPage.formTitle}
     >
       <form
         onSubmit={(e) => {
@@ -309,54 +326,61 @@ function MovementFormModal({
         className="space-y-4"
       >
         <Select
-          label={locale === "ar" ? "النوع" : "Kind"}
+          label={c.kind}
           value={kind}
           onChange={(e) => setKind(e.target.value as MoneyMovementKind)}
           options={MONEY_MOVEMENT_KINDS.map((k) => ({
             value: k,
-            label: kindLabel(k, locale),
+            label: kindLabel(k, kinds),
           }))}
           required
         />
         <div className="grid grid-cols-2 gap-3">
-          <Input
-            type="number"
-            min="0"
-            step="0.01"
-            label={locale === "ar" ? "المبلغ" : "Amount"}
+          <NumberInput
+            id="money-movement-amount"
+            spec={MOVEMENT_AMOUNT_SPEC}
+            label={c.amount}
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onValueChange={setAmount}
+            showError={tried}
+            error={fieldErrors.amount}
             required
           />
           <Input
             type="date"
-            label={locale === "ar" ? "التاريخ" : "Date"}
+            label={c.date}
             value={date}
             onChange={(e) => setDate(e.target.value)}
+            error={(tried ? dateError : undefined) ?? fieldErrors.occurredAt}
             required
           />
         </div>
         <Select
-          label={locale === "ar" ? "طريقة الدفع" : "Payment method"}
+          label={c.paymentMethod}
           value={paymentMethod}
           onChange={(e) => setPaymentMethod(e.target.value)}
-          placeholder={locale === "ar" ? "لا شيء" : "None"}
-          options={PAYMENT_METHODS.map((m) => ({ value: m, label: m }))}
+          placeholder={c.none}
+          options={PAYMENT_METHODS.map((m) => ({
+            value: m,
+            label: (c.paymentMethods as Record<string, string>)[m] ?? m,
+          }))}
         />
         <Input
-          label={locale === "ar" ? "وصف" : "Description"}
+          label={c.description}
           value={description}
+          maxLength={DESCRIPTION_MAX}
           onChange={(e) => setDescription(e.target.value)}
+          error={fieldErrors.description}
         />
         {error && <p className="text-sm text-danger">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="ghost" onClick={onClose}>
-            {locale === "ar" ? "إلغاء" : "Cancel"}
+            {c.cancel}
           </Button>
           <Button type="submit" disabled={submitting}>
             {submitting
-              ? locale === "ar" ? "جار الحفظ..." : "Saving..."
-              : locale === "ar" ? "إضافة" : "Create"}
+              ? c.saving
+              : c.create}
           </Button>
         </div>
       </form>
@@ -364,29 +388,14 @@ function MovementFormModal({
   );
 }
 
-function kindLabel(k: MoneyMovementKind, locale: string): string {
-  const map: Record<string, { en: string; ar: string }> = {
-    owner_deposit: { en: "Owner deposit", ar: "إيداع المالك" },
-    owner_withdrawal: { en: "Owner withdrawal", ar: "سحب المالك" },
-    cash_transfer: { en: "Cash transfer", ar: "تحويل نقدي" },
-    loan_received: { en: "Loan received", ar: "قرض وارد" },
-    loan_principal_repayment: { en: "Loan repayment", ar: "سداد قرض" },
-    supplier_payment_direct: { en: "Supplier payment", ar: "دفعة مورد" },
-    customer_deposit: { en: "Customer deposit", ar: "إيداع عميل" },
-    other: { en: "Other", ar: "أخرى" },
-  };
-  const entry = map[k];
-  if (!entry) return k;
-  return locale === "ar" ? entry.ar : entry.en;
+function kindLabel(k: MoneyMovementKind, labels: Record<string, string>): string {
+  return labels[k] ?? k;
 }
 
 function ForbiddenPanel() {
-  const locale = useLocale();
-  const title = locale === "ar" ? "ليست لديك صلاحية الوصول" : "You don't have access";
-  const hint =
-    locale === "ar"
-      ? "تحتاج صلاحية view_financials وmanage_money_movements."
-      : "You need view_financials and manage_money_movements.";
+  const fx = useDictionary().app.financials;
+  const title = fx.crud.forbiddenTitle;
+  const hint = fx.movementsPage.forbiddenHint;
   return (
     <div className="bg-white rounded-xl border border-border p-8 text-center space-y-2">
       <h3 className="font-semibold text-text-primary">{title}</h3>

@@ -5,6 +5,16 @@ import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency } from "@/lib/i18n/format";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { parseNumberField, type NumberFieldSpec } from "@/lib/forms/number-field";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+
+/** PO payment: > 0, ≤ 2 dp, ≤ the remaining balance. The overpay cap is a
+ *  client-only rule (undefined rule 11: the server takes any positive amount). */
+export function poPaymentSpec(remaining: number): NumberFieldSpec {
+  return { kind: "money", min: 0.01, max: remaining };
+}
 
 type Method = "cash" | "bank" | "vfcash" | "instapay" | "other";
 
@@ -39,7 +49,7 @@ export function PaymentModal({
   const [amount, setAmount] = useState<string>("");
   const [method, setMethod] = useState<Method>("cash");
   const [notes, setNotes] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const { pending: submitting, run } = useSubmitLock();
 
   useEffect(() => {
     if (isOpen) {
@@ -49,39 +59,33 @@ export function PaymentModal({
     }
   }, [isOpen, remaining]);
 
-  const numericAmount = Number(amount);
-  const isValid =
-    Number.isFinite(numericAmount) &&
-    numericAmount > 0 &&
-    numericAmount <= remaining + 0.001;
+  const spec = poPaymentSpec(remaining);
+  const parsed = parseNumberField(amount, spec);
+  const isValid = parsed.ok;
+  const numericAmount = parsed.ok ? (parsed.value as number) : 0;
 
-  const submit = async () => {
+  const submit = () => run(async () => {
     if (!isValid) return;
-    setSubmitting(true);
-    try {
-      const res = await fetch(
-        `/api/purchase-orders/${purchaseOrderId}/payments`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            amount: numericAmount,
-            method,
-            notes: notes.trim() || null,
-          }),
-        },
-      );
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        onError(json.error || t.error);
-        return;
-      }
-      onSaved();
-      onClose();
-    } finally {
-      setSubmitting(false);
+    const res = await fetch(
+      `/api/purchase-orders/${purchaseOrderId}/payments`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount: numericAmount,
+          method,
+          notes: notes.trim() || null,
+        }),
+      },
+    );
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      onError(apiErrorMessage(json, t.error));
+      return;
     }
-  };
+    onSaved();
+    onClose();
+  });
 
   // Use "bankTransfer" copy for the bank button — it's the more accurate
   // wording inside the payment dialog (the row badge stays "bank" / "Bank").
@@ -99,15 +103,11 @@ export function PaymentModal({
 
         <div>
           <label className="block text-sm text-text-secondary mb-1">{t.amountLabel}</label>
-          <input
-            type="number"
-            inputMode="decimal"
-            step="0.01"
-            min="0"
-            max={remaining}
+          <NumberInput
+            spec={spec}
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            dir="ltr"
+            onValueChange={setAmount}
+            aria-label={t.amountLabel}
             className="w-full px-3 py-2 rounded-lg border border-border focus:outline-none focus:border-accent"
             placeholder={t.amountPlaceholder.replace(
               "{amount}",
