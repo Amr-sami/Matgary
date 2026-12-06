@@ -13,6 +13,7 @@ import { logActivity } from "@/lib/repo/activity";
 import { normalizeEgyptPhone } from "@/lib/validators/egypt";
 import { isDomainError, domainErrorBody } from "@/lib/errors";
 import { checkTenantRateLimit } from "@/lib/api/tenant-rate-limit";
+import { saleAuthorityFor } from "@/lib/sales/exceptions";
 
 export async function GET(req: NextRequest) {
   const r = await requireTenant();
@@ -77,7 +78,8 @@ export async function GET(req: NextRequest) {
 const recordSchema = z.object({
   productId: z.string().uuid(),
   quantitySold: z.number().int().min(1),
-  pricePerUnit: z.number().min(0),
+  // Catalogue price unless override_price (SEC-06, enforced in recordSale).
+  pricePerUnit: z.number().min(0).max(10_000_000),
   note: z.string().max(500).optional(),
   discountType: z.enum(["percentage", "fixed"]).optional(),
   discountValue: z.number().min(0).optional(),
@@ -90,6 +92,7 @@ const recordSchema = z.object({
   collectionAccountId: z.string().uuid().optional(),
   payerPhoneLast4: z.string().regex(/^\d{4}$/).optional(),
   payerReference: z.string().regex(/^[0-9A-Za-z]{4,16}$/).optional(),
+  overrideReason: z.string().max(500).optional(),
 });
 
 const COLLECTION_STATUS_FILTERS = ["pending", "confirmed", "rejected", "any"] as const;
@@ -113,9 +116,10 @@ export async function POST(req: NextRequest) {
   const normalisedCustomerPhone = parsed.data.customerPhone
     ? normalizeEgyptPhone(parsed.data.customerPhone) ?? null
     : null;
+  const { overrideReason, ...saleInput } = parsed.data;
   try {
     const result = await recordSale(r.ctx.tenantId, {
-      ...parsed.data,
+      ...saleInput,
       customerPhone: normalisedCustomerPhone ?? undefined,
       customDate: parsed.data.customDate ? new Date(parsed.data.customDate) : undefined,
       recordedByUserId: r.ctx.userId,
@@ -123,6 +127,8 @@ export async function POST(req: NextRequest) {
       // Sale alerts (doc 16 §2): the recording device stays silent.
       alertOrigin: parseAlertOrigin(req.headers.get("X-Alert-Origin")),
       outboxReplay: req.headers.get("X-Outbox-Replay") === "1",
+      authority: saleAuthorityFor(r.ctx),
+      exceptionReason: overrideReason,
     });
     logActivity({
       tenantId: r.ctx.tenantId,

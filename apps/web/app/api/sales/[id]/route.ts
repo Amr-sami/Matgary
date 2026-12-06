@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePermissionAudited, requireTenant } from "@/lib/api/auth-helpers";
 import { getSaleById, updateSale, voidSale } from "@/lib/repo/operations";
+import { domainErrorBody, isDomainError } from "@/lib/errors";
+import { saleAuthorityFor } from "@/lib/sales/exceptions";
 
 // C20 — an id that cannot exist (not a uuid) and one that does not exist both
 // answer 404 NOT_FOUND. Without the uuid gate Postgres refuses the `id = $2`
@@ -31,6 +33,8 @@ const patchSchema = z.object({
   discountValue: z.number().min(0).nullable().optional(),
   note: z.string().max(500).nullable().optional(),
   saleDate: z.string().datetime().optional(),
+  // SEC-06: justification stored with any exception this edit uses.
+  overrideReason: z.string().max(500).optional(),
 });
 
 export async function PATCH(
@@ -49,13 +53,31 @@ export async function PATCH(
     return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
   }
   if (!(await getSaleById(r.ctx.tenantId, id))) return notFound();
-  // No try/catch: the only Error updateSale throws itself is "sale missing",
-  // pre-empted above. A DB failure is a real 500 — the old catch turned it
-  // into a 400 carrying the raw query text.
-  await updateSale(r.ctx.tenantId, id, {
-    ...parsed.data,
-    saleDate: parsed.data.saleDate ? new Date(parsed.data.saleDate) : undefined,
-  });
+  // "Sale missing" is pre-empted above. The only other refusals are the typed
+  // SEC-06 ones (PRICE_OVERRIDE_FORBIDDEN, BACKDATE_FORBIDDEN,
+  // SALE_DATE_IN_FUTURE, INSUFFICIENT_STOCK); a DB failure stays a real 500
+  // — the old catch-all turned it into a 400 carrying the raw query text.
+  const { overrideReason, ...patch } = parsed.data;
+  try {
+    await updateSale(
+      r.ctx.tenantId,
+      id,
+      {
+        ...patch,
+        saleDate: patch.saleDate ? new Date(patch.saleDate) : undefined,
+      },
+      {
+        actorUserId: r.ctx.userId,
+        authority: saleAuthorityFor(r.ctx),
+        exceptionReason: overrideReason ?? null,
+      },
+    );
+  } catch (err) {
+    if (isDomainError(err)) {
+      return NextResponse.json(domainErrorBody(err), { status: err.httpStatus });
+    }
+    throw err;
+  }
   return NextResponse.json({ ok: true });
 }
 

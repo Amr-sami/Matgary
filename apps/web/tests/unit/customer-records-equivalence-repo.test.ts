@@ -18,6 +18,7 @@ import { getCustomerPageData } from "@/lib/repo/customer-records";
 import { listSales, recordCartSale } from "@/lib/repo/operations";
 import { seedCornerStorePreset } from "@/lib/seeds/cornerstore";
 import type { Sale } from "@/lib/types";
+import { OWNER_SALE_AUTHORITY } from "./helpers/sale-authority";
 
 const hasTestDb = /test/i.test(process.env.DATABASE_URL ?? "");
 let tenantId: string;
@@ -82,7 +83,7 @@ beforeAll(async () => {
       tenantId,
       [{ productId, quantity: 1 + (i % 4), pricePerUnit: 37.5 + (i % 5) * 0.25 }],
       {
-        branchId, recordedByUserId: userId, recordedByRole: "owner",
+        branchId, recordedByUserId: userId, authority: OWNER_SALE_AUTHORITY, recordedByRole: "owner",
         paymentMethod: deferred ? "deferred" : "cash", amountPaidNow: deferred ? (i % 2) * 20.13 : undefined,
         customerName: c.name, customerPhone: c.phone, invoiceId: `INV-CR-${tag}-${Math.floor(i / 2)}`,
         customDate: new Date(Date.UTC(2026, 0, 1 + i, 10)),

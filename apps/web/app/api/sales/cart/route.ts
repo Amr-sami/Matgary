@@ -7,6 +7,7 @@ import { logActivity } from "@/lib/repo/activity";
 import { normalizeEgyptPhone } from "@/lib/validators/egypt";
 import { isDomainError, domainErrorBody } from "@/lib/errors";
 import { checkTenantRateLimit } from "@/lib/api/tenant-rate-limit";
+import { saleAuthorityFor } from "@/lib/sales/exceptions";
 import {
   IDEMPOTENCY_MISMATCH_BODY,
   SALES_IDEMPOTENCY_INDEX,
@@ -21,7 +22,10 @@ import {
 const lineSchema = z.object({
   productId: z.string().uuid(),
   quantity: z.number().int().min(1),
-  pricePerUnit: z.number().min(0),
+  // Must equal the catalogue price unless the recorder holds override_price
+  // (enforced in recordCartSale, SEC-06). The cap only keeps the value inside
+  // numeric(12,2).
+  pricePerUnit: z.number().min(0).max(10_000_000),
   lineDiscountType: z.enum(["percentage", "fixed"]).optional(),
   lineDiscountValue: z.number().min(0).optional(),
 });
@@ -78,6 +82,9 @@ const schema = z.object({
       // quantity floors at 0 and a discrepancy row lands in product_history.
       // Interactive sales leave it false and keep the INSUFFICIENT_STOCK 400.
       allowOversell: z.boolean().default(false),
+      // SEC-06: optional justification stored with every exception this sale
+      // uses (price override, backdate beyond 72 h, oversell).
+      overrideReason: z.string().max(500).optional(),
     })
     .optional(),
 });
@@ -130,12 +137,10 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
   }
-  // S7 guard (doc 02 S13 "keep the hard 400 for interactive online sales"):
-  // the oversell bypass is ONLY for the offline outbox replaying a sale the
-  // customer already left with, and every outbox replay carries an
-  // Idempotency-Key. A bare interactive/crafted POST with the flag is
-  // refused, so `record_sales` alone cannot silently write a stock
-  // adjustment by flipping one boolean.
+  // S7 guard (doc 02 S13): a bare POST with the flag and no Idempotency-Key
+  // is refused outright. The key is client-minted, so it grants nothing —
+  // the actual gate is the `oversell` permission, checked in recordCartSale
+  // against the real stock (SEC-06).
   if (parsed.data.options?.allowOversell && !idemp) {
     return NextResponse.json(
       { error: "OVERSELL_REQUIRES_IDEMPOTENCY_KEY" },
@@ -149,9 +154,12 @@ export async function POST(req: NextRequest) {
   const normalisedCustomerPhone = parsed.data.options?.customerPhone
     ? normalizeEgyptPhone(parsed.data.options.customerPhone) ?? null
     : null;
+  const { overrideReason, ...cartOptions } = parsed.data.options ?? {
+    allowOversell: false,
+  };
   try {
     const result = await recordCartSale(r.ctx.tenantId, parsed.data.lines, {
-      ...parsed.data.options,
+      ...cartOptions,
       customerPhone: normalisedCustomerPhone ?? undefined,
       customDate: parsed.data.options?.customDate
         ? new Date(parsed.data.options.customDate)
@@ -167,6 +175,10 @@ export async function POST(req: NextRequest) {
       // here, so it can never ring twice.
       alertOrigin: parseAlertOrigin(req.headers.get("X-Alert-Origin")),
       outboxReplay: req.headers.get("X-Outbox-Replay") === "1",
+      // SEC-06: price override / backdate / oversell come from the session's
+      // permissions only — never from a header or body flag.
+      authority: saleAuthorityFor(r.ctx),
+      exceptionReason: overrideReason,
     });
     const totalQty = result.lines.reduce((s, l) => s + l.quantity, 0);
     logActivity({

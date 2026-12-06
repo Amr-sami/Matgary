@@ -224,6 +224,14 @@ describe("a known id still reaches the mutator", () => {
       expect(r).toEqual({ status: 200, json: { ok: true } });
       const [mutator] = mutators;
       if (body === undefined) expect(mutator).toHaveBeenCalledWith(C.TENANT, C.KNOWN);
+      else if (label === "PATCH /api/sales/[id]")
+        // SEC-06: the edit carries the actor and their sale-exception authority.
+        expect(mutator).toHaveBeenCalledWith(
+          C.TENANT,
+          C.KNOWN,
+          expect.objectContaining(body as object),
+          expect.objectContaining({ authority: expect.any(Object) }),
+        );
       else expect(mutator).toHaveBeenCalledWith(C.TENANT, C.KNOWN, expect.objectContaining(body as object));
     });
   }

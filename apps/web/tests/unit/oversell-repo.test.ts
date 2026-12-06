@@ -31,6 +31,7 @@ import { isDomainError } from "@/lib/errors";
 import { addProduct } from "@/lib/repo/catalog";
 import { recordCartSale } from "@/lib/repo/operations";
 import { seedCornerStorePreset } from "@/lib/seeds/cornerstore";
+import { OWNER_SALE_AUTHORITY } from "./helpers/sale-authority";
 
 const url = process.env.DATABASE_URL ?? "";
 const hasTestDb = /test/i.test(url);
@@ -80,7 +81,7 @@ function sell(productId: string, quantities: number[], allowOversell: boolean, i
   return recordCartSale(
     tenantId,
     quantities.map((quantity) => ({ productId, quantity, pricePerUnit: 10 })),
-    { branchId, recordedByUserId: userId, recordedByRole: "owner", paymentMethod: "cash", invoiceId, allowOversell },
+    { branchId, recordedByUserId: userId, authority: OWNER_SALE_AUTHORITY, recordedByRole: "owner", paymentMethod: "cash", invoiceId, allowOversell },
   );
 }
 

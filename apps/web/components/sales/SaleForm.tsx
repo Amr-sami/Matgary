@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useSession } from "next-auth/react";
+import { can } from "@/lib/permissions";
 import { useSearchParams } from "next/navigation";
 import { ProductSearchSelect } from "./ProductSearchSelect";
 import { Button } from "../ui/Button";
@@ -142,6 +143,21 @@ export function SaleForm({
   const { current: activeBranch, confirmed: branchConfirmed } = useBranches();
   const branchId = activeBranch?.id ?? null;
   const userId = session?.user?.id ?? null;
+  // SEC-06: the server refuses a non-list price, a date older than 72 h and
+  // an oversell unless the user holds the owner-granted permission; the
+  // form only stops offering what would be refused.
+  const principal = session?.user
+    ? { role: session.user.role ?? null, permissions: session.user.permissions ?? [] }
+    : null;
+  const canOverridePrice = can(principal, "override_price");
+  const canBackdate = can(principal, "backdate_sales");
+  // Earliest pickable day without backdate_sales: two days back at 12:00 is
+  // always inside the server's 72 h window.
+  const [twoDaysAgoStr] = useState(() => {
+    const d = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  });
+  const minCustomDate = canBackdate ? undefined : twoDaysAgoStr;
 
   // Offline reload (audit 2026-12, final phase — A-5). The live session's
   // identity decides whose snapshot may ever be shown on this browser; a
@@ -413,11 +429,14 @@ export function SaleForm({
         alert(t.errors.invalidDate);
         return;
       }
-      if (parsed.getTime() > Date.now() + 24 * 60 * 60 * 1000) {
+      const nowMs = Date.now();
+      if (parsed.getTime() > nowMs + 24 * 60 * 60 * 1000) {
         alert(t.errors.futureDate);
         return;
       }
-      saleDate = parsed;
+      // Today's date means "now": noon later today would be a future sale
+      // date, which the server refuses.
+      saleDate = parsed.getTime() > nowMs ? new Date(nowMs) : parsed;
     }
 
     if (!tenantId || !branchId) {
@@ -864,7 +883,22 @@ export function SaleForm({
       resetPayment();
       onSuccess();
     } catch (error: any) {
-      alert(error.message);
+      const code = error?.message;
+      // Partial: the keys ship in packages/i18n with this change; a build
+      // against an older dictionary falls back to the server code.
+      const errs = t.errors as typeof t.errors &
+        Partial<Record<"priceOverrideForbidden" | "backdateForbidden" | "oversellForbidden", string>>;
+      alert(
+        code === "PRICE_OVERRIDE_FORBIDDEN"
+          ? errs.priceOverrideForbidden ?? code
+          : code === "BACKDATE_FORBIDDEN"
+            ? errs.backdateForbidden ?? code
+            : code === "OVERSELL_FORBIDDEN"
+              ? errs.oversellForbidden ?? code
+              : code === "SALE_DATE_IN_FUTURE"
+                ? t.errors.futureDate
+                : code,
+      );
     } finally {
       setLoading(false);
     }
@@ -946,6 +980,9 @@ export function SaleForm({
               value={pricePerUnit}
               onChange={(e) => setPricePerUnit(Number(e.target.value))}
               min={1}
+              // SEC-06: the list price, unless the owner granted override_price.
+              readOnly={!canOverridePrice}
+              disabled={!canOverridePrice}
             />
 
             <div className="space-y-2 p-3 bg-gray-50 rounded-lg border border-gray-100">
@@ -1351,6 +1388,7 @@ export function SaleForm({
                 <input
                   type="date"
                   value={customDate}
+                  min={minCustomDate}
                   max={todayStr}
                   onChange={(e) => setCustomDate(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg border border-border bg-white text-sm"

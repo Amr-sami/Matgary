@@ -5,6 +5,7 @@ import { resolveBranchFilter } from "@/lib/api/branch-context";
 import { resolveRange, resolveSinceWindow } from "@/lib/api/list-window";
 import { listReturns, listSaleRefs, recordReturn } from "@/lib/repo/operations";
 import { fanoutEvent } from "@/lib/notifications/dispatch";
+import { domainErrorBody, isDomainError } from "@/lib/errors";
 
 export async function GET(req: NextRequest) {
   // `view_returns` — both clients hide the screen without it; the API said
@@ -64,6 +65,11 @@ export async function POST(req: NextRequest) {
     });
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
+    // Typed refusals (RETURN_EXCEEDS_SOLD, RETURN_PRODUCT_MISMATCH) keep
+    // their code and detail, as on /api/returns/batch.
+    if (isDomainError(err)) {
+      return NextResponse.json(domainErrorBody(err), { status: err.httpStatus });
+    }
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "خطأ" },
       { status: 400 },

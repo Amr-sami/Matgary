@@ -11,6 +11,7 @@
 import { NextRequest } from "next/server";
 import { eq, sql, type SQL } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { OWNER_SALE_AUTHORITY } from "./helpers/sale-authority";
 
 const ctx = vi.hoisted(() => ({ value: null as null | Record<string, unknown> }));
 vi.mock("@/lib/api/auth-helpers", () => ({ requireTenantWithBranch: async () => ({ ok: true, ctx: ctx.value }) }));
@@ -129,7 +130,7 @@ beforeAll(async () => {
   for (let i = 0; i < 48; i++) {
     const p = people[i % people.length]!;
     await recordCartSale(tenantId, [{ productId, quantity: 1 + (i % 3), pricePerUnit: 25 + (i % 4) * 0.35 }], {
-      branchId, recordedByUserId: made.userId, recordedByRole: "owner",
+      branchId, recordedByUserId: made.userId, authority: OWNER_SALE_AUTHORITY, recordedByRole: "owner",
       paymentMethod: i % 4 === 0 ? "deferred" : "cash", amountPaidNow: i % 8 === 0 ? 10.07 : 0,
       customerName: p.name, customerPhone: p.phone, invoiceId: `INV-V1-${tag}-${Math.floor(i / 2)}`,
       customDate: new Date(Date.UTC(2026, 1, 1 + (i % 20), 9, i)),

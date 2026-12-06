@@ -24,6 +24,7 @@ import {
 import { addProduct } from "@/lib/repo/catalog";
 import { recordCartSale, settleCustomerPayment } from "@/lib/repo/operations";
 import { seedCornerStorePreset } from "@/lib/seeds/cornerstore";
+import { OWNER_SALE_AUTHORITY } from "./helpers/sale-authority";
 
 const url = process.env.DATABASE_URL ?? "";
 const hasTestDb = /test/i.test(url);
@@ -99,7 +100,7 @@ describe.skipIf(!hasTestDb)("customer settlement under concurrency", () => {
       tenantId,
       [{ productId, quantity: 2, pricePerUnit: 500 }],
       {
-        branchId, recordedByUserId: userId, recordedByRole: "owner",
+        branchId, recordedByUserId: userId, authority: OWNER_SALE_AUTHORITY, recordedByRole: "owner",
         paymentMethod: "deferred", amountPaidNow: 0, customerName: "Concurrency", customerPhone: phone,
         invoiceId: `INV-CNC-S-${tag()}`,
       },
@@ -123,7 +124,7 @@ describe.skipIf(!hasTestDb)("customer settlement under concurrency", () => {
       tenantId,
       [{ productId, quantity: 1, pricePerUnit: 300 }],
       {
-        branchId, recordedByUserId: userId, recordedByRole: "owner",
+        branchId, recordedByUserId: userId, authority: OWNER_SALE_AUTHORITY, recordedByRole: "owner",
         paymentMethod: "deferred", amountPaidNow: 0, customerName: "Concurrency", customerPhone: phone,
         invoiceId: `INV-CNC-T-${tag()}`,
       },

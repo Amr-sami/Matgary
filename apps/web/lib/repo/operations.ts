@@ -23,6 +23,15 @@ import { bustInsightsCache } from "@/lib/repo/insights";
 import { fanoutEvent } from "@/lib/notifications/dispatch";
 import { alertSale } from "@/lib/notifications/sale-alerts";
 import { DomainError } from "@/lib/errors";
+import {
+  NO_SALE_AUTHORITY,
+  checkSaleDate,
+  checkUnitPrice,
+  recordSaleExceptions,
+  toPiasters,
+  type SaleAuthority,
+  type SaleExceptionRecord,
+} from "@/lib/sales/exceptions";
 import { withSpan } from "@/lib/observability/tracing";
 import {
   applyCredit as walletApplyCredit,
@@ -453,6 +462,9 @@ export interface RecordSaleInput {
   outboxReplay?: boolean;
   /** Sales channel (migration 0057). Default 'store'. */
   channel?: "store" | "online";
+  /** SEC-06 — see CartSaleOptions.authority. Omitted = none. */
+  authority?: SaleAuthority;
+  exceptionReason?: string;
 }
 
 export interface RecordSaleResult {
@@ -466,6 +478,11 @@ export async function recordSale(
   tenantId: string,
   input: RecordSaleInput,
 ): Promise<RecordSaleResult> {
+  // SEC-06: same date / price rules as the cart route.
+  const authority = input.authority ?? NO_SALE_AUTHORITY;
+  const exceptions: SaleExceptionRecord[] = [];
+  const dateException = checkSaleDate(input.customDate, new Date(), authority);
+  if (dateException) exceptions.push(dateException);
   const result = await withTenant(tenantId, async (tx) => {
     const [product] = await tx
       .select()
@@ -477,6 +494,8 @@ export async function recordSale(
         productId: input.productId,
       });
     }
+    const priceException = checkUnitPrice(product, input.pricePerUnit, authority);
+    if (priceException) exceptions.push(priceException);
 
     const subtotal = input.quantitySold * input.pricePerUnit;
     const discountAmount = calcLineDiscount(
@@ -546,6 +565,20 @@ export async function recordSale(
       // sum, so the per-branch stock journal stays sensible.
       quantityAfter: nextBranchQty,
     });
+
+    await recordSaleExceptions(
+      tx,
+      {
+        tenantId,
+        branchId: input.branchId,
+        actorUserId: input.recordedByUserId ?? null,
+        source: "legacy_sale",
+        invoiceId,
+        saleId: created.id,
+        reason: input.exceptionReason ?? null,
+      },
+      exceptions,
+    );
 
     // Digital collections (05 §4.7): this legacy route is called once per
     // line with a shared client invoice id, so the single part ACCUMULATES
@@ -752,6 +785,12 @@ export interface CartSaleOptions {
   alertOrigin?: string | null;
   /** `X-Outbox-Replay: 1` — an offline sale syncing now (doc 16 §1.2). */
   outboxReplay?: boolean;
+  /** SEC-06: which exceptions (price override, backdate, oversell) the
+   *  recorder may use — from `saleAuthorityFor(session)`. Omitted = none
+   *  (fail closed). Every exception used lands in `sale_exceptions`. */
+  authority?: SaleAuthority;
+  /** Optional free-text justification stored with each exception row. */
+  exceptionReason?: string;
 }
 
 export interface CartSaleLineSummary {
@@ -821,6 +860,12 @@ async function recordCartSaleImpl(
       : makeInvoiceId();
   const saleDate = options.customDate ?? new Date();
   const paymentMethod: PaymentMethod = options.paymentMethod || "cash";
+  // SEC-06: the server, not the client, decides whether a sale may sit
+  // outside the normal date window, carry a non-list price or oversell.
+  const authority = options.authority ?? NO_SALE_AUTHORITY;
+  const exceptions: SaleExceptionRecord[] = [];
+  const dateException = checkSaleDate(options.customDate, new Date(), authority);
+  if (dateException) exceptions.push(dateException);
 
   const result = await withTenant(tenantId, async (tx) => {
     type Pre = {
@@ -911,6 +956,17 @@ async function recordCartSaleImpl(
             available: p.quantity,
           });
         }
+        // SEC-06: selling past the shelf is an owner-granted exception. The
+        // flag (or an Idempotency-Key, or X-Outbox-Replay) never grants it.
+        if (!authority.oversell) {
+          throw new DomainError("OVERSELL_FORBIDDEN", 403, {
+            productId: p.id,
+            productName: p.name,
+            requested: totalRequested,
+            available: p.quantity,
+            permission: "oversell",
+          });
+        }
         oversold.set(p.id, {
           productName: p.name,
           requested: totalRequested,
@@ -918,6 +974,12 @@ async function recordCartSaleImpl(
           priorQty: p.quantity,
         });
       }
+
+      // SEC-06: the unit price must be the catalogue price (to the piaster)
+      // unless the recorder holds override_price. Discounts stay the normal
+      // way to sell for less.
+      const priceException = checkUnitPrice(p, line.pricePerUnit, authority);
+      if (priceException) exceptions.push(priceException);
 
       const lineSubtotal = line.quantity * line.pricePerUnit;
       const lineDiscount = calcLineDiscount(
@@ -1191,7 +1253,28 @@ async function recordCartSaleImpl(
         requested: o.requested,
         available: o.available,
       });
+      exceptions.push({
+        kind: "oversell",
+        productId,
+        originalValue: String(o.priorQty),
+        overriddenValue: String(o.requested),
+      });
     }
+
+    // SEC-06 audit: every exception this cart used, in the same transaction.
+    await recordSaleExceptions(
+      tx,
+      {
+        tenantId,
+        branchId: options.branchId,
+        actorUserId: options.recordedByUserId ?? null,
+        source: "cart",
+        invoiceId,
+        saleId: saleIds[0] ?? null,
+        reason: options.exceptionReason ?? null,
+      },
+      exceptions,
+    );
 
     // ── Loyalty post-pass ─────────────────────────────────────────────
     // 1. Burn the redeemed points / credit (events tagged with the first
@@ -1471,11 +1554,25 @@ export interface UpdateSaleInput {
   saleDate?: Date;
 }
 
+/** SEC-06: who is editing and which exceptions they may use. Omitted =
+ *  none (fail closed): the edit may not move the price off both the booked
+ *  and the catalogue price, move the date outside the window, or raise the
+ *  quantity past the shelf. */
+export interface UpdateSaleActor {
+  actorUserId: string | null;
+  branchId?: string | null;
+  authority: SaleAuthority;
+  exceptionReason?: string | null;
+}
+
 export async function updateSale(
   tenantId: string,
   saleId: string,
   patch: UpdateSaleInput,
+  actor?: UpdateSaleActor,
 ): Promise<void> {
+  const authority = actor?.authority ?? NO_SALE_AUTHORITY;
+  const now = new Date();
   await withTenant(tenantId, async (tx) => {
     const [existing] = await tx
       .select({ id: sales.id })
@@ -1501,6 +1598,45 @@ export async function updateSale(
     const oldQty = sale.quantitySold;
     const newQty = patch.quantitySold ?? oldQty;
     const newPrice = patch.pricePerUnit ?? Number(sale.pricePerUnit);
+
+    // SEC-06 exceptions on an edit.
+    const exceptions: SaleExceptionRecord[] = [];
+    if (
+      patch.pricePerUnit !== undefined &&
+      toPiasters(patch.pricePerUnit) !== toPiasters(sale.pricePerUnit)
+    ) {
+      // Moving a line back to the catalogue price is a correction, not an
+      // override; anything else needs override_price.
+      const [prod] = await tx
+        .select({ id: products.id, name: products.name, price: products.price })
+        .from(products)
+        .where(and(eq(products.tenantId, tenantId), eq(products.id, sale.productId)))
+        .limit(1);
+      const listPiasters = prod ? toPiasters(prod.price) : null;
+      if (listPiasters !== toPiasters(patch.pricePerUnit)) {
+        if (!authority.overridePrice) {
+          throw new DomainError("PRICE_OVERRIDE_FORBIDDEN", 403, {
+            productId: sale.productId,
+            productName: sale.productName,
+            listPrice: prod ? Number(prod.price) : null,
+            pricePerUnit: patch.pricePerUnit,
+            permission: "override_price",
+          });
+        }
+        exceptions.push({
+          kind: "price_override",
+          productId: sale.productId,
+          originalValue: (toPiasters(sale.pricePerUnit) / 100).toFixed(2),
+          overriddenValue: (toPiasters(patch.pricePerUnit) / 100).toFixed(2),
+        });
+      }
+    }
+    if (patch.saleDate && patch.saleDate.getTime() !== sale.saleDate.getTime()) {
+      const dateException = checkSaleDate(patch.saleDate, now, authority);
+      if (dateException) {
+        exceptions.push({ ...dateException, originalValue: sale.saleDate.toISOString() });
+      }
+    }
     const newDiscType =
       patch.discountType === undefined
         ? (sale.discountType as DiscountType | null)
@@ -1531,6 +1667,24 @@ export async function updateSale(
         .for("update");
       if (p) {
         const stockDelta = oldQty - newQty;
+        // SEC-06: raising the quantity past the shelf used to floor at 0
+        // silently — an unaudited oversell. It now needs `oversell`.
+        if (stockDelta < 0 && p.quantity + stockDelta < 0) {
+          if (!authority.oversell) {
+            throw new DomainError("INSUFFICIENT_STOCK", 400, {
+              productId: sale.productId,
+              productName: sale.productName,
+              requested: -stockDelta,
+              available: p.quantity,
+            });
+          }
+          exceptions.push({
+            kind: "oversell",
+            productId: sale.productId,
+            originalValue: String(p.quantity),
+            overriddenValue: String(-stockDelta),
+          });
+        }
         const nextStock = Math.max(0, p.quantity + stockDelta);
         await tx
           .update(products)
@@ -1594,6 +1748,19 @@ export async function updateSale(
     // A pending pure-transfer part follows the new invoice total
     // (`amount_changed`); anything else is flagged `total_changed`.
     await onSaleUpdated(tx, tenantId, saleId, sale.totalPrice);
+    await recordSaleExceptions(
+      tx,
+      {
+        tenantId,
+        branchId: actor?.branchId ?? sale.branchId ?? null,
+        actorUserId: actor?.actorUserId ?? null,
+        source: "sale_edit",
+        invoiceId: sale.invoiceId ?? null,
+        saleId,
+        reason: actor?.exceptionReason ?? null,
+      },
+      exceptions,
+    );
   });
   await bustInsightsCache(tenantId);
 }
@@ -2100,6 +2267,16 @@ async function recordReturnTx(
     .limit(1)
     .for("update");
   if (!sale) throw new Error("البيع غير موجود");
+  // SEC-12: the product comes from the sale line, never from the request.
+  // A body naming another product used to restock THAT product (any SKU in
+  // the tenant) against this line's quantity.
+  if (input.productId !== sale.productId) {
+    throw new DomainError("RETURN_PRODUCT_MISMATCH", 400, {
+      lineId: sale.id,
+      productId: sale.productId,
+    });
+  }
+  const productId = sale.productId;
 
   // Cap: a line can give back at most what it sold, less what earlier
   // returns already took back (doc 14 R25 — the route used to credit any
@@ -2131,7 +2308,7 @@ async function recordReturnTx(
   await adjustProductStock(
     tx,
     tenantId,
-    input.productId,
+    productId,
     input.returnedQuantity,
     { allowNegative: true },
   );
@@ -2150,7 +2327,7 @@ async function recordReturnTx(
     .values({
       tenantId,
       saleId: input.saleId,
-      productId: input.productId,
+      productId,
       productName: sale.productName,
       returnedQuantity: input.returnedQuantity,
       reason: input.reason || null,
@@ -2159,7 +2336,7 @@ async function recordReturnTx(
 
   await tx.insert(productHistory).values({
     tenantId,
-    productId: input.productId,
+    productId,
     productName: sale.productName,
     type: "returned",
     delta: input.returnedQuantity,

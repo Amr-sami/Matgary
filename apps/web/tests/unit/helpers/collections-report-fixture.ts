@@ -23,6 +23,7 @@ import { recordCartSale, type CartSaleOptions } from "@/lib/repo/operations";
 import { confirmCollection, rejectCollection, saveCollectionSettings, type DecisionActor } from "@/lib/repo/collections";
 import { createCollectionAccount, type AccountActor } from "@/lib/repo/collection-accounts";
 import { seedCornerStorePreset } from "@/lib/seeds/cornerstore";
+import { OWNER_SALE_AUTHORITY } from "./sale-authority";
 
 export interface ReportFixture {
   tenantId: string;
@@ -105,7 +106,7 @@ export async function seedReportFixture(label: string): Promise<ReportFixture> {
     recordCartSale(tenantId, [{ productId, quantity: 1, pricePerUnit: price }], {
       branchId,
       recordedByUserId: ownerId,
-      recordedByRole: "owner",
+      authority: OWNER_SALE_AUTHORITY, recordedByRole: "owner",
       ...opts,
     });
   const owner: DecisionActor = { userId: ownerId, isOwner: true, accessibleBranchIds: null };

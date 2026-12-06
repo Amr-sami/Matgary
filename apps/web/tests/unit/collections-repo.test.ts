@@ -57,6 +57,7 @@ import {
   type AccountActor,
 } from "@/lib/repo/collection-accounts";
 import { seedCornerStorePreset } from "@/lib/seeds/cornerstore";
+import { OWNER_SALE_AUTHORITY } from "./helpers/sale-authority";
 
 const url = process.env.DATABASE_URL ?? "";
 const hasTestDb = /test/i.test(url);
@@ -108,7 +109,7 @@ function cart(prices: number[], opts: Partial<CartSaleOptions> = {}, pid = produ
   return recordCartSale(
     tenantId,
     prices.map((p) => ({ productId: pid, quantity: 1, pricePerUnit: p })),
-    { branchId, recordedByUserId: ownerId, recordedByRole: "owner", paymentMethod: "wallet", ...opts },
+    { branchId, recordedByUserId: ownerId, authority: OWNER_SALE_AUTHORITY, recordedByRole: "owner", paymentMethod: "wallet", ...opts },
   );
 }
 
@@ -333,7 +334,7 @@ describe.skipIf(!hasTestDb)("cart → pending (05 §4.6, acceptance 2–4)", () 
 
   it("legacy single-line sale: one part per invoice that accumulates while pending", async () => {
     const inv = `DC-LEG-${Math.random().toString(36).slice(2, 8)}`;
-    const base = { productId, quantitySold: 1, branchId, recordedByUserId: ownerId, paymentMethod: "wallet" as const, invoiceId: inv };
+    const base = { productId, quantitySold: 1, branchId, recordedByUserId: ownerId, authority: OWNER_SALE_AUTHORITY, paymentMethod: "wallet" as const, invoiceId: inv };
     const a = await recordSale(tenantId, { ...base, pricePerUnit: 100 });
     const b = await recordSale(tenantId, { ...base, pricePerUnit: 50 });
     expect(a.collectionStatus).toBe("pending");
@@ -364,7 +365,7 @@ describe.skipIf(!hasTestDb)("decisions (05 §4.9–§4.11, acceptance 5–9)", (
   });
 
   it("four-eyes: the recording staff member is refused; another staff member and the owner (own sale) may decide", async () => {
-    const byA = await cart([20], { recordedByUserId: staffA, recordedByRole: "staff" });
+    const byA = await cart([20], { recordedByUserId: staffA, authority: OWNER_SALE_AUTHORITY, recordedByRole: "staff" });
     expect(await codeOf(confirmCollection(tenantId, byA.collectionIds[0]!, staff(staffA), {}))).toBe("403:SELF_CONFIRM_FORBIDDEN");
     expect(await codeOf(rejectCollection(tenantId, byA.collectionIds[0]!, staff(staffA), { reason: "not_received" }))).toBe(
       "403:SELF_CONFIRM_FORBIDDEN",
@@ -607,7 +608,7 @@ describe.skipIf(!hasTestDb)("existing mutations (05 §4.12, acceptance 11)", () 
 
   it("editing a pure-transfer sale moves the pending amount (amount_changed); a split is flagged instead", async () => {
     const res = await cart([100]);
-    await updateSale(tenantId, res.saleIds[0]!, { pricePerUnit: 80 });
+    await updateSale(tenantId, res.saleIds[0]!, { pricePerUnit: 80 }, { actorUserId: ownerId, authority: OWNER_SALE_AUTHORITY });
     const [p] = await partsOf(res.invoiceId);
     expect(p!.amount).toBe("80.00");
     const ev = await eventsOf(p!.id);
@@ -615,7 +616,7 @@ describe.skipIf(!hasTestDb)("existing mutations (05 §4.12, acceptance 11)", () 
     expect(ev.at(-1)!.details).toMatchObject({ from: "100.00", to: "80.00" });
 
     const split = await cart([100], { collectionParts: [{ accountId: vfAccountId, amount: 60 }] });
-    await updateSale(tenantId, split.saleIds[0]!, { pricePerUnit: 90 });
+    await updateSale(tenantId, split.saleIds[0]!, { pricePerUnit: 90 }, { actorUserId: ownerId, authority: OWNER_SALE_AUTHORITY });
     const [s] = await partsOf(split.invoiceId);
     expect(s!.amount).toBe("60.00");
     expect(s!.flags).toContain("total_changed");
@@ -639,7 +640,7 @@ describe.skipIf(!hasTestDb)("list + summary (05 §4.13)", () => {
       recordCartSale(tenantId, [{ productId: pid, quantity: 1, pricePerUnit: 10 }], {
         branchId: b,
         recordedByUserId: by,
-        recordedByRole: "owner",
+        authority: OWNER_SALE_AUTHORITY, recordedByRole: "owner",
         paymentMethod: "wallet",
       });
     const x = await mk();
@@ -672,7 +673,7 @@ describe.skipIf(!hasTestDb)("list + summary (05 §4.13)", () => {
       recordCartSale(tenantId, [{ productId: pid, quantity: 1, pricePerUnit: price }], {
         branchId: b,
         recordedByUserId: ownerId,
-        recordedByRole: "owner",
+        authority: OWNER_SALE_AUTHORITY, recordedByRole: "owner",
         paymentMethod: "wallet",
         ...extra,
       });

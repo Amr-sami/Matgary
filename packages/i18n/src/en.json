@@ -742,7 +742,10 @@
         "errors": {
           "invalidDate": "Invalid date",
           "futureDate": "Can't record a sale for a future date",
-          "sessionMissing": "Your session is incomplete. Please reload the page."
+          "sessionMissing": "Your session is incomplete. Please reload the page.",
+          "priceOverrideForbidden": "Changing the price needs the \"Sell at a price other than the list price\" permission from the owner. Use a discount instead.",
+          "backdateForbidden": "Recording a sale more than 3 days back needs the \"Record backdated sales\" permission from the owner.",
+          "oversellForbidden": "Selling more than the stock on hand needs the \"Sell more than the stock on hand\" permission from the owner."
         }
       }
     },
