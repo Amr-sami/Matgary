@@ -6,11 +6,12 @@ import { requireAdmin } from "@/lib/admin/permissions";
 import { AdminMfaError, enableAdminMfa } from "@/lib/admin/mfa";
 import { logAuditEvent } from "@/lib/admin/audit";
 import { clientIp } from "@/lib/request-ip";
+import { foldDigitCode } from "@/lib/validation/request-rules";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const schema = z.object({ code: z.string().trim().min(6).max(10) });
+const schema = z.object({ code: z.preprocess(foldDigitCode, z.string().trim().min(6).max(10)) });
 
 export async function POST(req: NextRequest) {
   const r = await requireAdmin({ allowMfaPending: true, allowMustRotate: true });

@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePermissionAudited } from "@/lib/api/auth-helpers";
 import { deleteAttribute, updateAttribute } from "@/lib/repo/catalog-admin";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zText } from "@/lib/validation/schemas";
 
 const patchSchema = z.object({
-  label: z.string().min(1).max(80).optional(),
-  position: z.number().int().min(0).optional(),
+  label: zText(80, 1).optional(),
+  position: zInt().optional(),
   required: z.boolean().optional(),
 });
 
@@ -25,7 +27,7 @@ export async function PATCH(
   const body = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   if (!(await updateAttribute(r.ctx.tenantId, id, parsed.data))) return notFound();
   return NextResponse.json({ ok: true });

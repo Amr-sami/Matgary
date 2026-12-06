@@ -20,11 +20,13 @@ import {
   type CountScope,
   type CountStatus,
 } from "@/lib/repo/inventory-counts";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 const createSchema = z.object({
   scope: z.object({
     kind: z.enum(["all", "category", "brand"]),
-    value: z.string().nullable().optional(),
+    value: zText(120).nullable().optional(), // category id / brand name; bounded
   }),
 });
 
@@ -34,7 +36,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   const scope: CountScope = {
     kind: parsed.data.scope.kind,

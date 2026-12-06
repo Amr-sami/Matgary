@@ -31,6 +31,7 @@ import {
   transcribeAudio,
 } from "@/lib/ai/providers/transcribe";
 import { newRequestId } from "@/lib/ai/telemetry";
+import { legacyCodeValidationResponse } from "@/lib/api/validation-response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -84,10 +85,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: "INVALID_BODY", issue: parsed.error.issues[0]?.message ?? "invalid", requestId },
-      { status: 400, headers: { "X-Ai-Request-Id": requestId } },
-    );
+    const res = legacyCodeValidationResponse("INVALID_BODY", parsed.error, req, { requestId });
+    res.headers.set("X-Ai-Request-Id", requestId);
+    return res;
   }
 
   // Decode once, before hitting the provider, so an oversized clip rejects

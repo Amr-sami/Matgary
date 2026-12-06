@@ -6,6 +6,7 @@ import {
   getNotificationPreferences,
   setNotificationPreference,
 } from "@/lib/repo/notifications";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 // Per-user notification preferences. Everyone (owner + staff) can read and
 // write their OWN row — you don't need admin rights to opt out of your own
@@ -50,10 +51,7 @@ async function write(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "invalid body" },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
   const { eventType, inApp, push, email, digestMode } = parsed.data;
   // `eventType` is narrowed by the refine above; z.string().refine keeps the

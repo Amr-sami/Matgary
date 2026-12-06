@@ -17,6 +17,7 @@ import {
 import { CLOSED_IMPORT_STATUSES } from "@/lib/ai/import/binding";
 import { detectLocale } from "@/lib/ai/language";
 import { newRequestId, redactError } from "@/lib/ai/telemetry";
+import { legacyCodeValidationResponse } from "@/lib/api/validation-response";
 
 /**
  * F11 — Per-row inline edit for an in-flight import session.
@@ -80,14 +81,7 @@ export async function POST(req: NextRequest) {
   }
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      {
-        error: "INVALID_BODY",
-        reason: parsed.error.issues[0]?.message ?? "bad body",
-        requestId,
-      },
-      { status: 400 },
-    );
+    return legacyCodeValidationResponse("INVALID_BODY", parsed.error, req, { requestId });
   }
   const { sessionId, rowIndex, fields } = parsed.data;
 

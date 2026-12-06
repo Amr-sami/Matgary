@@ -12,19 +12,18 @@ import { tr } from "../i18n";
 import { createPending } from "../write/pending";
 import type { Tool } from "./types";
 import type { AiBlock, Locale } from "../responses";
+import { parseMoneyInput } from "@matgary/domain/validation/number-input";
 
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // ISO day — tolerates 'YYYY-MM-DD' which the executor pins to local noon.
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
+// Shared parser (input-validation pass): Arabic-Indic / Persian digits, ٫,
+// the one comma rule; strictly positive, ≤ 2 decimals, ≤ the storage
+// ceiling. Anything else is "no amount" (never rounded).
 function parseAmount(v: unknown): number | null {
-  if (typeof v === "number" && Number.isFinite(v) && v > 0) return v;
-  if (typeof v === "string") {
-    const latin = v.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/,/g, ".");
-    const n = Number(latin);
-    if (Number.isFinite(n) && n > 0) return n;
-  }
-  return null;
+  const r = parseMoneyInput(v, { min: 0.01 });
+  return r.ok && r.value !== null ? r.value : null;
 }
 
 function parseIsoDay(v: unknown): string | null {

@@ -6,6 +6,8 @@ import {
 } from "@/lib/api/auth-helpers";
 import { listAttributesForCategory } from "@/lib/repo/catalog";
 import { addAttribute } from "@/lib/repo/catalog-admin";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zText } from "@/lib/validation/schemas";
 
 export async function GET(
   _req: NextRequest,
@@ -24,8 +26,8 @@ const createSchema = z.object({
     .min(1)
     .max(40)
     .regex(/^[a-z0-9_-]+$/),
-  label: z.string().min(1).max(80),
-  position: z.number().int().min(0).optional(),
+  label: zText(80, 1),
+  position: zInt().optional(),
   required: z.boolean().optional(),
 });
 
@@ -39,7 +41,7 @@ export async function POST(
   const body = await req.json().catch(() => null);
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   const result = await addAttribute(r.ctx.tenantId, r.ctx.branchId, {
     categoryId: id,

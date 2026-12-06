@@ -5,6 +5,7 @@ import { z } from "zod";
 import { verifyResetCode } from "@/lib/repo/password-reset-code";
 import { rateLimit } from "@/lib/ratelimit";
 import { clientIp as requestIp } from "@/lib/request-ip";
+import { foldDigitCode } from "@/lib/validation/request-rules";
 
 /**
  * POST /api/account/password/verify-code { email, code }
@@ -16,8 +17,9 @@ import { clientIp as requestIp } from "@/lib/request-ip";
  * Unknown email, expired code and wrong code all answer "invalid_code".
  */
 const schema = z.object({
-  email: z.string().email().max(200),
-  code: z.string().trim().regex(/^\d{6}$/),
+  email: z.string().trim().email().max(200),
+  // Arabic-Indic / Persian digits fold to ASCII before the 6-digit check.
+  code: z.preprocess(foldDigitCode, z.string().regex(/^\d{6}$/)),
 });
 
 // Per-IP ceiling on top of the per-code 5-attempt limit.

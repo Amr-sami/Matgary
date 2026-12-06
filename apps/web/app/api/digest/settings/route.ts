@@ -3,6 +3,8 @@ import { z } from "zod";
 import { requirePermission } from "@/lib/api/auth-helpers";
 import { getDigestSettings, upsertDigestSettings } from "@/lib/repo/digest-runs";
 import { logActivity } from "@/lib/repo/activity";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zText } from "@/lib/validation/schemas";
 
 export async function GET() {
   const r = await requirePermission("manage_digest_settings");
@@ -13,7 +15,7 @@ export async function GET() {
 
 const schema = z.object({
   enabled: z.boolean().optional(),
-  digestHour: z.number().int().min(0).max(23).optional(),
+  digestHour: zInt({ max: 23 }).optional(),
   // Free-form so we accept Egyptian local format ("01001112233"), E.164
   // ("+201001112233"), and the form's trimmed-blank state ("" → null).
   ownerPhone: z
@@ -31,9 +33,10 @@ const schema = z.object({
   extraRecipients: z
     .array(
       z.object({
-        name: z.string().min(1).max(100),
-        phone: z.string().nullable().optional(),
-        email: z.string().email().nullable().optional(),
+        name: zText(100, 1),
+        // Free text like ownerPhone (rule 13); bounded to the same 40 chars.
+        phone: zText(40).nullable().optional(),
+        email: z.string().trim().email().nullable().optional(),
         locale: z.enum(["ar", "en"]).nullable().optional(),
       }),
     )
@@ -47,10 +50,7 @@ export async function PATCH(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0].message },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
   const updated = await upsertDigestSettings(r.ctx.tenantId, parsed.data);
   logActivity({

@@ -4,6 +4,7 @@ import { requirePermission } from "@/lib/api/auth-helpers";
 import { resetMemberPassword, TeamConflictError } from "@/lib/repo/team";
 import { logActivity } from "@/lib/repo/activity";
 import { rateLimit } from "@/lib/ratelimit";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 // Manager flow — looser than self-change but still bounded so a compromised
 // owner session can't fan a password rewrite out across the whole team.
@@ -27,7 +28,7 @@ export async function POST(
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   const limit = await rateLimit("pwd.reset", r.ctx.userId, {
     limit: PWD_RESET_LIMIT,

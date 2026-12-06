@@ -3,19 +3,21 @@ import { z } from "zod";
 import { requirePermissionWithBranch } from "@/lib/api/auth-helpers";
 import { bulkDeleteProducts, bulkUpdateProducts } from "@/lib/repo/catalog";
 import { seesCost } from "@/lib/finance/visibility";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zMoney, zText } from "@/lib/validation/schemas";
 
 const patchSchema = z.object({
   ids: z.array(z.string().uuid()).min(1),
   patch: z
     .object({
-      brand: z.string().max(80).nullable().optional(),
-      quantity: z.number().int().min(0).optional(),
-      price: z.number().min(0).optional(),
-      costPrice: z.number().min(0).nullable().optional(),
-      lowStockThreshold: z.number().int().min(0).optional(),
-      tags: z.array(z.string().max(40)).optional(),
-      supplier: z.string().max(120).nullable().optional(),
-      location: z.string().max(120).nullable().optional(),
+      brand: zText(80).nullable().optional(),
+      quantity: zInt().optional(),
+      price: zMoney().optional(),
+      costPrice: zMoney().nullable().optional(),
+      lowStockThreshold: zInt().optional(),
+      tags: z.array(zText(40)).optional(),
+      supplier: zText(120).nullable().optional(),
+      location: zText(120).nullable().optional(),
     })
     .refine((v) => Object.keys(v).length > 0, "patch must include at least one field"),
 });
@@ -29,7 +31,7 @@ export async function PATCH(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   // SEC-09: a caller without view_cost cannot write cost in bulk (it would
   // overwrite cost it may not read); the key is refused outright.
@@ -49,7 +51,7 @@ export async function DELETE(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = deleteSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   await bulkDeleteProducts(r.ctx.tenantId, parsed.data.ids);
   return NextResponse.json({ ok: true });

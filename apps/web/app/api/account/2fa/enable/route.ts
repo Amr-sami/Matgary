@@ -3,10 +3,12 @@ import { z } from "zod";
 import { forbidDuringImpersonation, requireTenant } from "@/lib/api/auth-helpers";
 import { TotpRateLimitedError, verifyAndEnable } from "@/lib/repo/account-security";
 import { logActivity } from "@/lib/repo/activity";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { foldDigitCodeIfNumeric } from "@/lib/validation/request-rules";
 
 const schema = z.object({
   secret: z.string().min(16).max(64),
-  code: z.string().min(6).max(8),
+  code: z.preprocess(foldDigitCodeIfNumeric, z.string().min(6).max(8)),
   /** SEC-21 — the CURRENT password, so a stolen session or an impersonating
    *  admin cannot bind their own authenticator to the owner's account. */
   password: z.string().min(1).max(200),
@@ -28,10 +30,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0].message },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
   try {
     // verifyAndEnable bumps users.token_version and revokes every session on

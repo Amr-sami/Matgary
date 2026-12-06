@@ -17,6 +17,8 @@ import {
 } from "@/lib/finance/expense-mutations";
 import { auditFinancial } from "@/lib/finance/audit";
 import { uuidShape } from "@/lib/finance/uuid-shape";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zMoney, zText } from "@/lib/validation/schemas";
 
 const listQuerySchema = z.object({
   from: z.string().datetime().optional(),
@@ -24,13 +26,13 @@ const listQuerySchema = z.object({
   // uuidShape, not z.string().uuid(): the seeded system category IDs
   // (migration 0064) have variant nibble `0` and fail RFC 4122.
   categoryId: uuidShape.optional(),
-  paymentMethod: z.string().max(40).optional(),
+  paymentMethod: zText(40).optional(),
   status: z.enum(["posted", "voided", "any"]).optional(),
   minAmount: z.coerce.number().min(0).optional(),
   maxAmount: z.coerce.number().min(0).optional(),
-  search: z.string().max(200).optional(),
+  search: zText(200).optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
-  cursor: z.string().max(100).nullable().optional(),
+  cursor: zText(100).nullable().optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -61,17 +63,17 @@ export async function GET(req: NextRequest) {
 }
 
 const createSchema = z.object({
-  title: z.string().min(1).max(200),
-  amount: z.number().min(0),
+  title: zText(200, 1),
+  amount: zMoney(),
   // ISO date-time OR plain date — accept both for convenience.
   date: z
     .string()
-    .refine((v) => !Number.isNaN(new Date(v).getTime()), { message: "invalid date" }),
+    .refine((v) => !Number.isNaN(new Date(v).getTime()), { message: "INVALID_DATE", params: { code: "INVALID_DATE" } }),
   // uuidShape accepts seeded system categories too (00000000-0000-4011-…).
   categoryId: uuidShape,
   paymentMethod: z.enum(["cash", "instapay", "wallet", "card", "other"]).optional().nullable(),
-  referenceNumber: z.string().max(80).optional().nullable(),
-  note: z.string().max(500).optional().nullable(),
+  referenceNumber: zText(80).optional().nullable(),
+  note: zText(500).optional().nullable(),
   supplierId: uuidShape.optional().nullable(),
 });
 
@@ -86,10 +88,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "invalid_body" },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
 
   try {

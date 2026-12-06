@@ -10,6 +10,7 @@ import {
 import { loadInsightsOverview } from "@/lib/repo/insights";
 import { withTenant } from "@/lib/db";
 import { branches } from "@/lib/db/schema";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 export const runtime = "nodejs";
 // Aggregations change as soon as a new sale lands and the cache busts; we
@@ -44,7 +45,8 @@ const querySchema = z
       if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: "invalid date",
+          message: "INVALID_DATE",
+          params: { code: "INVALID_DATE" },
         });
         return;
       }
@@ -74,10 +76,7 @@ export async function GET(req: NextRequest) {
     branchId: req.nextUrl.searchParams.get("branchId") ?? undefined,
   });
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "invalid query" },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
 
   const window =

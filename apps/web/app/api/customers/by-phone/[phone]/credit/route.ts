@@ -6,19 +6,21 @@ import { grantCredit } from "@/lib/repo/loyalty";
 import { logActivity } from "@/lib/repo/activity";
 import { normalizeEgyptPhone } from "@/lib/validators/egypt";
 import { isDomainError } from "@/lib/errors";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
+import { zSignedMoneyNonZero } from "@/lib/validation/request-rules";
 
 export const runtime = "nodejs";
 
 const schema = z.object({
   /** Signed amount in EGP. Positive = grant, negative = deduct. */
-  amountEgp: z
-    .number()
-    .refine((v) => Number.isFinite(v) && v !== 0, "amount required"),
+  //  ≤ 2 decimals, within ± the numeric(12,2) ceiling, never 0.
+  amountEgp: zSignedMoneyNonZero(),
   /** Required free-form note explaining why — surfaces in the wallet
    *  history so the owner can answer "why did Ahmed get 50 EGP?". */
-  reason: z.string().min(2).max(500),
+  reason: zText(500, 2),
   /** Optional name to seed the wallet's customerName field if absent. */
-  customerName: z.string().max(120).optional(),
+  customerName: zText(120).optional(),
 });
 
 /**
@@ -48,10 +50,7 @@ export async function POST(
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "بيانات غير صالحة" },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
 
   try {

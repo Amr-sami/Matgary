@@ -5,13 +5,15 @@ import {
   deleteAttendanceEvent,
   updateAttendanceEvent,
 } from "@/lib/repo/attendance-events";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 const TYPES = ["check_in", "check_out"] as const;
 
 const patchSchema = z.object({
   type: z.enum(TYPES).optional(),
   occurredAt: z.string().datetime().optional(),
-  note: z.string().max(500).nullable().optional(),
+  note: zText(500).nullable().optional(),
   requiresReview: z.boolean().optional(),
 });
 
@@ -31,10 +33,7 @@ export async function PATCH(
   const body = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0].message },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
   const patch = {
     type: parsed.data.type,

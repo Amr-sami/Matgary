@@ -8,6 +8,8 @@ import {
 import { CATALOG_CACHE, cacheHeaders } from "@/lib/api/cache-headers";
 import { addSupplier, listSuppliers } from "@/lib/repo/suppliers";
 import { logActivity } from "@/lib/repo/activity";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 export async function GET(req: NextRequest) {
   const r = await requirePermission("view_suppliers");
@@ -27,11 +29,11 @@ export async function GET(req: NextRequest) {
 }
 
 const createSchema = z.object({
-  name: z.string().min(1).max(120),
-  phone: z.string().max(40).nullable().optional(),
-  email: z.string().email().max(120).nullable().optional().or(z.literal("")),
-  address: z.string().max(255).nullable().optional(),
-  notes: z.string().max(2000).nullable().optional(),
+  name: zText(120, 1),
+  phone: zText(40).nullable().optional(),
+  email: z.string().trim().email().max(120).nullable().optional().or(z.literal("")),
+  address: zText(255).nullable().optional(),
+  notes: zText(2000).nullable().optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -47,7 +49,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   const result = await addSupplier(r.ctx.tenantId, branch.branchId, {
     name: parsed.data.name,

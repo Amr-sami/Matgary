@@ -6,13 +6,15 @@ import {
   extendTrial,
 } from "@/lib/admin/tenant-actions";
 import { clientIpOrNull } from "@/lib/request-ip";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const schema = z.object({
-  days: z.number().int().min(1).max(90),
-  reason: z.string().max(500).nullable().optional(),
+  days: zInt({ min: 1, max: 90 }),
+  reason: zText(500).nullable().optional(),
 });
 
 export async function POST(
@@ -27,10 +29,7 @@ export async function POST(
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "INVALID" },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
 
   try {

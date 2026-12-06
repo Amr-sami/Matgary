@@ -6,6 +6,8 @@ import {
   upsertAttendanceSettings,
 } from "@/lib/repo/attendance";
 import { logActivity } from "@/lib/repo/activity";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zDecimal, zInt } from "@/lib/validation/schemas";
 
 export async function GET() {
   const r = await requirePermission("manage_team");
@@ -15,13 +17,14 @@ export async function GET() {
 }
 
 const putSchema = z.object({
-  workHoursPerDay: z.number().positive().max(24).optional(),
+  // numeric(4,2): > 0 and ≤ 24 as before, ≤ 2 dp.
+  workHoursPerDay: zDecimal(2, { min: 0.01, max: 24 }).optional(),
   weekendDays: z
-    .array(z.number().int().min(1).max(7))
+    .array(zInt({ min: 1, max: 7 }))
     .max(7)
     .optional(),
-  overtimeMultiplier: z.number().min(1).max(5).optional(),
-  graceMinutesLate: z.number().int().min(0).max(120).optional(),
+  overtimeMultiplier: zDecimal(2, { min: 1, max: 5 }).optional(),
+  graceMinutesLate: zInt({ max: 120 }).optional(),
 });
 
 export async function PUT(req: NextRequest) {
@@ -30,10 +33,7 @@ export async function PUT(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = putSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0].message },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
   const settings = await upsertAttendanceSettings(r.ctx.tenantId, parsed.data);
   logActivity({

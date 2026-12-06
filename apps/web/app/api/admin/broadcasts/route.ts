@@ -7,6 +7,8 @@ import {
   listAllBroadcasts,
 } from "@/lib/admin/broadcasts";
 import { clientIpOrNull } from "@/lib/request-ip";
+import { legacyCodeValidationResponse } from "@/lib/api/validation-response";
+import { zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,10 +24,10 @@ const createSchema = z.object({
   // Allow empty strings here — the pre-Zod step below mirrors a single
   // filled language to the other so operators can publish in just AR or
   // just EN. We still enforce "at least one non-empty" before Zod runs.
-  titleAr: z.string().max(120),
-  titleEn: z.string().max(120),
-  bodyAr: z.string().max(1000).nullable().optional(),
-  bodyEn: z.string().max(1000).nullable().optional(),
+  titleAr: zText(120),
+  titleEn: zText(120),
+  bodyAr: zText(1000).nullable().optional(),
+  bodyEn: zText(1000).nullable().optional(),
   severity: z.enum(["info", "warning", "critical"]),
   audience: z.enum(["all", "owners", "staff"]),
   // Both optional — defaults to "live immediately, no end" so the simple
@@ -57,10 +59,7 @@ export async function POST(req: NextRequest) {
   }
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: zodCodeFor(parsed.error.issues[0]) },
-      { status: 400 },
-    );
+    return legacyCodeValidationResponse(zodCodeFor(parsed.error.issues[0]), parsed.error, req);
   }
   // After mirroring, at least one title must be non-empty.
   if (!parsed.data.titleAr.trim() && !parsed.data.titleEn.trim()) {

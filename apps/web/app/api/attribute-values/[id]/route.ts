@@ -5,10 +5,12 @@ import {
   deleteAttributeValue,
   updateAttributeValue,
 } from "@/lib/repo/catalog-admin";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zText } from "@/lib/validation/schemas";
 
 const patchSchema = z.object({
-  label: z.string().min(1).max(80).optional(),
-  position: z.number().int().min(0).optional(),
+  label: zText(80, 1).optional(),
+  position: zInt().optional(),
 });
 
 // C20 class — a non-uuid id made Postgres refuse the cast (500) and an unknown
@@ -27,7 +29,7 @@ export async function PATCH(
   const body = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   if (!(await updateAttributeValue(r.ctx.tenantId, id, parsed.data))) return notFound();
   return NextResponse.json({ ok: true });

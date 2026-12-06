@@ -12,6 +12,8 @@ import {
   decodeCustomerCursor,
   encodeCustomerCursor,
 } from "@/lib/repo/customer-cursor";
+import { zText } from "@/lib/validation/schemas";
+import { normalizeDigits } from "@matgary/domain/collections/normalize";
 
 // GET /api/v1/customers — the customer list, aggregated on the server.
 //
@@ -46,12 +48,12 @@ const MAX_LIMIT = 200;
 const MIN_PHONE_FRAGMENT = 3;
 
 const querySchema = z.object({
-  cursor: z.string().min(1).max(200).nullable(),
+  cursor: zText(200, 1).nullable(),
   // Coerced, not clamped, by zod: a non-numeric `limit` is a client bug and
   // gets its own machine code, while an out-of-range number is clamped below
   // (silently serving 200 beats failing a screen over an over-eager prefetch).
   limit: z.coerce.number().int().positive().nullable(),
-  q: z.string().max(120).nullable(),
+  q: zText(120).nullable(),
 });
 
 // The cursor codec lives in lib/repo/customer-cursor.ts: it carries the
@@ -74,10 +76,8 @@ function escapeLike(s: string): string {
  * exactly the two code-point ranges that file's ARABIC_DIGITS map covers.
  */
 function asciiDigits(s: string): string {
-  return s.replace(/[٠-٩۰-۹]/g, (ch) => {
-    const cp = ch.codePointAt(0)!;
-    return String(cp - (cp <= 0x0669 ? 0x0660 : 0x06f0));
-  });
+  // The shared digit folder (input-validation pass) — same two ranges.
+  return normalizeDigits(s);
 }
 
 /**

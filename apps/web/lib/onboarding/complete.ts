@@ -10,6 +10,7 @@ import { bustCatalogCache } from "@/lib/repo/catalog";
 import { seedCornerStorePreset } from "@/lib/seeds/cornerstore";
 import type { Locale } from "@/lib/i18n/config";
 import { normalizeEgyptPhoneAny } from "@/lib/validators/egypt";
+import { zText } from "@/lib/validation/schemas";
 
 /**
  * Onboarding completion, transport-agnostic.
@@ -23,8 +24,8 @@ import { normalizeEgyptPhoneAny } from "@/lib/validators/egypt";
  */
 
 export const onboardingSchema = z.object({
-  shopName: z.string().min(1).max(80),
-  shopPhone: z.string().max(40).optional().or(z.literal("")),
+  shopName: zText(80, 1),
+  shopPhone: zText(40).optional().or(z.literal("")),
   preset: z.enum(["cornerstore", "blank"]),
 });
 

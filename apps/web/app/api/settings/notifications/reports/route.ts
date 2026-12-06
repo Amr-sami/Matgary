@@ -13,6 +13,8 @@ import { withTenant } from "@/lib/db";
 import { tenantReportSettings } from "@/lib/db/schema";
 import { requireTenant } from "@/lib/api/auth-helpers";
 import { logActivity } from "@/lib/repo/activity";
+import { legacyCodeValidationResponse } from "@/lib/api/validation-response";
+import { zInt } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,16 +36,16 @@ const DEFAULTS = {
 
 const patchSchema = z.object({
   dailyEnabled: z.boolean().optional(),
-  dailyHour: z.number().int().min(0).max(23).optional(),
-  dailyMinute: z.number().int().min(0).max(59).optional(),
+  dailyHour: zInt({ max: 23 }).optional(),
+  dailyMinute: zInt({ max: 59 }).optional(),
   weeklyEnabled: z.boolean().optional(),
-  weeklyDow: z.number().int().min(0).max(6).optional(),
-  weeklyHour: z.number().int().min(0).max(23).optional(),
-  weeklyMinute: z.number().int().min(0).max(59).optional(),
+  weeklyDow: zInt({ max: 6 }).optional(),
+  weeklyHour: zInt({ max: 23 }).optional(),
+  weeklyMinute: zInt({ max: 59 }).optional(),
   monthlyEnabled: z.boolean().optional(),
-  monthlyDay: z.number().int().min(1).max(28).optional(),
-  monthlyHour: z.number().int().min(0).max(23).optional(),
-  monthlyMinute: z.number().int().min(0).max(59).optional(),
+  monthlyDay: zInt({ min: 1, max: 28 }).optional(),
+  monthlyHour: zInt({ max: 23 }).optional(),
+  monthlyMinute: zInt({ max: 59 }).optional(),
   recipients: z.array(z.string().uuid()).max(50).optional(),
 });
 
@@ -107,10 +109,7 @@ export async function PATCH(req: Request) {
   }
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: "INVALID_BODY", issue: parsed.error.issues[0]?.message },
-      { status: 400 },
-    );
+    return legacyCodeValidationResponse("INVALID_BODY", parsed.error, req);
   }
 
   const [existing] = await withTenant(r.ctx.tenantId, (tx) =>

@@ -12,32 +12,32 @@ import {
   REJECT_REASON_VALUES,
 } from "@matgary/domain/collections/types";
 import { NOTE_MAX_LENGTH } from "@/lib/repo/collections";
+import { zDateOnly, zInt, zMoney, zText } from "@/lib/validation/schemas";
 
-const reviewThreshold = z
-  .union([z.number(), z.string().trim().regex(/^\d+(\.\d{1,2})?$/).transform(Number)])
-  .pipe(z.number().min(0).max(10_000_000));
+// Number or typed string (Arabic digits folded), ≤ 2 dp, 0–10,000,000.
+const reviewThreshold = zMoney({ max: 10_000_000 });
 
 /** Every account field except rail / provider. `null` clears a field (the
  *  mobile form sends the other rail's fields as null on create). */
 const accountFields = {
-  holderName: z.string().max(80).nullable().optional(),
+  holderName: zText(80).nullable().optional(),
   branchId: z.string().uuid().nullable().optional(),
-  ipaLink: z.string().max(300).nullable().optional(),
-  ipaHandle: z.string().max(80).nullable().optional(),
-  accountLast4: z.string().max(8).nullable().optional(),
+  ipaLink: zText(300).nullable().optional(),
+  ipaHandle: zText(80).nullable().optional(),
+  accountLast4: zText(8).nullable().optional(),
   isPrepaidCard: z.boolean().nullable().optional(),
-  iban: z.string().max(64).nullable().optional(),
-  walletMsisdn: z.string().max(32).nullable().optional(),
-  walletOpenedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  iban: zText(64).nullable().optional(),
+  walletMsisdn: zText(32).nullable().optional(),
+  walletOpenedOn: zDateOnly.nullable().optional(),
   isDefaultForMobile: z.boolean().nullable().optional(),
   isPosDefault: z.boolean().nullable().optional(),
   autoConfirmEnabled: z.boolean().nullable().optional(),
   reviewThreshold: reviewThreshold.nullable().optional(),
   balanceCheckEnabled: z.boolean().nullable().optional(),
-  sortOrder: z.number().int().min(-1_000_000).max(1_000_000).nullable().optional(),
+  sortOrder: zInt({ min: -1_000_000, allowNegative: true, max: 1_000_000 }).nullable().optional(),
 };
 
-const label = z.string().trim().min(1).max(60);
+const label = zText(60, 1);
 
 /** POST collections/accounts (05 §4.14 AccountCreateBody). */
 export const accountCreateSchema = z
@@ -63,7 +63,7 @@ export const rejectSchema = z
   .object({
     reason: z.enum(REJECT_REASON_VALUES),
     outcome: z.enum(REJECT_OUTCOME_VALUES).optional(),
-    customerPhone: z.string().max(40).optional(),
+    customerPhone: zText(40).optional(),
     note,
   })
   .strict();
@@ -82,7 +82,7 @@ export const settingsPatchSchema = z
   .object({
     collectionsEnabled: z.boolean().optional(),
     collectionsRequireAccount: z.boolean().optional(),
-    collectionsStaleAfterMinutes: z.number().int().min(15).max(1440).optional(),
+    collectionsStaleAfterMinutes: zInt({ min: 15, max: 1440 }).optional(),
     collectionsAutoConfirmEnabled: z.boolean().optional(),
     collectionsStorePayerNames: z.boolean().optional(),
   })

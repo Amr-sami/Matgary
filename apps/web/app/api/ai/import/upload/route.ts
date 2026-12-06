@@ -5,6 +5,7 @@ import { requirePermission } from "@/lib/api/auth-helpers";
 import { ImportError, ingestFile } from "@/lib/ai/import/session";
 import { detectLocale } from "@/lib/ai/language";
 import { newRequestId, redactError } from "@/lib/ai/telemetry";
+import { legacyCodeValidationResponse } from "@/lib/api/validation-response";
 
 /**
  * F10.1 — Import upload endpoint.
@@ -55,10 +56,7 @@ export async function POST(req: NextRequest) {
   }
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: "INVALID_BODY", reason: parsed.error.issues[0]?.message ?? "bad body", requestId },
-      { status: 400 },
-    );
+    return legacyCodeValidationResponse("INVALID_BODY", parsed.error, req, { requestId });
   }
 
   const buffer = Buffer.from(parsed.data.bodyBase64, "base64");

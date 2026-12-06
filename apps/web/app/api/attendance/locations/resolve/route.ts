@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePermission } from "@/lib/api/auth-helpers";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { fieldErrorResponse } from "@/lib/api/validation-response";
 
 const SHORTLINK_HOSTS = ["maps.app.goo.gl", "goo.gl"];
 
@@ -45,10 +47,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0].message },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
 
   const url = parsed.data.url;
@@ -56,7 +55,7 @@ export async function POST(req: NextRequest) {
   try {
     host = new URL(url).host;
   } catch {
-    return NextResponse.json({ error: "رابط غير صالح" }, { status: 400 });
+    return fieldErrorResponse([{ path: "url", code: "INVALID_FORMAT" }], req);
   }
   if (!SHORTLINK_HOSTS.includes(host)) {
     // Not a short link — caller should parse it directly.

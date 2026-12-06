@@ -7,6 +7,8 @@ import { authDevices, pushTokens } from "@/lib/db/schema";
 import { requireTenant } from "@/lib/api/auth-helpers";
 import { EXPO_TOKEN_RE } from "@/lib/push/expo-push";
 import { registerPushToken } from "@/lib/push/register";
+import { zText } from "@/lib/validation/schemas";
+import { legacyCodeValidationResponse } from "@/lib/api/validation-response";
 
 // Expo push token registry (doc 06 §8.3, §8.5).
 //
@@ -28,7 +30,7 @@ export const dynamic = "force-dynamic";
 const registerSchema = z.object({
   token: z.string().max(200).regex(EXPO_TOKEN_RE, "Not an Expo push token"),
   platform: z.enum(["ios", "android"]),
-  deviceName: z.string().trim().min(1).max(120).optional(),
+  deviceName: zText(120, 1).optional(),
 });
 
 const deleteSchema = z.object({
@@ -41,10 +43,9 @@ export async function POST(req: Request) {
 
   const parsed = registerSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: "INVALID_BODY", issues: parsed.error.flatten().fieldErrors },
-      { status: 400 },
-    );
+    // `issues` (zod's English text per field) is replaced by the shared
+    // message + fields contract; the INVALID_BODY code stays.
+    return legacyCodeValidationResponse("INVALID_BODY", parsed.error, req);
   }
   const { tenantId, userId } = auth.ctx;
   // SEC-28 — the install this caller signed in from, read from ITS OWN live

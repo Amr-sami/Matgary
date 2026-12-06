@@ -5,6 +5,8 @@ import {
   createStoreLocation,
   listStoreLocations,
 } from "@/lib/repo/attendance";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zText } from "@/lib/validation/schemas";
 
 export async function GET() {
   const r = await requirePermission("manage_team");
@@ -14,10 +16,10 @@ export async function GET() {
 }
 
 const postSchema = z.object({
-  name: z.string().min(1).max(80),
+  name: zText(80, 1),
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
-  geofenceRadiusM: z.number().int().min(10).max(2000).optional(),
+  geofenceRadiusM: zInt({ min: 10, max: 2000 }).optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -26,10 +28,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = postSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0].message },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
   const location = await createStoreLocation(r.ctx.tenantId, parsed.data);
   return NextResponse.json({ location }, { status: 201 });

@@ -13,12 +13,14 @@ import {
   CategorySlugConflictError,
   createCustomCategory,
 } from "@/lib/finance/category-mutations";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 const createSchema = z.object({
   parentId: z.string().uuid(),
-  nameEn: z.string().trim().min(1).max(80),
-  nameAr: z.string().trim().min(1).max(80),
-  slug: z.string().optional(),
+  nameEn: zText(80, 1),
+  nameAr: zText(80, 1),
+  slug: z.string().max(80).optional(), // ignored; bounded only
 });
 
 export async function GET(_req: NextRequest) {
@@ -37,10 +39,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "invalid_body" },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
 
   try {

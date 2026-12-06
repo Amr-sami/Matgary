@@ -8,6 +8,8 @@ import {
 } from "@/lib/repo/attendance-events";
 import { listStoreLocations } from "@/lib/repo/attendance";
 import { logActivity } from "@/lib/repo/activity";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zText } from "@/lib/validation/schemas";
 
 const TYPES = ["check_in", "check_out"] as const;
 const SOURCES = ["manual", "geofence"] as const;
@@ -17,8 +19,8 @@ const postSchema = z.object({
   source: z.enum(SOURCES),
   latitude: z.number().min(-90).max(90).nullable().optional(),
   longitude: z.number().min(-180).max(180).nullable().optional(),
-  accuracyM: z.number().int().nonnegative().nullable().optional(),
-  note: z.string().max(500).nullable().optional(),
+  accuracyM: zInt().nullable().optional(),
+  note: zText(500).nullable().optional(),
 });
 
 /**
@@ -32,10 +34,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = postSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0].message },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
 
   if (parsed.data.source === "manual") {

@@ -5,6 +5,8 @@ import { requirePermissionWithBranch } from "@/lib/api/auth-helpers";
 import { getGreenApiCredentials } from "@/lib/repo/settings";
 import { rateLimit } from "@/lib/ratelimit";
 import { greenApiErrorMessage, greenApiPost } from "@/lib/whatsapp/green-api";
+import { validationBody } from "@/lib/api/validation-response";
+import { zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 
@@ -14,8 +16,8 @@ const WA_LIMIT = 30;
 const WA_WINDOW_SEC = 60;
 
 const schema = z.object({
-  phone: z.string().min(1).max(40),
-  message: z.string().min(1).max(4000),
+  phone: zText(40, 1),
+  message: zText(4000, 1),
 });
 
 export async function POST(req: Request) {
@@ -48,7 +50,7 @@ export async function POST(req: Request) {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {
     return NextResponse.json(
-      { ok: false, error: parsed.error.issues[0].message },
+      { ok: false, ...validationBody(parsed.error, req) },
       { status: 400 },
     );
   }

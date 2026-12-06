@@ -14,15 +14,17 @@ import { verifyTotp } from "@/lib/totp";
 import { isLegacyTotpSecret, openTotpSecret, sealTotpSecret } from "@/lib/totp-secret";
 import { logAuditEvent } from "@/lib/admin/audit";
 import { clientIp } from "@/lib/request-ip";
+import { zText } from "@/lib/validation/schemas";
+import { foldDigitCode } from "@/lib/validation/request-rules";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const schema = z.object({
-  email: z.string().email().max(200),
+  email: z.string().trim().email().max(200),
   password: z.string().min(1).max(200),
   /** SEC-22 — authenticator code; required once the admin has enrolled. */
-  totp: z.string().trim().min(6).max(10).optional(),
+  totp: z.preprocess(foldDigitCode, zText(10, 6)).optional(),
 });
 
 // Identical generic response for "no such email" and "wrong password". Never

@@ -9,6 +9,8 @@ import { rateLimit } from "@/lib/ratelimit";
 import { logActivity } from "@/lib/repo/activity";
 import { canManageMember } from "@/lib/repo/team";
 import type { Permission } from "@/lib/permissions";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 // Owner-only diagnostic: given a login email + password, tell the owner
 // EXACTLY what would happen if the employee tried to log in — distinguishing
@@ -26,7 +28,7 @@ const TEST_LOGIN_LIMIT = 10;
 const TEST_LOGIN_WINDOW_SEC = 60 * 60;
 
 const schema = z.object({
-  email: z.string().min(3).max(200),
+  email: zText(200, 3),
   password: z.string().min(1).max(128),
 });
 
@@ -63,7 +65,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
 
   const email = normalize(parsed.data.email);

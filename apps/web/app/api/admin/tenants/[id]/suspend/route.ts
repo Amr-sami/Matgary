@@ -6,12 +6,14 @@ import {
   suspendTenant,
 } from "@/lib/admin/tenant-actions";
 import { clientIpOrNull } from "@/lib/request-ip";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const schema = z.object({
-  reason: z.string().min(1).max(500),
+  reason: zText(500, 1),
 });
 
 export async function POST(
@@ -25,10 +27,7 @@ export async function POST(
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "INVALID" },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
 
   try {

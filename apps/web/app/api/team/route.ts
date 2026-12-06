@@ -13,6 +13,8 @@ import { ALL_PERMISSIONS, type Permission } from "@/lib/permissions";
 import { logActivity } from "@/lib/repo/activity";
 import { withTenant } from "@/lib/db";
 import { branches } from "@/lib/db/schema";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 export async function GET(req: NextRequest) {
   const r = await requirePermission("manage_team");
@@ -29,17 +31,19 @@ export async function GET(req: NextRequest) {
 }
 
 const createSchema = z.object({
-  username: z.string().min(2).max(40),
-  displayName: z.string().min(1).max(80),
+  // Same rule as lib/repo/team.ts (which still re-checks): lower-case
+  // [a-z0-9._-], 2–40. Upper case is folded like the repo always did.
+  username: zText(40, 2).toLowerCase().regex(/^[a-z0-9._-]{2,40}$/),
+  displayName: zText(80, 1),
   password: z.string().min(8).max(128),
   permissions: z
     .array(z.enum(ALL_PERMISSIONS as [Permission, ...Permission[]]))
     .default([]),
-  phone: z.string().max(40).nullable().optional(),
-  nationalId: z.string().max(40).nullable().optional(),
-  address: z.string().max(255).nullable().optional(),
-  profilePhotoPath: z.string().max(255).nullable().optional(),
-  idPhotoPath: z.string().max(255).nullable().optional(),
+  phone: zText(40).nullable().optional(),
+  nationalId: zText(40).nullable().optional(),
+  address: zText(255).nullable().optional(),
+  profilePhotoPath: zText(255).nullable().optional(),
+  idPhotoPath: zText(255).nullable().optional(),
   branchId: z.string().uuid(),
 });
 
@@ -49,7 +53,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   // SEC-11 — a non-owner manager cannot mint an account more powerful than
   // itself (it would know the password): only permissions it holds, and

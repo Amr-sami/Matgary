@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
   const count = (json as { messages?: unknown })?.messages;
   if (Array.isArray(count) && count.length > INGEST_MAX_MESSAGES) return tooLarge("messages");
   const parsed = ingestBodySchema.safeParse(json);
-  if (!parsed.success) return invalidRequest(parsed.error);
+  if (!parsed.success) return invalidRequest(parsed.error, req);
 
   try {
     const out = await ingestMessages(

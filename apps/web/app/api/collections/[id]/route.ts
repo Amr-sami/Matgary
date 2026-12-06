@@ -80,7 +80,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const rl = await checkTenantRateLimit(r.ctx.tenantId, "write.default");
   if (!rl.ok) return rl.response;
   const parsed = collectionPatchSchema.safeParse(body);
-  if (!parsed.success) return invalidRequest(parsed.error);
+  if (!parsed.success) return invalidRequest(parsed.error, req);
 
   try {
     const { dto } = await updatePendingCollection(

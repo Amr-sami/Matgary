@@ -10,6 +10,8 @@ import { resolveBranchFilter } from "@/lib/api/branch-context";
 import { CATALOG_CACHE, cacheHeaders } from "@/lib/api/cache-headers";
 import { listCategories } from "@/lib/repo/catalog";
 import { addCategory } from "@/lib/repo/catalog-admin";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zText } from "@/lib/validation/schemas";
 
 export async function GET(req: NextRequest) {
   const r = await requireTenant();
@@ -34,9 +36,9 @@ const createSchema = z.object({
     .min(1)
     .max(40)
     .regex(/^[a-z0-9_-]+$/, "key must be lowercase letters, digits, _ or -"),
-  label: z.string().min(1).max(80),
-  icon: z.string().max(40).optional(),
-  position: z.number().int().min(0).optional(),
+  label: zText(80, 1),
+  icon: zText(40).optional(),
+  position: zInt().optional(),
   hasAttributes: z.boolean().optional(),
 });
 
@@ -46,7 +48,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   try {
     const result = await addCategory(r.ctx.tenantId, r.ctx.branchId, parsed.data);

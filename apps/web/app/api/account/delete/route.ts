@@ -7,9 +7,11 @@ import { tenants } from "@/lib/db/schema";
 import { scheduleDeletion } from "@/lib/repo/tenant-deletion";
 import { logActivity } from "@/lib/repo/activity";
 import { rateLimit } from "@/lib/ratelimit";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zText } from "@/lib/validation/schemas";
 
 const schema = z.object({
-  confirmSlug: z.string().min(1).max(80),
+  confirmSlug: zText(80, 1),
 });
 
 // GET /api/account/delete — is the owner's store already scheduled for
@@ -50,10 +52,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0].message },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
   const rl = await rateLimit("account.delete", r.ctx.userId, {
     limit: DELETE_LIMIT,

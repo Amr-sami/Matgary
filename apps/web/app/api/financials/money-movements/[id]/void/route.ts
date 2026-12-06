@@ -8,9 +8,10 @@ import { z } from "zod";
 import { requirePermission } from "@/lib/api/auth-helpers";
 import { auditFinancial } from "@/lib/finance/audit";
 import { voidMoneyMovement } from "@/lib/finance/money-movement-mutations";
+import { zText } from "@/lib/validation/schemas";
 
 const idSchema = z.string().uuid();
-const bodySchema = z.object({ reason: z.string().max(500).optional() });
+const bodySchema = z.object({ reason: zText(500).optional() });
 
 interface Params {
   params: Promise<{ id: string }>;

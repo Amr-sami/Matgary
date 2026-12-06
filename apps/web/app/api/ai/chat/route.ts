@@ -10,6 +10,7 @@ import { detectLocale } from "@/lib/ai/language";
 import { getActiveProvider, NoProviderKeyError } from "@/lib/ai/providers";
 import { newRequestId, redactError } from "@/lib/ai/telemetry";
 import { rateLimit } from "@/lib/ratelimit";
+import { validationBody } from "@/lib/api/validation-response";
 
 /**
  * AI agent entrypoint ("اسأل عمرو").
@@ -115,13 +116,7 @@ export async function POST(req: NextRequest) {
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
     return attachRequestId(
-      NextResponse.json(
-        {
-          error: parsed.error.issues[0]?.message ?? "invalid body",
-          requestId,
-        },
-        { status: 400 },
-      ),
+      NextResponse.json({ ...validationBody(parsed.error, req), requestId }, { status: 400 }),
       requestId,
     );
   }

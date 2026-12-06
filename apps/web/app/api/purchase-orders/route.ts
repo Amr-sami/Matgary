@@ -7,6 +7,8 @@ import {
   PurchaseOrderConflictError,
   type PurchaseOrderStatus,
 } from "@/lib/repo/purchase-orders";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zMoney, zText } from "@/lib/validation/schemas";
 
 const STATUS_VALUES = ["draft", "received", "cancelled"] as const;
 
@@ -26,14 +28,14 @@ export async function GET(req: NextRequest) {
 
 const createSchema = z.object({
   supplierId: z.string().uuid(),
-  notes: z.string().max(2000).nullable().optional(),
+  notes: zText(2000).nullable().optional(),
   items: z
     .array(
       z.object({
         productId: z.string().uuid().nullable().optional(),
-        productName: z.string().min(1).max(200),
-        quantity: z.number().int().min(1),
-        unitCost: z.number().min(0),
+        productName: zText(200, 1),
+        quantity: zInt({ min: 1 }),
+        unitCost: zMoney(),
         // Only meaningful for external (productId=null) lines — picks
         // which category the materialised product will be filed under
         // when the PO is received. Optional; falls back to the tenant's
@@ -50,7 +52,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   try {
     const result = await createPurchaseOrder(r.ctx.tenantId, {

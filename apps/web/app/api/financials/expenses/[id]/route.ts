@@ -8,20 +8,22 @@ import { requirePermission } from "@/lib/api/auth-helpers";
 import { auditFinancial } from "@/lib/finance/audit";
 import { updateFinanceExpense } from "@/lib/finance/expense-mutations";
 import { uuidShape } from "@/lib/finance/uuid-shape";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zMoney, zText } from "@/lib/validation/schemas";
 
 const idSchema = uuidShape;
 
 const patchSchema = z.object({
-  title: z.string().min(1).max(200).optional(),
-  amount: z.number().min(0).optional(),
+  title: zText(200, 1).optional(),
+  amount: zMoney().optional(),
   date: z
     .string()
-    .refine((v) => !Number.isNaN(new Date(v).getTime()), { message: "invalid date" })
+    .refine((v) => !Number.isNaN(new Date(v).getTime()), { message: "INVALID_DATE", params: { code: "INVALID_DATE" } })
     .optional(),
   categoryId: uuidShape.optional(),
   paymentMethod: z.enum(["cash", "instapay", "wallet", "card", "other"]).nullable().optional(),
-  referenceNumber: z.string().max(80).nullable().optional(),
-  note: z.string().max(500).nullable().optional(),
+  referenceNumber: zText(80).nullable().optional(),
+  note: zText(500).nullable().optional(),
   supplierId: uuidShape.nullable().optional(),
 });
 
@@ -41,10 +43,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   const body = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "invalid_body" },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
 
   // Empty patch is a client bug — return 400 rather than silently succeeding.

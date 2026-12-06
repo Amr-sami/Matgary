@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePermissionAudited } from "@/lib/api/auth-helpers";
 import { bulkDeleteSales } from "@/lib/repo/operations";
+import { validationErrorResponse } from "@/lib/api/validation";
 
 const schema = z.object({ ids: z.array(z.string().uuid()).min(1) });
 
@@ -13,7 +14,7 @@ export async function DELETE(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   await bulkDeleteSales(r.ctx.tenantId, parsed.data.ids);
   return NextResponse.json({ ok: true });

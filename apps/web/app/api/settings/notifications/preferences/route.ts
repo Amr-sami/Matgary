@@ -28,12 +28,14 @@ import {
 } from "@/lib/notifications/event-types";
 import { DEFAULT_PUSH } from "@/lib/repo/notifications";
 import { logActivity } from "@/lib/repo/activity";
+import { legacyCodeValidationResponse } from "@/lib/api/validation-response";
+import { zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const patchSchema = z.object({
-  eventType: z.string().min(3).max(80),
+  eventType: zText(80, 3),
   scope: z.enum(["user", "tenant"]),
   // user-scope fields
   inApp: z.boolean().optional(),
@@ -97,10 +99,7 @@ export async function PATCH(req: Request) {
   }
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: "INVALID_BODY", issue: parsed.error.issues[0]?.message },
-      { status: 400 },
-    );
+    return legacyCodeValidationResponse("INVALID_BODY", parsed.error, req);
   }
   if (!isNotificationEventType(parsed.data.eventType)) {
     return NextResponse.json({ error: "UNKNOWN_EVENT_TYPE" }, { status: 400 });

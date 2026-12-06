@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
   if (!rl.ok) return rl.response;
 
   const parsed = accountCreateSchema.safeParse(body);
-  if (!parsed.success) return invalidRequest(parsed.error);
+  if (!parsed.success) return invalidRequest(parsed.error, req);
 
   try {
     const dto = await createCollectionAccount(

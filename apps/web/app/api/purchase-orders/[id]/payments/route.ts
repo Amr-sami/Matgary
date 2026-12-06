@@ -6,14 +6,18 @@ import {
   listPayments,
   recordPayment,
 } from "@/lib/repo/purchase-payments";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zMoney, zText } from "@/lib/validation/schemas";
 
 const METHODS = ["cash", "bank", "vfcash", "instapay", "other"] as const;
 
 const createSchema = z.object({
-  amount: z.number().positive(),
+  // > 0, ≤ 2 dp, ≤ storage ceiling. Overpaying the PO stays a client-only
+  // check (undefined rule 11).
+  amount: zMoney({ min: 0.01 }),
   method: z.enum(METHODS).optional(),
   paidAt: z.string().datetime().optional(),
-  notes: z.string().max(500).nullable().optional(),
+  notes: zText(500).nullable().optional(),
 });
 
 export async function GET(
@@ -37,7 +41,7 @@ export async function POST(
   const body = await req.json().catch(() => null);
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   try {
     const result = await recordPayment(r.ctx.tenantId, id, {

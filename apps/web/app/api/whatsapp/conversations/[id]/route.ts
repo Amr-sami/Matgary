@@ -13,6 +13,7 @@ import {
   markRead,
   setArchived,
 } from "@/lib/whatsapp/conversations";
+import { validationBody } from "@/lib/api/validation-response";
 
 export const runtime = "nodejs";
 
@@ -67,7 +68,7 @@ export async function PATCH(
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
-      { ok: false, error: parsed.error.issues[0].message },
+      { ok: false, ...validationBody(parsed.error, req) },
       { status: 400 },
     );
   }

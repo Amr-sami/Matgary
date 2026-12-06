@@ -13,10 +13,11 @@ import {
   voidPayrollPeriod,
 } from "@/lib/repo/payroll-periods";
 import { uuidShape } from "@/lib/finance/uuid-shape";
+import { zText } from "@/lib/validation/schemas";
 
 const schema = z.object({
   periodId: uuidShape,
-  reason: z.string().max(500).optional().nullable(),
+  reason: zText(500).optional().nullable(),
 });
 
 export async function POST(req: NextRequest) {

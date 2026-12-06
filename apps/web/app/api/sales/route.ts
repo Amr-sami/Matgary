@@ -16,6 +16,9 @@ import { isDomainError, domainErrorBody } from "@/lib/errors";
 import { checkTenantRateLimit } from "@/lib/api/tenant-rate-limit";
 import { seesCost, stripCost } from "@/lib/finance/visibility";
 import { saleAuthorityFor } from "@/lib/sales/exceptions";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zMoney, zText } from "@/lib/validation/schemas";
+import { capPercentDiscount } from "@/lib/validation/request-rules";
 
 export async function GET(req: NextRequest) {
   const r = await requireTenant();
@@ -82,23 +85,23 @@ export async function GET(req: NextRequest) {
 
 const recordSchema = z.object({
   productId: z.string().uuid(),
-  quantitySold: z.number().int().min(1),
+  quantitySold: zInt({ min: 1 }),
   // Catalogue price unless override_price (SEC-06, enforced in recordSale).
-  pricePerUnit: z.number().min(0).max(10_000_000),
-  note: z.string().max(500).optional(),
+  pricePerUnit: zMoney({ max: 10_000_000 }),
+  note: zText(500).optional(),
   discountType: z.enum(["percentage", "fixed"]).optional(),
-  discountValue: z.number().min(0).optional(),
+  discountValue: zMoney().optional(),
   customDate: z.string().datetime().optional(),
-  invoiceId: z.string().max(40).optional(),
-  customerName: z.string().max(120).optional(),
-  customerPhone: z.string().max(40).optional(),
+  invoiceId: zText(40).optional(),
+  customerName: zText(120).optional(),
+  customerPhone: zText(40).optional(),
   paymentMethod: z.enum(["cash", "instapay", "wallet", "card", "deferred"]).optional(),
   // Digital collections (05 §4.7): one accumulating part per invoice, no splits.
   collectionAccountId: z.string().uuid().optional(),
   payerPhoneLast4: z.string().regex(/^\d{4}$/).optional(),
   payerReference: z.string().regex(/^[0-9A-Za-z]{4,16}$/).optional(),
-  overrideReason: z.string().max(500).optional(),
-});
+  overrideReason: zText(500).optional(),
+}).superRefine(capPercentDiscount("discountType", "discountValue"));
 
 const COLLECTION_STATUS_FILTERS = ["pending", "confirmed", "rejected", "any"] as const;
 type CollectionStatusFilter = (typeof COLLECTION_STATUS_FILTERS)[number];
@@ -111,7 +114,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = recordSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   // Customer phone normalises to canonical +20 form, exactly as
   // /api/sales/cart does, so every reader keyed on customer_phone (the

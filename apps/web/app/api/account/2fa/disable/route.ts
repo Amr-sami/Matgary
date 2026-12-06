@@ -3,10 +3,12 @@ import { z } from "zod";
 import { forbidDuringImpersonation, markUserRevoked, requireTenant } from "@/lib/api/auth-helpers";
 import { disable2fa, TotpRateLimitedError } from "@/lib/repo/account-security";
 import { logActivity } from "@/lib/repo/activity";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { foldDigitCodeIfNumeric } from "@/lib/validation/request-rules";
 
 const schema = z.object({
   password: z.string().min(1).max(128),
-  code: z.string().min(6).max(8),
+  code: z.preprocess(foldDigitCodeIfNumeric, z.string().min(6).max(8)),
 });
 
 // POST /api/account/2fa/disable — requires current password + a valid TOTP.
@@ -19,10 +21,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0].message },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
   try {
     await disable2fa(r.ctx.userId, parsed.data.password, parsed.data.code);

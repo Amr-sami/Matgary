@@ -15,13 +15,15 @@ import {
   isMoneyMovementKind,
   listMoneyMovements,
 } from "@/lib/finance/money-movement-mutations";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zMoney, zText } from "@/lib/validation/schemas";
 
 const listQuery = z.object({
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
   kind: z.enum(MONEY_MOVEMENT_KINDS).optional(),
   status: z.enum(["active", "voided", "any"]).optional(),
-  cursor: z.string().max(100).nullable().optional(),
+  cursor: zText(100).nullable().optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
 });
 
@@ -48,14 +50,14 @@ export async function GET(req: NextRequest) {
 
 const createSchema = z.object({
   kind: z.enum(MONEY_MOVEMENT_KINDS),
-  amount: z.number().min(0),
+  amount: zMoney(),
   occurredAt: z
     .string()
-    .refine((v) => !Number.isNaN(new Date(v).getTime()), { message: "invalid date" })
+    .refine((v) => !Number.isNaN(new Date(v).getTime()), { message: "INVALID_DATE", params: { code: "INVALID_DATE" } })
     .optional(),
-  description: z.string().max(500).optional().nullable(),
+  description: zText(500).optional().nullable(),
   paymentMethod: z.enum(["cash", "instapay", "wallet", "card", "other"]).optional().nullable(),
-  relatedEntityType: z.string().max(40).optional().nullable(),
+  relatedEntityType: zText(40).optional().nullable(),
   relatedEntityId: z.string().uuid().optional().nullable(),
 });
 
@@ -66,10 +68,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "invalid_body" },
-      { status: 400 },
-    );
+    return validationErrorResponse(parsed.error, req);
   }
 
   if (!isMoneyMovementKind(parsed.data.kind)) {

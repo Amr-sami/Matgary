@@ -10,6 +10,7 @@ import {
   productHistory,
 } from "@/lib/db/schema";
 import { bustCatalogCache } from "@/lib/repo/catalog";
+import { INT4_MAX, MONEY_STORAGE_MAX, parseIntegerInput, parseMoneyInput } from "@matgary/domain/validation/number-input";
 
 // Bulk product import — CSV-only for v1 (Excel users export-as-CSV).
 // Two modes:
@@ -309,18 +310,22 @@ function parseAttributeValues(
   return { ok: true, resolved: out };
 }
 
+// Input-validation pass: cells go through the shared parser, so Arabic-Indic
+// / Persian digits, ٫ and well-formed thousands separators are read like the
+// forms read them, and a money cell with > 2 decimals or a fractional /
+// oversized quantity is a row error instead of being rounded by Postgres.
+// Negative values still fail here as NaN, exactly as before (the row checks
+// below report them). Empty → null when the column is optional.
 function num(raw: string, allowEmpty: boolean): number | null {
-  const v = raw.trim();
-  if (!v) return allowEmpty ? null : NaN;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : NaN;
+  const r = parseMoneyInput(raw, { optional: allowEmpty, allowNegative: true, min: -MONEY_STORAGE_MAX });
+  if (!r.ok) return NaN;
+  return r.value;
 }
 
 function int(raw: string, allowEmpty: boolean): number | null {
-  const v = num(raw, allowEmpty);
-  if (v == null) return null;
-  if (!Number.isFinite(v) || !Number.isInteger(v)) return NaN;
-  return v;
+  const r = parseIntegerInput(raw, { optional: allowEmpty, allowNegative: true, min: -INT4_MAX });
+  if (!r.ok) return NaN;
+  return r.value;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

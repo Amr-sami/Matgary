@@ -9,6 +9,8 @@ import { getGreenApiCredentials } from "@/lib/repo/settings";
 import { rateLimit } from "@/lib/ratelimit";
 import { logger } from "@/lib/logger";
 import { greenApiErrorMessage, greenApiPost } from "@/lib/whatsapp/green-api";
+import { fieldErrorBody, validationBody } from "@/lib/api/validation-response";
+import { zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 
@@ -20,8 +22,8 @@ const WA_WINDOW_SEC = 60;
 // Loose schema for the invoice payload — pdfReceipt validates the actual shape
 // at render time. We just want to refuse missing fields up front.
 const schema = z.object({
-  phone: z.string().min(1).max(40),
-  caption: z.string().max(2000).optional().default(""),
+  phone: zText(40, 1),
+  caption: zText(2000).optional().default(""),
   invoice: z.unknown(),
 });
 
@@ -55,7 +57,12 @@ export async function POST(req: Request) {
   const parsed = schema.safeParse(raw);
   if (!parsed.success || !parsed.data.invoice) {
     return NextResponse.json(
-      { ok: false, error: parsed.success ? "Missing invoice" : parsed.error.issues[0].message },
+      {
+        ok: false,
+        ...(parsed.success
+          ? fieldErrorBody([{ path: "invoice", code: "REQUIRED" }], req)
+          : validationBody(parsed.error, req)),
+      },
       { status: 400 },
     );
   }

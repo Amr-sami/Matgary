@@ -4,6 +4,8 @@ import { requireTenant } from "@/lib/api/auth-helpers";
 import { resolveBranchFilter } from "@/lib/api/branch-context";
 import { getInvoiceLines, getSalesHistory } from "@/lib/repo/sales-history";
 import { moneyVisibility, redactSalesHistory, seesCost, stripCost } from "@/lib/finance/visibility";
+import { validationErrorResponse } from "@/lib/api/validation";
+import { zInt, zText } from "@/lib/validation/schemas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,20 +28,20 @@ const bodySchema = z.object({
   filters: z.object({
     start: z.number().finite().nullable(),
     end: z.number().finite().nullable(),
-    category: z.string().max(200).nullable(),
-    gender: z.string().max(200).nullable(),
-    brand: z.string().max(200).nullable(),
+    category: zText(200).nullable(),
+    gender: zText(200).nullable(),
+    brand: zText(200).nullable(),
     status: z.enum(["all", "sold", "returned"]),
     discountOnly: z.boolean(),
     collectionsOn: z.boolean(),
     pay: z.enum(PAY).nullable(),
     collection: z.enum(["any", "pending", "confirmed", "rejected"]).nullable(),
-    query: z.string().max(200),
+    query: zText(200),
     sort: z.enum(["newest", "oldest", "totalDesc", "totalAsc", "qtyDesc", "qtyAsc"]),
   }),
-  page: z.number().int().min(1).max(100_000),
-  pageSize: z.number().int().min(1).max(200),
-  tz: z.string().max(64),
+  page: zInt({ min: 1, max: 100_000 }),
+  pageSize: zInt({ min: 1, max: 200 }),
+  tz: zText(64),
   dayStarts: z.array(z.number().finite()).max(62),
   dayCompare: z.object({
     startToday: z.number().finite(),
@@ -79,7 +81,7 @@ export async function POST(req: NextRequest) {
   if (!filter.ok) return NextResponse.json({ error: filter.error }, { status: filter.status });
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "invalid request" }, { status: 400 });
+    return validationErrorResponse(parsed.error, req);
   }
   const b = parsed.data;
   if (!validTz(b.tz)) return NextResponse.json({ error: "invalid time zone" }, { status: 400 });
