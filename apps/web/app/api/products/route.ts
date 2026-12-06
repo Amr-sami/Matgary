@@ -10,6 +10,7 @@ import { addProduct, listProducts } from "@/lib/repo/catalog";
 import { logActivity } from "@/lib/repo/activity";
 import { fanoutEvent } from "@/lib/notifications/dispatch";
 import { checkTenantRateLimit } from "@/lib/api/tenant-rate-limit";
+import { jsonWithEtag } from "@/lib/api/etag";
 
 export async function GET(req: NextRequest) {
   const r = await requireTenant();
@@ -26,8 +27,9 @@ export async function GET(req: NextRequest) {
   const data = await listProducts(r.ctx.tenantId, filter.branchId);
   // Intentionally NOT cached: product.quantity decrements on every sale
   // so any browser-side cache would show stale stock numbers across the
-  // app within seconds of a sale being recorded.
-  return NextResponse.json({ data, branchId: filter.branchId });
+  // app within seconds of a sale being recorded. The ETag only lets a
+  // client that already holds these exact bytes skip the download (304).
+  return jsonWithEtag(req, { data, branchId: filter.branchId });
 }
 
 const createSchema = z.object({

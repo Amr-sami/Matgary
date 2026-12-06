@@ -11,30 +11,8 @@ import { getOfflineDb } from "./db";
 // Cache key: (tenantId, branchId). Switching branches reads a different
 // snapshot — the catalogs are isolated, multi-store style.
 
-export interface SnapshotProduct {
-  id: string;
-  name: string;
-  brand: string | null;
-  price: number;
-  quantity: number;
-  sku: string | null;
-  categoryId: string;
-  attributes: Record<string, string>;
-}
-
-export interface SnapshotCategory {
-  id: string;
-  key: string;
-  label: string;
-  icon: string | null;
-}
-
-export interface PosSnapshot {
-  branch: { id: string; name: string };
-  fetchedAt: number;
-  products: SnapshotProduct[];
-  categories: SnapshotCategory[];
-}
+import type { PosSnapshot } from "./snapshot-shape";
+export type { PosSnapshot, SnapshotCategory, SnapshotProduct } from "./snapshot-shape";
 
 const SNAPSHOT_TTL_MS = 24 * 60 * 60 * 1000; // 24h — useful even after a long offline shift
 
@@ -42,10 +20,29 @@ function snapshotKey(tenantId: string, branchId: string): string {
   return `${tenantId}:${branchId}`;
 }
 
+/** Store a snapshot for (tenant, branch). The web POS calls this with a
+ *  snapshot built from the product list it already holds (buildPosSnapshot),
+ *  instead of downloading the same catalogue a second time. */
+export async function writeSnapshot(
+  tenantId: string,
+  branchId: string,
+  payload: PosSnapshot,
+  fetchedAt: number = payload.fetchedAt,
+): Promise<void> {
+  const db = getOfflineDb();
+  await db.snapshot.put({
+    key: snapshotKey(tenantId, branchId),
+    tenantId,
+    branchId,
+    fetchedAt,
+    payload,
+  });
+}
+
 /**
  * Pull the snapshot from the server and write it to IndexedDB. Throws on
  * network/HTTP failure so the caller knows to fall back to whatever's
- * already cached.
+ * already cached. (No longer called by the web POS — see writeSnapshot.)
  */
 export async function refreshSnapshot(
   tenantId: string,
@@ -56,14 +53,7 @@ export async function refreshSnapshot(
     throw new Error(`bootstrap failed (${res.status})`);
   }
   const payload = (await res.json()) as PosSnapshot;
-  const db = getOfflineDb();
-  await db.snapshot.put({
-    key: snapshotKey(tenantId, branchId),
-    tenantId,
-    branchId,
-    fetchedAt: Date.now(),
-    payload,
-  });
+  await writeSnapshot(tenantId, branchId, payload, Date.now());
   return payload;
 }
 

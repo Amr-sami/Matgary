@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useSession } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
 import { ProductSearchSelect } from "./ProductSearchSelect";
@@ -18,6 +18,7 @@ import { useOrderAdjustments } from "@/hooks/useOrderAdjustments";
 import { useCustomerPayment } from "@/hooks/useCustomerPayment";
 import { useSales } from "@/hooks/useSales";
 import { useProducts } from "@/hooks/useProducts";
+import { useCategories } from "@/hooks/useCategories";
 import { useCustomersData } from "@/hooks/useCustomersData";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { buildWhatsAppLink, substitute } from "@/lib/settings";
@@ -121,7 +122,8 @@ export function SaleForm({
   const fallbackName = t.customer.fallbackName;
   const { sales } = useSales();
   const { records: customerRecords } = useCustomersData();
-  const { products } = useProducts();
+  const { products, dataUpdatedAt: productsUpdatedAt } = useProducts();
+  const { data: categories, loading: categoriesLoading } = useCategories();
   const { settings } = useShopSettings();
   const searchParams = useSearchParams();
   // Multi-store + offline POS: every sale carries the tenant + branch ids
@@ -132,32 +134,55 @@ export function SaleForm({
   const { current: activeBranch } = useBranches();
   const branchId = activeBranch?.id ?? null;
 
-  // Keep the offline snapshot warm: every time the cart page loads while
-  // online, refresh the IndexedDB cache from /api/pos/bootstrap. The
-  // sync runs once on mount and once every 5 minutes after that. When
-  // wifi blinks mid-shift, the most-recent snapshot is already on disk.
+  // Keep the offline snapshot warm: while online, write the product list
+  // this page already loaded (useProducts) to IndexedDB, at most every
+  // 5 minutes. Audit 2026-12 follow-up: this used to re-download the same
+  // catalogue from /api/pos/bootstrap (2.4 MB for a 10k-product store) on
+  // every page open and every 5 minutes; buildPosSnapshot is the exact
+  // mapping that route uses, so the stored snapshot is unchanged. Skipped
+  // while offline so local decrements (decrementSnapshotStock) survive,
+  // exactly like the old fetch, which could not run offline either.
+  const branchName = activeBranch?.name ?? "";
+  const snapshotInput = useRef({ products, categories, productsUpdatedAt, branchName });
   useEffect(() => {
-    if (!tenantId || !branchId) return;
+    snapshotInput.current = { products, categories, productsUpdatedAt, branchName };
+  }, [products, categories, productsUpdatedAt, branchName]);
+  const snapshotReady = productsUpdatedAt > 0 && !categoriesLoading;
+  useEffect(() => {
+    if (!tenantId || !branchId || !snapshotReady) return;
     let cancelled = false;
-    let timer: ReturnType<typeof setInterval> | null = null;
-    const refresh = async () => {
+    const write = async () => {
       if (cancelled) return;
       if (typeof navigator !== "undefined" && !navigator.onLine) return;
+      const cur = snapshotInput.current;
+      if (cur.productsUpdatedAt === 0) return;
       try {
-        const { refreshSnapshot } = await import("@/lib/offline/snapshot");
-        await refreshSnapshot(tenantId, branchId);
+        const [{ writeSnapshot }, { buildPosSnapshot }] = await Promise.all([
+          import("@/lib/offline/snapshot"),
+          import("@/lib/offline/snapshot-shape"),
+        ]);
+        await writeSnapshot(
+          tenantId,
+          branchId,
+          buildPosSnapshot({
+            branch: { id: branchId, name: cur.branchName },
+            fetchedAt: cur.productsUpdatedAt,
+            products: cur.products,
+            categories: cur.categories,
+          }),
+        );
       } catch {
-        // Best-effort: a failed refresh just leaves the previous snapshot
+        // Best-effort: a failed write just leaves the previous snapshot
         // in place, which is exactly what we want.
       }
     };
-    void refresh();
-    timer = setInterval(refresh, 5 * 60 * 1000);
+    void write();
+    const timer = setInterval(write, 5 * 60 * 1000);
     return () => {
       cancelled = true;
-      if (timer) clearInterval(timer);
+      clearInterval(timer);
     };
-  }, [tenantId, branchId]);
+  }, [tenantId, branchId, snapshotReady]);
 
   // Cart + line builder state. Extracted to hooks/useCart so the cart
   // logic is independently testable and the SaleForm orchestrator can
