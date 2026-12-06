@@ -104,11 +104,11 @@ export async function nativeSession(
   const ctx = await resolveTenantContext(userId);
   const refreshHash = createHash("sha256").update(randomBytes(32)).digest("hex");
   const [d] = await rows<{ id: string }>(
-    db.execute(sql`
+    withTenant(ctx.tenantId!, (tx) => tx.execute(sql`
       INSERT INTO auth_devices (user_id, tenant_id, refresh_token_hash, install_id, token_version, expires_at)
       VALUES (${userId}, ${ctx.tenantId}, ${refreshHash}, ${installId}, ${ctx.tokenVersion}, now() + interval '90 days')
       RETURNING id::text AS id
-    `),
+    `)),
   );
   const token = await signAccessToken({
     sub: userId,

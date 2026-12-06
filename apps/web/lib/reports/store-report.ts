@@ -100,7 +100,7 @@ export async function buildStoreReport(
   range?: { fromDate: string; toDate: string },
 ): Promise<StoreReport> {
   const [tenant] = rowsOf(
-    await db.execute(sql`select name, timezone from tenants where id = ${tenantId}`),
+    await withTenant(tenantId, (tx) => tx.execute(sql`select name, timezone from tenants where id = ${tenantId}`)),
   );
   const tz = String(tenant?.timezone ?? "Africa/Cairo");
   const storeName = String(tenant?.name ?? "");

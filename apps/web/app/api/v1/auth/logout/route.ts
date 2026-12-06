@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { db, withTenant } from "@/lib/db";
+import { withTenant, withTokenLookup } from "@/lib/db";
 import { pushTokens } from "@/lib/db/schema";
 import { isExpoPushToken } from "@/lib/push/expo-push";
 import { rateLimit } from "@/lib/ratelimit";
@@ -68,13 +68,14 @@ export async function POST(req: Request) {
   // the owner lets the push purge below stay scoped to that user without a
   // second lookup — and stays blind: an unknown token returns no row and the
   // response is the same 200 either way.
-  const revoked = (await db.execute(sql`
+  // Pre-tenant: only the row whose refresh-token hash we hold (0088).
+  const revoked = (await withTokenLookup(tokenHash, (tx) => tx.execute(sql`
     UPDATE auth_devices
        SET revoked_at = now(), revoked_reason = 'logout'
      WHERE refresh_token_hash = ${tokenHash}
        AND revoked_at IS NULL
     RETURNING id, user_id, tenant_id
-  `)) as unknown as Array<{ id: string; user_id: string; tenant_id: string }>;
+  `))) as unknown as Array<{ id: string; user_id: string; tenant_id: string }>;
 
   // H4 — the access token this device still holds names this row (`did`);
   // mark it so the token dies now, not at its natural expiry. Best-effort.
@@ -84,11 +85,11 @@ export async function POST(req: Request) {
   // token must still be silenced, so fall back to the (now revoked) row's owner.
   const owner =
     revoked[0] ??
-    ((await db.execute(sql`
+    ((await withTokenLookup(tokenHash, (tx) => tx.execute(sql`
       SELECT id, user_id, tenant_id FROM auth_devices
        WHERE refresh_token_hash = ${tokenHash}
        LIMIT 1
-    `)) as unknown as Array<{ id: string; user_id: string; tenant_id: string }>)[0];
+    `))) as unknown as Array<{ id: string; user_id: string; tenant_id: string }>)[0];
 
   const pushToken = isExpoPushToken(body.pushToken) ? body.pushToken : null;
   if (pushToken && owner) {

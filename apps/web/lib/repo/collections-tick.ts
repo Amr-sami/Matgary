@@ -24,7 +24,7 @@
 //     stopped, so no tenant is starved at the end of the list (13 §8 R4).
 
 import { asc, inArray, sql } from "drizzle-orm";
-import { db, withTenant } from "@/lib/db";
+import { withTenant, withTenantDirectory } from "@/lib/db";
 import { tenants } from "@/lib/db/schema";
 import { cacheGet, cacheSet, globalKey } from "@/lib/cache";
 import { logger } from "@/lib/logger";
@@ -160,7 +160,8 @@ export async function runCollectionsTick(opts: RunTickOptions): Promise<TickResu
   const budget = opts.budgetMs ?? TICK_CONSTANTS.BUDGET_MS;
   const jobs: TickJobs = { staleSweep, limitSweep, silentSourceSweep, rawPurge, lateRematch, ...opts.jobs };
 
-  const all = await db
+  const all = await withTenantDirectory((tx) =>
+    tx
     .select({
       id: tenants.id,
       timezone: tenants.timezone,
@@ -170,7 +171,8 @@ export async function runCollectionsTick(opts: RunTickOptions): Promise<TickResu
     })
     .from(tenants)
     .where(opts.tenantIds ? inArray(tenants.id, [...opts.tenantIds]) : undefined)
-    .orderBy(asc(tenants.id));
+    .orderBy(asc(tenants.id)),
+  );
 
   const result: TickResult = {
     tenants: { total: all.length, processed: 0 },

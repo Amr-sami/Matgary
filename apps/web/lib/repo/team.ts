@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import { and, eq } from "drizzle-orm";
-import { db, withTenant } from "@/lib/db";
+import { db, isTenantSlugTaken, withTenant } from "@/lib/db";
 import { finishDeviceRevocations, revokeDevicesCreatedBy } from "@/lib/repo/collection-devices";
 import { users, tenantMembers, tenants } from "@/lib/db/schema";
 import type { Permission, PermissionPrincipal } from "@/lib/permissions";
@@ -72,11 +72,13 @@ export async function getManagedMember(
   tenantId: string,
   userId: string,
 ): Promise<ManagedMember | null> {
-  const [m] = await db
+  const [m] = await withTenant(tenantId, (tx) =>
+    tx
     .select({ role: tenantMembers.role, permissions: tenantMembers.permissions })
     .from(tenantMembers)
     .where(and(eq(tenantMembers.tenantId, tenantId), eq(tenantMembers.userId, userId)))
-    .limit(1);
+    .limit(1),
+  );
   if (!m) return null;
   return { userId, role: m.role, permissions: (m.permissions ?? []) as Permission[] };
 }
@@ -186,7 +188,8 @@ export async function listTeamMembers(
    *  branch_ids list. Null = every member in the tenant. */
   branchId?: string | null,
 ): Promise<TeamMemberDto[]> {
-  const rows = await db
+  const rows = await withTenant(tenantId, (tx) =>
+    tx
     .select({
       userId: users.id,
       email: users.email,
@@ -205,7 +208,8 @@ export async function listTeamMembers(
     })
     .from(tenantMembers)
     .innerJoin(users, eq(users.id, tenantMembers.userId))
-    .where(eq(tenantMembers.tenantId, tenantId));
+    .where(eq(tenantMembers.tenantId, tenantId)),
+  );
 
   // Multi-store: branch filter shows only staff at that branch (owner is
   // always visible — they own every branch).
@@ -264,11 +268,13 @@ export async function addTeamMember(
   const cleanPerms = input.permissions.filter((p) => ALL_PERMISSIONS.includes(p));
   assertPhotoPaths(tenantId, input);
 
-  const [tenant] = await db
+  const [tenant] = await withTenant(tenantId, (tx) =>
+    tx
     .select({ slug: tenants.slug })
     .from(tenants)
     .where(eq(tenants.id, tenantId))
-    .limit(1);
+    .limit(1),
+  );
   if (!tenant) throw new TeamConflictError("المتجر غير موجود");
 
   const loginEmail = buildLoginEmail(username, tenant.slug);
@@ -284,7 +290,7 @@ export async function addTeamMember(
 
   const passwordHash = await bcrypt.hash(input.password, 12);
 
-  const userId = await db.transaction(async (tx) => {
+  const userId = await withTenant(tenantId, async (tx) => {
     const [u] = await tx
       .insert(users)
       .values({
@@ -346,7 +352,8 @@ export async function updateMemberPermissions(
   patch: UpdateMemberPatch,
 ): Promise<void> {
   // Refuse to touch the tenant's owner (role-protected).
-  const [member] = await db
+  const [member] = await withTenant(tenantId, (tx) =>
+    tx
     .select({
       role: tenantMembers.role,
       permissions: tenantMembers.permissions,
@@ -360,7 +367,8 @@ export async function updateMemberPermissions(
         eq(tenantMembers.userId, userId),
       ),
     )
-    .limit(1);
+    .limit(1),
+  );
   if (!member) throw new TeamConflictError("الموظف غير موجود");
   if (member.role === "owner") {
     throw new TeamConflictError("لا يمكن تعديل صلاحيات المالك");
@@ -400,12 +408,14 @@ export async function updateMemberPermissions(
 
   if (Object.keys(set).length === 0) return;
 
-  await db
-    .update(tenantMembers)
-    .set(set)
-    .where(
-      and(eq(tenantMembers.tenantId, tenantId), eq(tenantMembers.userId, userId)),
-    );
+  await withTenant(tenantId, (tx) =>
+    tx
+      .update(tenantMembers)
+      .set(set)
+      .where(
+        and(eq(tenantMembers.tenantId, tenantId), eq(tenantMembers.userId, userId)),
+      ),
+  );
 
   if (patch.displayName !== undefined) {
     await db
@@ -444,7 +454,8 @@ export async function removeTeamMember(
   tenantId: string,
   userId: string,
 ): Promise<void> {
-  const [member] = await db
+  const [member] = await withTenant(tenantId, (tx) =>
+    tx
     .select({
       role: tenantMembers.role,
       profilePhotoPath: tenantMembers.profilePhotoPath,
@@ -454,7 +465,8 @@ export async function removeTeamMember(
     .where(
       and(eq(tenantMembers.tenantId, tenantId), eq(tenantMembers.userId, userId)),
     )
-    .limit(1);
+    .limit(1),
+  );
   if (!member) return;
   if (member.role === "owner") {
     throw new TeamConflictError("لا يمكن حذف المالك");
@@ -504,13 +516,15 @@ export async function resetMemberPassword(
   userId: string,
   newPassword: string,
 ): Promise<void> {
-  const [member] = await db
+  const [member] = await withTenant(tenantId, (tx) =>
+    tx
     .select({ role: tenantMembers.role })
     .from(tenantMembers)
     .where(
       and(eq(tenantMembers.tenantId, tenantId), eq(tenantMembers.userId, userId)),
     )
-    .limit(1);
+    .limit(1),
+  );
   if (!member) throw new TeamConflictError("الموظف غير موجود");
   if (member.role === "owner") {
     throw new TeamConflictError("لا يمكن إعادة تعيين كلمة سر المالك من هنا");
@@ -541,7 +555,7 @@ export async function renameStoreHandle(
     throw new TeamConflictError("اسم تسجيل الدخول غير صالح");
   }
 
-  await db.transaction(async (tx) => {
+  await withTenant(tenantId, async (tx) => {
     const [tenant] = await tx
       .select({ slug: tenants.slug })
       .from(tenants)
@@ -550,12 +564,9 @@ export async function renameStoreHandle(
     if (!tenant) throw new TeamConflictError("المتجر غير موجود");
     if (tenant.slug === handle) return; // no-op
 
-    const [clash] = await tx
-      .select({ id: tenants.id })
-      .from(tenants)
-      .where(eq(tenants.slug, handle))
-      .limit(1);
-    if (clash) throw new TeamConflictError("اسم تسجيل الدخول مستخدم بالفعل");
+    // Other stores' handles are invisible inside this tenant's context:
+    // ask the boolean SECURITY DEFINER check (0088).
+    if (await isTenantSlugTaken(handle, tx)) throw new TeamConflictError("اسم تسجيل الدخول مستخدم بالفعل");
 
     // Move every staff email from the old @slug to the new one. Owner accounts
     // keep their real email — skip them by checking role.

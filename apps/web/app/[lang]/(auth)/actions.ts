@@ -6,7 +6,7 @@ import { z } from "zod";
 import { redirect } from "next/navigation";
 import { headers, cookies } from "next/headers";
 import { BRANCH_NAME_COOKIE } from "@/lib/api/branch-name-cookie";
-import { db } from "@/lib/db";
+import { withTenant } from "@/lib/db";
 import { tenants } from "@/lib/db/schema";
 import { signIn, signOut, auth } from "@/lib/auth";
 import {
@@ -145,11 +145,13 @@ export async function getOnboardingDefaults(): Promise<OnboardingDefaults> {
   const session = await auth();
   if (!session?.user?.tenantId) return { shopName: "", shopPhone: "" };
   const tenantId = session.user.tenantId;
-  const [tenant] = await db
+  const [tenant] = await withTenant(tenantId, (tx) =>
+    tx
     .select({ name: tenants.name })
     .from(tenants)
     .where(eq(tenants.id, tenantId))
-    .limit(1);
+    .limit(1),
+  );
   return { shopName: tenant?.name ?? "", shopPhone: "" };
 }
 

@@ -53,11 +53,13 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "branch not found" }, { status: 404 });
   }
 
-  const [tenant] = await db
+  const [tenant] = await withTenant(r.ctx.tenantId, (tx) =>
+    tx
     .select({ tz: tenants.timezone })
     .from(tenants)
     .where(eq(tenants.id, r.ctx.tenantId))
-    .limit(1);
+    .limit(1),
+  );
   const tz = tenant?.tz ?? "Africa/Cairo";
 
   const dateRows = (await db.execute(sql`

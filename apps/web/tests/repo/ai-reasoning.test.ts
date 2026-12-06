@@ -70,7 +70,7 @@ async function freshSupplier(seed: PayrollTenantSeed, name: string, balance = 0)
 }
 
 async function freshEmployee(seed: PayrollTenantSeed, name: string): Promise<string> {
-  return db.transaction(async (tx) => {
+  return withTenant(seed.tenantId, async (tx) => {
     const email = `emp-${Math.random().toString(36).slice(2, 10)}@test.local`;
     const [u] = await tx
       .insert(users)

@@ -28,6 +28,7 @@ vi.mock("@/lib/push/notify", async (importOriginal) => {
 vi.mock("@/lib/mailer", () => ({ sendMail: vi.fn(async () => undefined) }));
 
 import { db, withTenant } from "@/lib/db";
+import { getAdminDb } from "@/lib/admin/db";
 import {
   branches,
   collectionAccounts,
@@ -487,7 +488,7 @@ describe.skipIf(!hasTestDb)("runCollectionsTick (13 §4.10 runner)", () => {
     const shop = await seedShop([{ name: "main", enabled: true }]);
     const id = await addCollection(shop, { branch: "main", minutesAgo: 200 });
     for (const set of [{ isDemo: true }, { suspendedAt: new Date() }, { deletionScheduledAt: new Date() }]) {
-      await db.update(tenants).set({ isDemo: false, suspendedAt: null, deletionScheduledAt: null, ...set }).where(eq(tenants.id, shop.tenantId));
+      await getAdminDb().update(tenants).set({ isDemo: false, suspendedAt: null, deletionScheduledAt: null, ...set }).where(eq(tenants.id, shop.tenantId));
       const r = await runCollectionsTick({ now: new Date(), tenantIds: [shop.tenantId] });
       expect(r.staleSweep.collections).toBe(0);
     }
@@ -609,7 +610,7 @@ describe.skipIf(!hasTestDb)("rawPurge + the M2 gates in runCollectionsTick (Q14,
     const shop = await seedShop([{ name: "main", enabled: false }]);
     const expired = await addRaw(shop, 1);
     const live = await addRaw(shop, -60 * 24);
-    await db.update(tenants).set({ suspendedAt: new Date() }).where(eq(tenants.id, shop.tenantId));
+    await getAdminDb().update(tenants).set({ suspendedAt: new Date() }).where(eq(tenants.id, shop.tenantId));
     process.env.COLLECTIONS_ENABLED = "off";
     delete process.env.COLLECTIONS_INGEST_ENABLED;
 
@@ -638,7 +639,7 @@ describe.skipIf(!hasTestDb)("rawPurge + the M2 gates in runCollectionsTick (Q14,
       runCollectionsTick({ now: new Date(), tenantIds: [shop.tenantId], jobs });
 
     // Suspended + COLLECTIONS_ENABLED off: only the purge.
-    await db.update(tenants).set({ suspendedAt: new Date() }).where(eq(tenants.id, shop.tenantId));
+    await getAdminDb().update(tenants).set({ suspendedAt: new Date() }).where(eq(tenants.id, shop.tenantId));
     process.env.COLLECTIONS_ENABLED = "off";
     process.env.COLLECTIONS_INGEST_ENABLED = "on";
     let j = spies();
@@ -650,7 +651,7 @@ describe.skipIf(!hasTestDb)("rawPurge + the M2 gates in runCollectionsTick (Q14,
     expect(r.rawPurge).toEqual({ deleted: 2 });
 
     // Admitted for L1 but ingest off → no M2 alert jobs.
-    await db.update(tenants).set({ suspendedAt: null }).where(eq(tenants.id, shop.tenantId));
+    await getAdminDb().update(tenants).set({ suspendedAt: null }).where(eq(tenants.id, shop.tenantId));
     process.env.COLLECTIONS_ENABLED = "on";
     delete process.env.COLLECTIONS_INGEST_ENABLED;
     j = spies();
@@ -680,7 +681,7 @@ describe.skipIf(!hasTestDb)("rawPurge + the M2 gates in runCollectionsTick (Q14,
 
     // Ingest admitted but a demo tenant → no alert jobs (D13-6); purge still runs.
     process.env.COLLECTIONS_INGEST_ENABLED = "on";
-    await db.update(tenants).set({ isDemo: true }).where(eq(tenants.id, shop.tenantId));
+    await getAdminDb().update(tenants).set({ isDemo: true }).where(eq(tenants.id, shop.tenantId));
     j = spies();
     await run(j);
     expect(j.rawPurge).toHaveBeenCalledTimes(1);
@@ -688,7 +689,7 @@ describe.skipIf(!hasTestDb)("rawPurge + the M2 gates in runCollectionsTick (Q14,
     expect(j.lateRematch).not.toHaveBeenCalled();
 
     // A throwing purge is counted and the alert jobs still run.
-    await db.update(tenants).set({ isDemo: false }).where(eq(tenants.id, shop.tenantId));
+    await getAdminDb().update(tenants).set({ isDemo: false }).where(eq(tenants.id, shop.tenantId));
     j = spies();
     j.rawPurge.mockImplementationOnce(async () => {
       throw new Error("purge boom");

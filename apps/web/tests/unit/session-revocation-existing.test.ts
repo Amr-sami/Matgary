@@ -198,7 +198,7 @@ describe("SEC-14 — membership and credential changes revoke existing sessions"
     const staff = await F.makeStaff(f, ["record_sales"]);
     const s = await sessionsFor(staff.userId);
     // Same tv, so the session is not revoked — but the DB is the authority.
-    await db.execute(sql`UPDATE tenant_members SET permissions = '{view_sales}' WHERE user_id = ${staff.userId}`);
+    await (await import("@/lib/db")).withTenant(f.tenantId, (tx) => tx.execute(sql`UPDATE tenant_members SET permissions = '{view_sales}' WHERE user_id = ${staff.userId}`));
     const { bustUserContextCache } = await import("@/lib/session-revocation");
     await bustUserContextCache(staff.userId);
     const b = await viaBearer(s);

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, sql } from "drizzle-orm";
-import { db, withTenant } from "@/lib/db";
+import { db, withTenant, withTenantDirectory } from "@/lib/db";
 import {
   branches,
   digestSettings,
@@ -50,10 +50,12 @@ export async function POST(req: NextRequest) {
 
     const dashboardBase = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
     // Spec 03: skip suspended tenants — no digest goes out while paused.
-    const tenantRows = await db
+    const tenantRows = await withTenantDirectory((tx) =>
+    tx
       .select({ id: tenants.id, slug: tenants.slug, tz: tenants.timezone })
       .from(tenants)
-      .where(sql`${tenants.suspendedAt} IS NULL`);
+      .where(sql`${tenants.suspendedAt} IS NULL`),
+  );
 
     let enqueued = 0;
     let sent = 0;
@@ -102,7 +104,8 @@ export async function POST(req: NextRequest) {
 
         // Build recipient list. Owners get every branch; managers only their
         // subscribed branch; extras come straight off the settings row.
-        const members = await db
+        const members = await withTenant(t.id, (tx) =>
+    tx
           .select({
             userId: tenantMembers.userId,
             role: tenantMembers.role,
@@ -111,7 +114,8 @@ export async function POST(req: NextRequest) {
             permissions: tenantMembers.permissions,
           })
           .from(tenantMembers)
-          .where(eq(tenantMembers.tenantId, t.id));
+          .where(eq(tenantMembers.tenantId, t.id)),
+  );
 
         const userIds = members.map((m) => m.userId);
         // Phone comes from tenant_members (per-tenant contact), email + locale

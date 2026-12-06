@@ -82,6 +82,34 @@ describe.skipIf(!hasTestDb)("app role privileges (live test DB)", () => {
     expect(audit).toEqual({ ins: true, upd: false, del: false });
   });
 
+  it("SEC-19 residual: tenants/subscriptions UPDATE is column-level; sale_exceptions stays append-only after a blanket re-GRANT", async () => {
+    // Simulate a restore / init script re-running the blanket grant, then the
+    // role policy that migrate.ts re-applies after every run.
+    await su.unsafe(`GRANT SELECT, INSERT, UPDATE, DELETE ON tenants, subscriptions, sale_exceptions TO matgary_app`);
+    for (const stmt of ROLE_PRIVILEGE_SQL) await su.unsafe(stmt);
+    const cols = await su<{ t: string; c: string; has: boolean }[]>`
+      SELECT t, c, has_column_privilege('matgary_app', t, c, 'UPDATE') AS has
+        FROM (VALUES ('tenants','name'),('tenants','slug'),('tenants','deletion_scheduled_at'),
+                     ('tenants','suspended_at'),('tenants','suspended_reason'),('tenants','is_demo'),
+                     ('tenants','demo_template_id'),('subscriptions','status'),('subscriptions','current_period_ends_at'),
+                     ('subscriptions','trial_ends_at'),('subscriptions','paymob_customer_id')) v(t, c)`;
+    expect(cols.filter((r) => r.has).map((r) => `${r.t}.${r.c}`).sort()).toEqual([
+      "subscriptions.current_period_ends_at",
+      "subscriptions.status",
+      "tenants.deletion_scheduled_at",
+      "tenants.name",
+      "tenants.slug",
+    ]);
+    const [p] = await su<{ subdel: boolean; tins: boolean; tdel: boolean; seupd: boolean; sedel: boolean; seins: boolean }[]>`
+      SELECT has_table_privilege('matgary_app','subscriptions','DELETE') AS subdel,
+             has_table_privilege('matgary_app','tenants','INSERT') AS tins,
+             has_table_privilege('matgary_app','tenants','DELETE') AS tdel,
+             has_table_privilege('matgary_app','sale_exceptions','UPDATE') AS seupd,
+             has_table_privilege('matgary_app','sale_exceptions','DELETE') AS sedel,
+             has_table_privilege('matgary_app','sale_exceptions','INSERT') AS seins`;
+    expect(p).toEqual({ subdel: false, tins: true, tdel: true, seupd: false, sedel: false, seins: true });
+  });
+
   it("the runtime pool is matgary_app, not superuser or BYPASSRLS, and cannot write admins", async () => {
     const [r] = (await db.execute(
       sql`select current_user as u, rolsuper as su, rolbypassrls as by from pg_roles where rolname = current_user`,

@@ -96,6 +96,7 @@ const fake = vi.hoisted(() => {
 vi.mock("@/lib/db", () => ({
   db: fake.tx,
   withTenant: vi.fn(async (_tenantId: string, fn: (tx: unknown) => Promise<unknown>) => fn(fake.tx)),
+  withTenantDirectory: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(fake.tx)),
 }));
 vi.mock("@/lib/logger", () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },

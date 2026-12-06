@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { forbidDuringImpersonation, requireTenant } from "@/lib/api/auth-helpers";
-import { db } from "@/lib/db";
+import { withTenant } from "@/lib/db";
 import { tenants } from "@/lib/db/schema";
 import { scheduleDeletion } from "@/lib/repo/tenant-deletion";
 import { logActivity } from "@/lib/repo/activity";
@@ -24,11 +24,13 @@ export async function GET() {
   const imp = await forbidDuringImpersonation();
   if (imp) return imp;
   if (r.ctx.role !== "owner") return NextResponse.json({ scheduledAt: null });
-  const [t] = await db
+  const [t] = await withTenant(r.ctx.tenantId, (tx) =>
+    tx
     .select({ at: tenants.deletionScheduledAt })
     .from(tenants)
     .where(eq(tenants.id, r.ctx.tenantId))
-    .limit(1);
+    .limit(1),
+  );
   return NextResponse.json({ scheduledAt: t?.at ? new Date(t.at).toISOString() : null });
 }
 
@@ -61,11 +63,13 @@ export async function POST(req: NextRequest) {
   if (!rl.ok) {
     return NextResponse.json({ error: "محاولات كثيرة" }, { status: 429 });
   }
-  const [t] = await db
+  const [t] = await withTenant(r.ctx.tenantId, (tx) =>
+    tx
     .select({ slug: tenants.slug })
     .from(tenants)
     .where(eq(tenants.id, r.ctx.tenantId))
-    .limit(1);
+    .limit(1),
+  );
   if (!t || t.slug !== parsed.data.confirmSlug.trim()) {
     return NextResponse.json({ error: "SLUG_MISMATCH" }, { status: 400 });
   }

@@ -14,7 +14,7 @@ import postgres from "postgres";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { db, withTenant, withTokenLookup } from "@/lib/db";
+import { db, withTenant, withTokenLookup, withUserScope } from "@/lib/db";
 import {
   billingPayLinks,
   branches,
@@ -110,15 +110,20 @@ describe.skipIf(!hasTestDb)("SEC-18 RLS coverage", () => {
     expect(leaks).toEqual([]);
   });
 
-  it("strict tables show nothing with no tenant set; bootstrap tables still serve the pre-tenant lookups", async () => {
+  it("strict tables show nothing with no tenant set; bootstrap tables serve pre-tenant lookups only through a named scope", async () => {
     const [ic] = (await db.execute(sql`SELECT count(*)::int AS n FROM inventory_counts`)) as unknown as Array<{ n: number }>;
     expect(ic!.n).toBe(0);
     const [pl] = (await db.execute(sql`SELECT count(*)::int AS n FROM billing_pay_links`)) as unknown as Array<{ n: number }>;
     expect(pl!.n).toBe(0);
-    // Login / JWT callback: membership by user id, no tenant set.
-    const m = await db.select({ t: tenantMembers.tenantId }).from(tenantMembers).where(eq(tenantMembers.userId, A.userId));
+    // SEC-18 residual (0088): with nothing set, bootstrap tables are closed
+    // too; login / JWT callback reads membership through the user scope.
+    const bare = await db.select({ t: tenantMembers.tenantId }).from(tenantMembers).where(eq(tenantMembers.userId, A.userId));
+    expect(bare).toEqual([]);
+    const m = await withUserScope(A.userId, (tx) =>
+      tx.select({ t: tenantMembers.tenantId }).from(tenantMembers).where(eq(tenantMembers.userId, A.userId)),
+    );
     expect(m.map((r) => r.t)).toEqual([A.tenantId]);
-    const t = await db.select({ id: tenants.id }).from(tenants).where(eq(tenants.id, A.tenantId));
+    const t = await withTenant(A.tenantId, (tx) => tx.select({ id: tenants.id }).from(tenants).where(eq(tenants.id, A.tenantId)));
     expect(t).toHaveLength(1);
   });
 

@@ -5,7 +5,7 @@ import { DrizzleAdapter } from "@auth/drizzle-adapter";
 import bcrypt from "bcryptjs";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { db, withTenant } from "./db";
+import { db, withTenant, withUserScope } from "./db";
 import { users, tenantMembers, shopSettings, tenants, branches } from "./db/schema";
 import { authConfig } from "./auth.config";
 import type { Permission } from "./permissions";
@@ -185,17 +185,19 @@ async function loadTenantContext(userId: string): Promise<UserContext> {
   // page load, so without this we hit 4 tables per request. Callers that
   // mutate any of these fields invoke bustUserContextCache(userId).
   return cacheRemember(userContextKey(userId), USER_CONTEXT_TTL_SEC, async () => {
-    // tenant_members + users are NOT RLS-protected so this works against the
-    // plain client without setting app.tenant_id.
-    const [membership] = await db
-      .select({
-        tenantId: tenantMembers.tenantId,
-        role: tenantMembers.role,
-        permissions: tenantMembers.permissions,
-      })
-      .from(tenantMembers)
-      .where(eq(tenantMembers.userId, userId))
-      .limit(1);
+    // Pre-tenant: tenant_members is readable only for THIS user's rows
+    // (app.user_id scope, migration 0088). users carries no RLS.
+    const [membership] = await withUserScope(userId, (tx) =>
+      tx
+        .select({
+          tenantId: tenantMembers.tenantId,
+          role: tenantMembers.role,
+          permissions: tenantMembers.permissions,
+        })
+        .from(tenantMembers)
+        .where(eq(tenantMembers.userId, userId))
+        .limit(1),
+    );
 
     const [user] = await db
       .select({
@@ -221,17 +223,19 @@ async function loadTenantContext(userId: string): Promise<UserContext> {
     let isDemo = false;
 
     if (tenantId) {
-      const [tenant] = await db
-        .select({
-          slug: tenants.slug,
-          suspendedAt: tenants.suspendedAt,
-          suspendedReason: tenants.suspendedReason,
-          isDemo: tenants.isDemo,
-          demoTemplateId: tenants.demoTemplateId,
-        })
-        .from(tenants)
-        .where(eq(tenants.id, tenantId))
-        .limit(1);
+      const [tenant] = await withTenant(tenantId, (tx) =>
+        tx
+          .select({
+            slug: tenants.slug,
+            suspendedAt: tenants.suspendedAt,
+            suspendedReason: tenants.suspendedReason,
+            isDemo: tenants.isDemo,
+            demoTemplateId: tenants.demoTemplateId,
+          })
+          .from(tenants)
+          .where(eq(tenants.id, tenantId))
+          .limit(1),
+      );
       tenantSlug = tenant?.slug ?? null;
       tenantSuspendedAt = tenant?.suspendedAt ?? null;
       tenantSuspendedReason = tenant?.suspendedReason ?? null;

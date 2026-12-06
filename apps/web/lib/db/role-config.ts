@@ -49,7 +49,19 @@ export function resolveAdminDbPassword(env: NodeJS.ProcessEnv = process.env): st
  *    every tenant's query text → revoked.
  *  - tenants, subscriptions, users, accounts, sessions, verification_tokens:
  *    written by app flows (signup, settings, billing settlement, auth) →
- *    kept; tenants/subscriptions are row-scoped by RLS (0013, 0082).
+ *    kept; tenants/subscriptions are row-scoped by RLS (0013, 0082, 0088).
+ *  - SEC-19 residual (0088): UPDATE on tenants/subscriptions is column-level,
+ *    limited to what an app flow writes (verified call sites):
+ *      tenants:       name (settings.ts shop name), slug (team.ts rename),
+ *                     deletion_scheduled_at (tenant-deletion.ts)
+ *      subscriptions: plan, status, current_period_start,
+ *                     current_period_ends_at, cancelled_at, amount_egp,
+ *                     paymob_last_order_id, updated_at (subscriptions.ts)
+ *    suspended_*, is_demo, demo_*, trial_ends_at, paymob_customer_id stay
+ *    admin-pool only. The app never deletes a subscription (tenant deletion
+ *    cascades as the owner) → DELETE/TRUNCATE revoked.
+ *  - sale_exceptions is append-only for the app (0085): re-asserted here so
+ *    a restore that re-runs the blanket GRANT cannot hand back UPDATE/DELETE.
  * The admin role keeps admin_audit_log append-only (INSERT + SELECT).
  */
 export const ROLE_PRIVILEGE_SQL: readonly string[] = [
@@ -60,6 +72,18 @@ export const ROLE_PRIVILEGE_SQL: readonly string[] = [
        GRANT SELECT ON TABLE platform_plans, platform_broadcasts TO ${APP_ROLE};
        IF EXISTS (SELECT 1 FROM pg_class WHERE relname = 'pg_stat_statements') THEN
          REVOKE ALL ON pg_stat_statements FROM ${APP_ROLE};
+       END IF;
+     END IF;
+     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${APP_ROLE}') THEN
+       REVOKE UPDATE, TRUNCATE ON TABLE tenants FROM ${APP_ROLE};
+       GRANT UPDATE (name, slug, deletion_scheduled_at) ON TABLE tenants TO ${APP_ROLE};
+       REVOKE UPDATE, DELETE, TRUNCATE ON TABLE subscriptions FROM ${APP_ROLE};
+       GRANT UPDATE (plan, status, current_period_start, current_period_ends_at,
+                     cancelled_at, amount_egp, paymob_last_order_id, updated_at)
+         ON TABLE subscriptions TO ${APP_ROLE};
+       IF EXISTS (SELECT 1 FROM pg_class WHERE relname = 'sale_exceptions' AND relkind = 'r') THEN
+         GRANT SELECT, INSERT ON TABLE sale_exceptions TO ${APP_ROLE};
+         REVOKE UPDATE, DELETE, TRUNCATE ON TABLE sale_exceptions FROM ${APP_ROLE};
        END IF;
      END IF;
      IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${ADMIN_ROLE}') THEN

@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 
-import { db } from "@/lib/db";
+import { db, withUserScope } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { cacheDel, cacheSet, globalKey } from "@/lib/cache";
 import { logger } from "@/lib/logger";
@@ -104,12 +104,12 @@ export async function finishUserRevocation(
   userId: string,
   reason: RevocationReason,
 ): Promise<void> {
-  await db.execute(sql`
+  await withUserScope(userId, (tx) => tx.execute(sql`
     UPDATE auth_devices
        SET revoked_at = now(), revoked_reason = ${reason}
      WHERE user_id = ${userId}
        AND revoked_at IS NULL
-  `);
+  `));
   await bustUserContextCache(userId);
   await markUserRevoked(userId);
   logger.info({ event: "auth.sessions_revoked", userId, reason });
