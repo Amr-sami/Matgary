@@ -297,3 +297,65 @@ describe("attendance.late sweep", () => {
     expect(await countLateNotifications(B.tenantId, B.ownerId)).toBe(0);
   });
 });
+
+// Audit 2026-12 — the cron route passes the lease's held() as
+// shouldContinue. Once ownership is lost the sweep must stop before the next
+// tenant or employee, so a run that outlived its lease never overlaps a newer
+// run. Kept in this file because the sweep scans every tenant: run from a
+// parallel test file it would fire into this file's tenants.
+describe("attendance.late sweep under a lost cron lease", () => {
+  let L: PayrollTenantSeed;
+
+  beforeAll(async () => {
+    L = await seedPayrollTenant("nc-lease");
+    await ensureAttendanceSettings(L, 0);
+    await setTenantTimezone(L.tenantId, "UTC");
+    for (let i = 0; i < 4; i++) {
+      const staff = await addStaff(L.tenantId, { name: `Lease Staff ${i}` });
+      // 00:00 with 0 grace, every day, no check-in → late at any time of day
+      // (avoids the midnight wrap that "now − 60 min" has).
+      await putSchedule(L, staff, "00:00:00");
+    }
+  });
+
+  afterAll(async () => {
+    await L.cleanup();
+  });
+
+  /** shouldContinue that answers true K times, then false; counts every call. */
+  function lease(allowed: number) {
+    let calls = 0;
+    return {
+      shouldContinue: () => ++calls <= allowed,
+      calls: () => calls,
+    };
+  }
+  const units = (r: Awaited<ReturnType<typeof callLateSweep>>) =>
+    r.fired + r.notLate + r.skipped + r.deduped + r.failed;
+
+  it("lost at the start → processes nothing and stops", async () => {
+    const l = lease(0);
+    const r = await runAttendanceLateSweep({ shouldContinue: l.shouldContinue });
+    expect(r.stoppedEarly).toBe(true);
+    expect(units(r)).toBe(0);
+    expect(l.calls()).toBe(1); // never asked again after the first "no"
+  });
+
+  it("lost mid-run → stops at once: no further tenant or employee is processed", async () => {
+    const K = 3;
+    const l = lease(K);
+    const r = await runAttendanceLateSweep({ shouldContinue: l.shouldContinue });
+    expect(r.stoppedEarly).toBe(true);
+    // Every tenant and employee is preceded by one shouldContinue() call, so
+    // exactly K+1 calls means nothing ran after ownership was lost.
+    expect(l.calls()).toBe(K + 1);
+    expect(units(r)).toBeLessThanOrEqual(K);
+  });
+
+  it("lease held throughout → full run, not marked stopped early, this tenant's 4 late staff handled", async () => {
+    await clearLateNotifications(L.tenantId);
+    const r = await runAttendanceLateSweep({ shouldContinue: () => true });
+    expect(r.stoppedEarly).toBeUndefined();
+    expect(await countLateNotifications(L.tenantId, L.ownerId)).toBe(4);
+  });
+});

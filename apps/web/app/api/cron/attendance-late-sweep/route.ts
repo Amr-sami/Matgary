@@ -72,12 +72,27 @@ export interface AttendanceLateSweepResult {
   skipped: number;
   deduped: number;
   failed: number;
+  /** True when the run stopped before finishing because `shouldContinue`
+   *  turned false (the cron lease was lost). Omitted on a full run. */
+  stoppedEarly?: true;
+}
+
+export interface AttendanceLateSweepOptions {
+  /** Checked before each tenant and each employee; false → stop at once
+   *  without processing anything further. The cron route passes the
+   *  lease's `held()` so a run that lost its lock never overlaps a newer
+   *  run. Omitted → always continue (tests, manual calls). */
+  shouldContinue?: () => boolean;
 }
 
 /** Pure sweep logic, callable from tests without hitting the cron rate limiter.
  *  The HTTP handler below is a thin wrapper that enforces guardCronRequest
  *  then delegates to this function. */
-export async function runAttendanceLateSweep(): Promise<AttendanceLateSweepResult> {
+export async function runAttendanceLateSweep(
+  opts: AttendanceLateSweepOptions = {},
+): Promise<AttendanceLateSweepResult> {
+  const shouldContinue = opts.shouldContinue ?? (() => true);
+  let stoppedEarly = false;
   const tenantRows = await db
     .select({ id: tenants.id, tz: tenants.timezone })
     .from(tenants)
@@ -89,7 +104,11 @@ export async function runAttendanceLateSweep(): Promise<AttendanceLateSweepResul
   let deduped = 0;
   let failed = 0;
 
-  for (const t of tenantRows) {
+  tenantLoop: for (const t of tenantRows) {
+    if (!shouldContinue()) {
+      stoppedEarly = true;
+      break;
+    }
     try {
       // 1. Pull every enabled schedule in the tenant + the tenant default grace.
       const [tenantSettings] = await withTenant(t.id, (tx) =>
@@ -120,6 +139,10 @@ export async function runAttendanceLateSweep(): Promise<AttendanceLateSweepResul
       if (schedules.length === 0) continue;
 
       for (const s of schedules) {
+        if (!shouldContinue()) {
+          stoppedEarly = true;
+          break tenantLoop;
+        }
         try {
           const tz = s.timezoneOverride ?? t.tz;
           const local = await localNow(tz);
@@ -295,6 +318,7 @@ export async function runAttendanceLateSweep(): Promise<AttendanceLateSweepResul
     skipped,
     deduped,
     failed,
+    ...(stoppedEarly ? { stoppedEarly: true as const } : {}),
   };
 }
 
@@ -305,8 +329,16 @@ export async function POST(req: NextRequest) {
   const blocked = await guardCronRequest(req, { bucket: "cron.attendance_late_sweep", limit: 15 });
   if (blocked) return blocked;
   // One sweep at a time: the per-employee dedupe is check-then-send, so two
-  // overlapping sweeps could both pass the check. 4 min < the 5-min schedule.
-  const outcome = await withCronLock("attendance-late-sweep", 4 * 60_000, runAttendanceLateSweep);
+  // overlapping sweeps could both pass the check. The 4-min lease is renewed
+  // every 60 s while the sweep runs; if ownership is ever lost the sweep
+  // stops before the next tenant or employee, so it cannot overlap a newer
+  // run. A crashed process stops renewing and its lease expires in 4 min.
+  const outcome = await withCronLock(
+    "attendance-late-sweep",
+    4 * 60_000,
+    (lease) => runAttendanceLateSweep({ shouldContinue: lease.held }),
+    { renewEveryMs: 60_000 },
+  );
   if (!outcome.ran) return NextResponse.json({ skipped: "already_running" });
   return NextResponse.json(outcome.value);
 }
