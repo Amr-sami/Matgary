@@ -7,6 +7,8 @@
  * marked "stricter (kept)" — undefined business rules stay with the server
  * (validation brief, decision 5).
  */
+import { normalizeDigitCode as normalizeDigitsForCode } from "@matgary/domain/validation/number-input";
+
 import type { NumberFieldRules } from "./number-field";
 
 // ---- Products (POST /api/products, PATCH /api/products/[id], …/adjust) ----
@@ -135,4 +137,27 @@ export const TASK = { TITLE_MAX: 200, DESCRIPTION_MAX: 2000 } as const;
 /** Loyalty rates: numeric(8,4), server 0–100 / 0–1000, ≤ 4 decimals. */
 export function loyaltyRateRules(max: number): NumberFieldRules {
   return { kind: "decimal", decimals: 4, min: 0, max };
+}
+
+// ---- Auth / account ----
+export const AUTH = {
+  /** /api/v1/auth/login identifier 3–200, password 1–200. */
+  IDENTIFIER_MAX: 200,
+  LOGIN_PASSWORD_MAX: 200,
+  /** Tenant passwords 8–128 (signup, reset, change, team). */
+  PASSWORD_MAX: 128,
+  /** create-account storeName 1–80. */
+  STORE_NAME_MAX: 80,
+  EMAIL_MAX: 200,
+  /** 2FA delete confirm slug 1–80. */
+  CONFIRM_SLUG_MAX: 80,
+  OTP_LENGTH: 6,
+} as const;
+
+/** TOTP / OTP typing: Arabic/Persian digits folded, never deleted; 6 max. */
+export function otpTyping(raw: string): string {
+  let out = "";
+  const s = normalizeDigitsForCode(raw);
+  for (let i = 0; i < s.length && out.length < AUTH.OTP_LENGTH; i++) out += s[i];
+  return out;
 }

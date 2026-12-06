@@ -16,6 +16,7 @@ import { t } from "@/i18n";
 import { useGoBack } from "@/lib/nav";
 import { useSession } from "@/stores/session";
 import { colors, fonts } from "@/theme/tokens";
+import { AUTH } from "@/lib/field-rules";
 
 /**
  * Sign in — "Bold type" direction (see components/auth/Bold.tsx).
@@ -116,6 +117,7 @@ export default function LoginScreen() {
         <BoldField
           label={t("auth.login.identifierLabel")}
           testID="login-identifier"
+          maxLength={AUTH.IDENTIFIER_MAX}
           placeholder={t("auth.login.identifierPlaceholder")}
           value={identifier}
           onChangeText={setIdentifier}
@@ -133,6 +135,7 @@ export default function LoginScreen() {
         <BoldField
           label={t("auth.login.passwordLabel")}
           testID="login-password"
+          maxLength={AUTH.LOGIN_PASSWORD_MAX}
           selectTextOnFocus
           value={password}
           onChangeText={setPassword}

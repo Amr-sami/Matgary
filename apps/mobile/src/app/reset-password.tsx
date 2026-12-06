@@ -17,6 +17,7 @@ import {
   boldStyles,
 } from "@/components/auth/Bold";
 import { colors } from "@/theme/tokens";
+import { AUTH } from "@/lib/field-rules";
 
 /**
  * Native port of apps/web/app/[lang]/(auth)/reset-password/page.tsx.
@@ -187,6 +188,7 @@ export default function ResetPasswordScreen() {
             <BoldField
               label={t("auth.reset.newPasswordLabel")}
               testID="reset-password"
+              maxLength={AUTH.PASSWORD_MAX}
               value={password}
               onChangeText={setPassword}
               secure
@@ -203,6 +205,7 @@ export default function ResetPasswordScreen() {
             <BoldField
               label={t("auth.reset.confirmLabel")}
               testID="reset-confirm"
+              maxLength={AUTH.PASSWORD_MAX}
               value={confirm}
               onChangeText={setConfirm}
               secure

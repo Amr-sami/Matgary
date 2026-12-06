@@ -14,6 +14,8 @@ import { useSession } from "@/stores/session";
 import { colors, fonts, radius, spacing } from "@/theme/tokens";
 import { RTL_TEXT } from "@/theme/rtl";
 import { t } from "@/i18n";
+import { AUTH } from "@/lib/field-rules";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 
 /**
  * Port of app__account-change-password.png (/account/change-password on the
@@ -72,6 +74,7 @@ export default function ChangePasswordScreen() {
   const [success, setSuccess] = useState(false);
   const passwordWall = useSession((s) => s.me?.user.mustChangePassword === true);
 
+  const once = useSingleFlight();
   const save = useMutation({
     mutationFn: (vars: { currentPassword: string; newPassword: string }) =>
       api.request<{ ok: boolean }>("/api/account/password", {
@@ -119,7 +122,7 @@ export default function ChangePasswordScreen() {
       setError(t("app.changePassword.mismatch"));
       return;
     }
-    save.mutate({ currentPassword: current, newPassword: next });
+    void once(() => save.mutateAsync({ currentPassword: current, newPassword: next }));
   };
 
   const canSubmit =
@@ -170,6 +173,7 @@ export default function ChangePasswordScreen() {
             autoCorrect={false}
             textContentType="password"
             autoComplete="current-password"
+          maxLength={AUTH.PASSWORD_MAX}
           />
           <Field
             secure
@@ -181,6 +185,7 @@ export default function ChangePasswordScreen() {
             autoCorrect={false}
             textContentType="newPassword"
             autoComplete="new-password"
+          maxLength={AUTH.PASSWORD_MAX}
           />
           <Field
             secure
@@ -191,6 +196,7 @@ export default function ChangePasswordScreen() {
             autoCorrect={false}
             textContentType="newPassword"
             autoComplete="new-password"
+          maxLength={AUTH.PASSWORD_MAX}
             onSubmitEditing={submit}
             returnKeyType="done"
           />
