@@ -40,6 +40,7 @@ import { money } from "@/lib/format";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing } from "@/theme/tokens";
 import { t } from "@/i18n";
+import { moneyOrDash } from "@/lib/money-visibility";
 
 export default function FinancialsOverviewScreen() {
   const router = useRouter();
@@ -100,7 +101,7 @@ export default function FinancialsOverviewScreen() {
             />
             <StatCard
               title={t("app.financials.kpi.cogs")}
-              value={money(overview.data.cogs)}
+              value={moneyOrDash(overview.data.cogs)}
               icon={Receipt}
               color="accent"
             />
@@ -108,9 +109,9 @@ export default function FinancialsOverviewScreen() {
           <View style={styles.statRow}>
             <StatCard
               title={t("app.financials.kpi.grossProfit")}
-              value={money(overview.data.grossProfit)}
+              value={moneyOrDash(overview.data.grossProfit)}
               icon={TrendUp}
-              color={overview.data.grossProfit >= 0 ? "success" : "danger"}
+              color={(overview.data.grossProfit ?? 0) >= 0 ? "success" : "danger"}
             />
             <StatCard
               title={t("app.financials.kpi.operatingExpenses")}
@@ -122,15 +123,15 @@ export default function FinancialsOverviewScreen() {
           <View style={styles.statRow}>
             <StatCard
               title={t("app.financials.kpi.netProfit")}
-              value={money(overview.data.netProfit)}
+              value={moneyOrDash(overview.data.netProfit)}
               icon={TrendUp}
-              color={overview.data.netProfit >= 0 ? "success" : "danger"}
+              color={(overview.data.netProfit ?? 0) >= 0 ? "success" : "danger"}
             />
             <StatCard
               title={t("app.financials.kpi.netMargin")}
-              value={`${(overview.data.netMargin * 100).toFixed(1)}%`}
+              value={overview.data.netMargin == null ? "—" : `${(overview.data.netMargin * 100).toFixed(1)}%`}
               icon={TrendUp}
-              color={overview.data.netMargin >= 0 ? "success" : "danger"}
+              color={(overview.data.netMargin ?? 0) >= 0 ? "success" : "danger"}
             />
           </View>
 

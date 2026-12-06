@@ -245,7 +245,7 @@ export default function InsightsPage() {
                 value={formatCurrency(metrics.netProfit, locale)}
                 subtitle={t.kpi.netProfitSubtitle}
                 icon={TrendingUp}
-                color={metrics.netProfit >= 0 ? "success" : "danger"}
+                color={(metrics.netProfit ?? 0) >= 0 ? "success" : "danger"}
               />
 
               <StatCard
@@ -489,7 +489,7 @@ function HighlightsPanel({
               label={t.financial.net}
               value={formatCurrency(netProfit, locale)}
               emphasized
-              positive={netProfit >= 0}
+              positive={(netProfit ?? 0) >= 0}
             />
           </div>
         </>

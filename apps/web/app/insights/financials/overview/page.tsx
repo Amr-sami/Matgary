@@ -104,7 +104,7 @@ export default function FinancialsOverviewPage() {
             />
             <StatCard
               title={t.kpi.netMargin}
-              value={`${(data.netMargin * 100).toFixed(1)}${t.margin.unit}`}
+              value={formatMarginSubtitle(data.netMargin, t.margin.unit, locale)}
               icon={TrendingUp}
               color={data.netMargin >= 0 ? "success" : "danger"}
             />
@@ -223,11 +223,12 @@ function Row({
 }
 
 function formatMarginSubtitle(
-  margin: number,
+  margin: number | null,
   unit: string,
   _locale: string,
 ): string {
-  if (!Number.isFinite(margin)) return "—";
+  // SEC-10: null when the caller lacks view_profit.
+  if (margin == null || !Number.isFinite(margin)) return "—";
   return `${(margin * 100).toFixed(1)}${unit}`;
 }
 

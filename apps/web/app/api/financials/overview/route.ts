@@ -10,6 +10,7 @@ import { z } from "zod";
 import { count, eq, and, gte, lt } from "drizzle-orm";
 
 import { requirePermission } from "@/lib/api/auth-helpers";
+import { moneyVisibility, nullProfit } from "@/lib/finance/visibility";
 import { withTenant } from "@/lib/db";
 import { returns as returnsTable, sales as salesTable } from "@/lib/db/schema";
 import {
@@ -102,5 +103,12 @@ export async function GET(req: NextRequest) {
     source.moneyMovements,
   );
 
-  return NextResponse.json({ data: overview, preset });
+  // SEC-10: same view_profit rule as /pnl and /trends — profit, margins and
+  // COGS are nulled for view_financials holders without view_profit.
+  const seesProfit = moneyVisibility(r.ctx).profit;
+  return NextResponse.json({
+    data: seesProfit ? overview : nullProfit(overview),
+    preset,
+    seesProfit,
+  });
 }

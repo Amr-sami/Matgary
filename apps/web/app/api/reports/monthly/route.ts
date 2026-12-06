@@ -4,7 +4,8 @@
 // GET /api/reports/monthly?period=YYYY-MM
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireTenant } from "@/lib/api/auth-helpers";
+import { requirePermission } from "@/lib/api/auth-helpers";
+import { moneyVisibility, redactMoney } from "@/lib/finance/visibility";
 import { loadInsightsOverview } from "@/lib/repo/insights";
 
 /** Parse `YYYY-MM`. Returns the month's first day 00:00 and last day 23:59. */
@@ -20,7 +21,9 @@ function parseMonth(period: string): { from: Date; to: Date; year: number; month
 }
 
 export async function GET(req: NextRequest) {
-  const r = await requireTenant();
+  // SEC-08: same gate as /api/insights/overview (the report is that
+  // payload); profit / COGS are nulled without view_profit.
+  const r = await requirePermission("view_insights");
   if (!r.ok) return r.response;
   const period = req.nextUrl.searchParams.get("period");
   if (!period) {
@@ -46,6 +49,7 @@ export async function GET(req: NextRequest) {
       year: parsed.year,
       month: parsed.month,
     },
-    overview,
+    overview: redactMoney(overview, moneyVisibility(r.ctx)),
+    seesProfit: moneyVisibility(r.ctx).profit,
   });
 }

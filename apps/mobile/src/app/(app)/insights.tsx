@@ -26,6 +26,7 @@ import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing } from "@/theme/tokens";
 import { t } from "@/i18n";
 import { useSession } from "@/stores/session";
+import { moneyOrDash } from "@/lib/money-visibility";
 
 interface Overview {
   metrics: {
@@ -273,7 +274,7 @@ export default function InsightsScreen() {
             <View style={styles.gridRow}>
               <StatCard
                 title={t("app.insights.kpi.netProfit")}
-                value={money(m.netProfit)}
+                value={moneyOrDash(m.netProfit)}
                 icon={TrendUp}
                 color="success"
                 subtitle={t("app.insights.kpi.netProfitSubtitle")}
