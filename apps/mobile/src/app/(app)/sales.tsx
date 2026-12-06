@@ -68,6 +68,10 @@ import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
 import { SkeletonListRow } from "@/components/ui/skeleton";
 import { t } from "@/i18n";
+import { POS, paidNowRules } from "@/lib/field-rules";
+import { NUMBER_TEXT_MAX, numberFieldError, parseNumberField, sanitizeNumberField } from "@/lib/number-field";
+import { optionalMobileError } from "@/lib/text-rules";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 
 type Payment = salesApi.PaymentMethod;
 
@@ -252,6 +256,19 @@ export default function SalesScreen() {
     requireAccount,
     accounts: accountsQ.state === "unknown" ? null : listedAccounts,
   });
+  // آجل "paid now": the shared parser (the old [^\d.] strip deleted Arabic
+  // digits → 0 and read "12,5" as 125). More than the total is an inline
+  // error now instead of a silent clamp; the body below still clamps, which
+  // is a no-op for every value this accepts.
+  const paidNowR =
+    payment === "deferred"
+      ? parseNumberField(deferredPaidNow, paidNowRules(totals.afterOrderDiscount))
+      : ({ ok: true, value: null } as const);
+  const paidNowTyped = paidNowR.ok ? (paidNowR.value ?? 0) : 0;
+  const paidNowError = numberFieldError(paidNowR, t);
+  // The server silently drops an invalid customer phone (offline-queue
+  // compatibility, undefined rule 13): say so before the sale is booked.
+  const customerPhoneError = optionalMobileError(cart.customerPhone, t);
   const pickMethod = (m: Payment) =>
     cart.setPaymentMethod(m, defaultAccountFor(m, accountsQ.accounts, accountsQ.branchId));
   // The feature went off (flag, branch switch) while `wallet` was picked:
@@ -325,6 +342,7 @@ export default function SalesScreen() {
     return out;
   }, [products.data, recentSales.data]);
 
+  const once = useSingleFlight();
   const checkout = useMutation({
     // TanStack pauses an "online"-mode mutation while onlineManager says
     // offline (app/_layout.tsx feeds it NetInfo) — the spinner would sit
@@ -352,7 +370,7 @@ export default function SalesScreen() {
       // remaining debt) instead of only the total.
       const deferredPaid =
         paySnapshot.paymentMethod === "deferred"
-          ? Math.max(0, Math.min(Number(deferredPaidNow.replace(/[^\d.]/g, "")) || 0, totals.afterOrderDiscount))
+          ? Math.max(0, Math.min(paidNowTyped, totals.afterOrderDiscount))
           : undefined;
       const receiptExtra = {
         ...(accountMasks.length > 0 ? { accountMasks } : {}),
@@ -397,7 +415,7 @@ export default function SalesScreen() {
           // to the customer's debt, which is the old behaviour.
           ...((() => {
             if (paySnapshot.paymentMethod !== "deferred") return {};
-            const typed = Number(deferredPaidNow.replace(/[^\d.]/g, "")) || 0;
+            const typed = paidNowTyped;
             const total = totals.afterOrderDiscount;
             const clamped = Math.max(0, Math.min(typed, total));
             return clamped > 0 ? { amountPaidNow: clamped } : {};
@@ -577,7 +595,13 @@ export default function SalesScreen() {
           ? "failed"
           : "pending";
 
-  const canCheckout = canRecord && cart.lines.length > 0 && !checkout.isPending && validation.ok;
+  const canCheckout =
+    canRecord &&
+    cart.lines.length > 0 &&
+    !checkout.isPending &&
+    validation.ok &&
+    paidNowR.ok &&
+    customerPhoneError === null;
   const firstTransferError = validation.errors[0] ? t(TRANSFER_ERROR_KEY[validation.errors[0]]) : null;
 
   const resolveCode = useCallback(
@@ -1009,21 +1033,21 @@ export default function SalesScreen() {
               </Text>
               <Field
                 label={t("app.sales.form.payment.partialPaidNow")}
+                testID="pos-paid-now"
                 value={deferredPaidNow}
-                onChangeText={setDeferredPaidNow}
+                onChangeText={(v) => setDeferredPaidNow(sanitizeNumberField(v, { kind: "money" }))}
                 keyboardType="decimal-pad"
+                maxLength={NUMBER_TEXT_MAX}
+                autoCorrect={false}
+                ltr
                 placeholder="0"
+                error={paidNowError}
               />
               {(() => {
-                const typed = Number(deferredPaidNow.replace(/[^\d.]/g, "")) || 0;
+                // Over the total is the inline TOO_LARGE error above (the old
+                // warning pointed at a key that does not exist).
+                const typed = paidNowTyped;
                 const total = totals.afterOrderDiscount;
-                if (typed > total) {
-                  return (
-                    <Text style={{ fontFamily: fonts.regular, fontSize: 12, color: colors.warningStrong, ...RTL_TEXT }}>
-                      {t("app.sales.form.payment.paidNowOverTotal")}
-                    </Text>
-                  );
-                }
                 if (typed > 0 && typed < total) {
                   return (
                     <Text style={styles.muted}>
@@ -1067,6 +1091,7 @@ export default function SalesScreen() {
               }}
               onFocus={() => setCustomerField("name")}
               onBlur={() => setCustomerField((f) => (f === "name" ? null : f))}
+              maxLength={POS.CUSTOMER_NAME_MAX}
               placeholder={t("mobile.pos.customerSearchHint")}
             />
             {customerField === "name" && suggestions.length ? (
@@ -1090,6 +1115,11 @@ export default function SalesScreen() {
               onFocus={() => setCustomerField("phone")}
               onBlur={() => setCustomerField((f) => (f === "phone" ? null : f))}
               keyboardType="phone-pad"
+              textContentType="telephoneNumber"
+              autoComplete="tel"
+              maxLength={POS.CUSTOMER_PHONE_MAX}
+              ltr
+              error={customerPhoneError}
               placeholder={t("app.sales.form.customer.phonePlaceholder")}
             />
             {customerField === "phone" && suggestions.length ? (
@@ -1123,7 +1153,7 @@ export default function SalesScreen() {
             disabled={!canCheckout}
             onPress={() => {
               mark("pos.checkout-tap");
-              checkout.mutate();
+              void once(() => checkout.mutateAsync());
             }}
           />
           </View>

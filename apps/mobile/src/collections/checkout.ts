@@ -2,8 +2,8 @@
  * Digital collections — the POS transfer panel's pure logic (doc 15 spec 08
  * §4.1–§4.4).
  *
- * TYPE-ONLY imports on purpose: plain `node --test --experimental-strip-types`
- * loads this file the same way lib/customer-phone.ts is tested. The cart
+ * Only type imports plus the shared, pure @matgary/domain number parser (the
+ * tests run under tsx). The cart
  * store (stores/cart.ts) cannot be loaded by Node (zustand + expo modules),
  * so every rule the store, the panel, the live POST and the offline outbox
  * share lives here.
@@ -18,6 +18,12 @@
  * "accountId omitted when null" would be a terminal 400; 03 wins.
  */
 import type { collections, sales } from "@matgary/api-client";
+import { normalizeDigits } from "@matgary/domain/collections/normalize";
+import {
+  normalizeDigitCode,
+  parseMoneyInput,
+  type NumberParse,
+} from "@matgary/domain/validation/number-input";
 
 type PaymentMethod = sales.PaymentMethod;
 type CartOptions = sales.CartOptions;
@@ -453,27 +459,36 @@ export function paymentSummaryOf(options: CartOptions | null | undefined): {
 // ─── typed input ─────────────────────────────────────────────────────────────
 
 /**
- * An Arabic keypad types Arabic-Indic (٠–٩) or Persian (۰–۹) digits and the
- * Arabic decimal separator "٫"; everything the panel parses goes through
- * ASCII first (same idea as lib/customer-phone.ts asciifyDigits).
+ * Arabic-Indic (٠–٩) / Persian (۰–۹) digits and "٫" → ASCII. Kept for its
+ * importers; delegates to the shared domain normaliser.
  */
 export function asciiDigits(s: string): string {
-  return (s ?? "")
-    .replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x0660))
-    .replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x06f0))
-    .replace(/\u066B/g, ".");
+  return normalizeDigits(s ?? "");
 }
 
-/** A typed amount → EGP with at most 2 decimals; junk → 0. */
+/** Cart transfer parts: `amount positive max 10_000_000` (sales/cart/route.ts). */
+export const TRANSFER_PART_MAX = 10_000_000;
+
+/** The shared money parse of a typed part amount (for the inline error). */
+export function parseAmountField(s: string): NumberParse {
+  return parseMoneyInput(s, { max: TRANSFER_PART_MAX });
+}
+
+/**
+ * A typed amount → EGP, or 0 when it is empty or not acceptable (0 = "no
+ * amount" for a part, which validateTransfer rejects). Delegates to the
+ * shared parser: "12,5" is 12.5, "1,250" is 1250, and 3 decimals / junk /
+ * a minus are NOT rounded or stripped into a number any more — the panel
+ * shows parseAmountField's error under the field instead.
+ */
 export function parseAmountInput(s: string): number {
-  const cleaned = asciiDigits(s).replace(/,/g, "").replace(/[^\d.]/g, "");
-  const n = Number(cleaned);
-  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
+  const r = parseAmountField(s);
+  return r.ok && r.value !== null && r.value > 0 ? r.value : 0;
 }
 
-/** The last-4 field keeps ASCII digits only, at most 4. */
+/** The last-4 field keeps ASCII digits only (Arabic digits folded), at most 4. */
 export function cleanLast4Input(s: string): string {
-  return asciiDigits(s).replace(/\D/g, "").slice(0, 4);
+  return normalizeDigitCode(s ?? "").slice(0, 4);
 }
 
 // ─── display ─────────────────────────────────────────────────────────────────

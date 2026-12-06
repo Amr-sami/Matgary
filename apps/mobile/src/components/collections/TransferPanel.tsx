@@ -14,6 +14,7 @@ import {
   cleanLast4Input,
   enterSplit,
   formatWalletNumber,
+  parseAmountField,
   parseAmountInput,
   removePart,
   updatePart,
@@ -29,6 +30,7 @@ import { Field } from "@/components/ui/Field";
 import { SkeletonListRow } from "@/components/ui/skeleton";
 import { t } from "@/i18n";
 import { money } from "@/lib/format";
+import { NUMBER_TEXT_MAX, numberFieldError, sanitizeNumberField } from "@/lib/number-field";
 import { toE164 } from "@/lib/customer-phone";
 import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
@@ -237,16 +239,23 @@ export function TransferPanel({
                 <Field
                   label={t("app.collections.pos.partAmount")}
                   value={draft ?? (p.amount > 0 ? String(p.amount) : "")}
-                  onChangeText={(v) => {
+                  onChangeText={(raw) => {
+                    const v = sanitizeNumberField(raw, { kind: "money" });
                     setDrafts((d) => ({ ...d, [i]: v }));
                     onChange(updatePart(value, i, { amount: parseAmountInput(v) }));
                   }}
                   onBlur={() =>
                     setDrafts((d) => {
+                      // Keep an unacceptable draft on screen (with its error)
+                      // instead of silently showing the blank 0-amount.
+                      if (d[i] !== undefined && !parseAmountField(d[i]!).ok && d[i]!.trim()) return d;
                       const { [i]: _drop, ...rest } = d;
                       return rest;
                     })
                   }
+                  error={draft && draft.trim() ? numberFieldError(parseAmountField(draft), t) : null}
+                  maxLength={NUMBER_TEXT_MAX}
+                  autoCorrect={false}
                   keyboardType="decimal-pad"
                   ltr
                   adornment={t("app.inventory.addProduct.step3.fields.currencySuffix")}

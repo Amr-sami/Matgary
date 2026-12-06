@@ -340,10 +340,16 @@ test("typed input: Arabic-Indic digits, the Arabic decimal separator, junk", () 
   assert.equal(co.asciiDigits("١٢٣٤"), "1234");
   assert.equal(co.asciiDigits("۱۲"), "12");
   assert.equal(co.parseAmountInput("٦٠٠٫٥"), 600.5);
-  assert.equal(co.parseAmountInput("1,250.755"), 1250.76);
+  // Shared parser (validation pass): no rounding, no sign stripping, and a
+  // single comma + 1–2 digits is a decimal comma.
+  assert.equal(co.parseAmountInput("1,250.75"), 1250.75);
+  assert.equal(co.parseAmountInput("1,250.755"), 0);
+  assert.equal(co.parseAmountField("1,250.755").ok, false);
+  assert.equal(co.parseAmountInput("12,5"), 12.5);
   assert.equal(co.parseAmountInput(""), 0);
   assert.equal(co.parseAmountInput("abc"), 0);
-  assert.equal(co.parseAmountInput("-5"), 5);
+  assert.equal(co.parseAmountInput("-5"), 0);
+  assert.equal(co.parseAmountInput("10000001"), 0);
   assert.equal(co.cleanLast4Input("٠١٢٣٤٥"), "0123");
   assert.equal(co.cleanLast4Input("12a"), "12");
 });

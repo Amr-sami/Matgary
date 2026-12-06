@@ -35,3 +35,17 @@ export const SCANNER_MANUAL_MAX = 120;
 export const COUNT = {
   countedQty: { kind: "integer", max: 1_000_000 } as NumberFieldRules,
 } as const;
+
+// ---- POS cart (POST /api/sales/cart) ----
+export const POS = {
+  /** options.amountPaidNow min 0 max 10_000_000; client also caps at the total. */
+  PAID_NOW_MAX: 10_000_000,
+  CUSTOMER_NAME_MAX: 120,
+  CUSTOMER_PHONE_MAX: 40,
+  NOTE_MAX: 500,
+} as const;
+
+/** Deferred sale "paid now": optional money, at most the sale total. */
+export function paidNowRules(total: number): NumberFieldRules {
+  return { kind: "money", optional: true, max: Math.min(Math.max(0, total), POS.PAID_NOW_MAX) };
+}
