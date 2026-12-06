@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
@@ -80,7 +80,11 @@ export default function NewInventoryCountPage() {
 
   const canStart = canManage && (kind === "all" || !!value) && scopeProductCount > 0 && !submitting;
 
+  const startingRef = useRef(false);
   const start = async () => {
+    // Double click / Enter before `submitting` re-renders → one count only.
+    if (startingRef.current) return;
+    startingRef.current = true;
     setSubmitting(true);
     setError(null);
     try {
@@ -91,7 +95,14 @@ export default function NewInventoryCountPage() {
       void qc.invalidateQueries({ queryKey: ["inventory-counts"] });
       router.replace(`/inventory-count/${res.countId}`);
     } catch (err) {
-      setError(err instanceof CountApiError && err.status === 403 ? t.forbidden : t.start.failed);
+      setError(
+        err instanceof CountApiError && err.status === 403
+          ? t.forbidden
+          : err instanceof CountApiError && err.serverMessage
+            ? err.serverMessage
+            : t.start.failed,
+      );
+      startingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -144,6 +155,7 @@ export default function NewInventoryCountPage() {
               <input
                 type="text"
                 value={filter}
+                maxLength={120}
                 onChange={(e) => setFilter(e.target.value)}
                 placeholder={t.scope.filterPlaceholder}
                 aria-label={t.scope.filterPlaceholder}

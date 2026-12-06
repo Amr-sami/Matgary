@@ -11,6 +11,10 @@ import { Barcode, Eye, ListChecks, MapPin, Package, Tag } from "@/lib/icons";
 import type { BrandDescriptor } from "@/lib/types";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency } from "@/lib/i18n/format";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { numberFieldValue, type NumberFieldSpec } from "@/lib/forms/number-field";
+import { validationText } from "@/lib/forms/messages";
+import { ADD_PRODUCT_SPECS, PRODUCT_TEXT_MAX, overlongTag } from "./product-form";
 
 interface Step3DetailsProps {
   brands: BrandDescriptor[];
@@ -18,10 +22,11 @@ interface Step3DetailsProps {
     brand: string;
     customBrand: string;
     name: string;
-    quantity: number;
-    price: number;
-    costPrice: number;
-    lowStockThreshold: number;
+    /** Number fields keep the typed text; parsed on submit (product-form.ts). */
+    quantity: string;
+    price: string;
+    costPrice: string;
+    lowStockThreshold: string;
     sku: string;
     tags: string;
     supplier: string;
@@ -60,30 +65,32 @@ function SectionHeader({
   );
 }
 
-// Money input — regular Input with a non-interactive currency suffix layered
-// on top. The underlying value stays a plain number.
+const FIELD_CLASS =
+  "w-full px-4 py-2.5 rounded-lg border border-border bg-white text-text-primary placeholder:text-text-secondary focus:outline-none focus:border-accent transition-colors";
+
+// Money input — a NumberInput (typed text, Arabic digits folded, parsed by
+// the shared parser) with a non-interactive currency suffix layered on top.
 function MoneyInput({
   label,
   value,
   onChange,
-  min = 0,
+  spec,
   currencySuffix,
 }: {
   label: string;
-  value: number;
-  onChange: (v: number) => void;
-  min?: number;
+  value: string;
+  onChange: (v: string) => void;
+  spec: NumberFieldSpec;
   currencySuffix: string;
 }) {
   return (
     <div className="relative">
-      <Input
+      <NumberInput
         label={label}
-        type="number"
         value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        min={min}
-        className="pe-12"
+        onValueChange={onChange}
+        spec={spec}
+        className={`${FIELD_CLASS} pe-12`}
       />
       <span className="pointer-events-none absolute end-4 top-[34px] text-xs font-medium text-text-secondary">
         {currencySuffix}
@@ -113,10 +120,18 @@ export function Step3Details({
 
   // Computed: margin (sale - cost) — purely informational, drives the
   // success chip in the live preview.
+  const price = numberFieldValue(form.price, ADD_PRODUCT_SPECS.price) ?? 0;
+  const costPrice = numberFieldValue(form.costPrice, ADD_PRODUCT_SPECS.costPrice) ?? 0;
+  const quantity = numberFieldValue(form.quantity, { kind: "integer" }) ?? 0;
+  const lowStock = numberFieldValue(form.lowStockThreshold, { kind: "integer" }) ?? 0;
   const margin =
-    form.price > 0 && form.costPrice > 0 ? form.price - form.costPrice : null;
+    price > 0 && costPrice > 0 ? price - costPrice : null;
   const marginPct =
-    margin != null && form.price > 0 ? (margin / form.price) * 100 : null;
+    margin != null && price > 0 ? (margin / price) * 100 : null;
+  const badTag = overlongTag(form.tags);
+  const tagError = badTag
+    ? validationText({ code: "TOO_LONG", max: PRODUCT_TEXT_MAX.tag }, dict, locale)
+    : undefined;
 
   const previewBrand =
     form.brand === "Other" ? form.customBrand.trim() : form.brand.trim();
@@ -160,6 +175,7 @@ export function Step3Details({
                 value={form.customBrand}
                 onChange={(e) => onChange("customBrand", e.target.value)}
                 placeholder={t.fields.newBrandPlaceholder}
+                maxLength={PRODUCT_TEXT_MAX.brand}
               />
             ) : (
               <div className="hidden sm:block" aria-hidden />
@@ -170,6 +186,7 @@ export function Step3Details({
                 value={form.name}
                 onChange={(e) => onChange("name", e.target.value)}
                 placeholder={t.fields.namePlaceholder}
+                maxLength={PRODUCT_TEXT_MAX.name}
               />
             </div>
           </div>
@@ -186,32 +203,28 @@ export function Step3Details({
               label={t.fields.price}
               value={form.price}
               onChange={(v) => onChange("price", v)}
-              min={1}
+              spec={ADD_PRODUCT_SPECS.price}
               currencySuffix={t.fields.currencySuffix}
             />
             <MoneyInput
               label={t.fields.costPrice}
               value={form.costPrice}
               onChange={(v) => onChange("costPrice", v)}
-              min={0}
+              spec={ADD_PRODUCT_SPECS.costPrice}
               currencySuffix={t.fields.currencySuffix}
             />
-            <Input
+            <NumberInput
               label={t.fields.quantity}
-              type="number"
               value={form.quantity}
-              onChange={(e) => onChange("quantity", Number(e.target.value))}
-              min={1}
+              onValueChange={(v) => onChange("quantity", v)}
+              spec={ADD_PRODUCT_SPECS.quantity}
             />
           </div>
-          <Input
+          <NumberInput
             label={t.fields.lowStockThreshold}
-            type="number"
             value={form.lowStockThreshold}
-            onChange={(e) =>
-              onChange("lowStockThreshold", Number(e.target.value))
-            }
-            min={1}
+            onValueChange={(v) => onChange("lowStockThreshold", v)}
+            spec={ADD_PRODUCT_SPECS.lowStockThreshold}
           />
         </section>
 
@@ -228,6 +241,11 @@ export function Step3Details({
                 value={form.sku}
                 onChange={(e) => onChange("sku", e.target.value)}
                 placeholder={t.fields.skuPlaceholder}
+                maxLength={PRODUCT_TEXT_MAX.sku}
+                dir="ltr"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 className="pe-12"
               />
               <button
@@ -248,6 +266,7 @@ export function Step3Details({
               value={form.location}
               onChange={(e) => onChange("location", e.target.value)}
               placeholder={t.fields.locationPlaceholder}
+              maxLength={PRODUCT_TEXT_MAX.location}
             />
           </div>
           <SupplierPicker
@@ -259,6 +278,7 @@ export function Step3Details({
             value={form.tags}
             onChange={(e) => onChange("tags", e.target.value)}
             placeholder={t.fields.tagsPlaceholder}
+            error={tagError}
           />
         </section>
       </div>
@@ -284,15 +304,15 @@ export function Step3Details({
 
               <div className="mt-3 flex items-baseline gap-2">
                 <span className="text-2xl font-extrabold text-text-primary">
-                  {form.price > 0 ? formatCurrency(form.price, locale) : "—"}
+                  {price > 0 ? formatCurrency(price, locale) : "—"}
                 </span>
               </div>
 
-              {form.costPrice > 0 && (
+              {costPrice > 0 && (
                 <p className="text-[11px] text-text-secondary mt-0.5">
                   {t.preview.costLine.replace(
                     "{cost}",
-                    formatCurrency(form.costPrice, locale),
+                    formatCurrency(costPrice, locale),
                   )}
                 </p>
               )}
@@ -301,13 +321,13 @@ export function Step3Details({
                 <div className="bg-bg-main rounded-lg px-2.5 py-1.5">
                   <p className="text-text-secondary">{t.preview.quantity}</p>
                   <p className="font-bold text-text-primary mt-0.5">
-                    {form.quantity || 0}
+                    {quantity}
                   </p>
                 </div>
                 <div className="bg-bg-main rounded-lg px-2.5 py-1.5">
                   <p className="text-text-secondary">{t.preview.lowStock}</p>
                   <p className="font-bold text-text-primary mt-0.5">
-                    {form.lowStockThreshold || 0}
+                    {lowStock}
                   </p>
                 </div>
               </div>
@@ -354,7 +374,7 @@ export function Step3Details({
       isOpen={scannerOpen}
       onClose={() => setScannerOpen(false)}
       onDetected={(code) => {
-        onChange("sku", code);
+        onChange("sku", code.slice(0, PRODUCT_TEXT_MAX.sku));
         setScannerOpen(false);
       }}
     />

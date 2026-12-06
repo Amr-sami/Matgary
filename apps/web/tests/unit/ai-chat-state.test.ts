@@ -237,8 +237,10 @@ describe("formatting", () => {
     const text = { ...int, type: "text" } as const;
     expect(cellToInput(3.9, int)).toBe("3");
     expect(inputToCell("1,200.5", money)).toBe(1200.5);
-    expect(inputToCell("7.8", int)).toBe(7);
+    // Validation pass: integers are never truncated and junk is never sent —
+    // undefined = invalid, the cell shows the error and nothing is PATCHed.
+    expect(inputToCell("7.8", int)).toBeUndefined();
     expect(inputToCell("  ", text)).toBeNull();
-    expect(inputToCell("x1", money)).toBe("x1");
+    expect(inputToCell("x1", money)).toBeUndefined();
   });
 });

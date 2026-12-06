@@ -4,6 +4,7 @@
 // Mirrors apps/mobile/src/app/(app)/inventory-count/* and talks to the
 // existing /api/inventory-counts/** routes.
 
+import { apiErrorMessage, isValidationBody } from "@/lib/forms/api-error";
 import { useQuery } from "@tanstack/react-query";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
 import { useCategories } from "@/hooks/useCategories";
@@ -93,12 +94,16 @@ export interface CountReport {
 
 /** Error carrying the API's `error` code + `details` (e.g. OUT_OF_SCOPE). */
 export class CountApiError extends Error {
+  /** The server's localised `message` for VALIDATION_ERROR / INVALID_JSON. */
+  public readonly serverMessage?: string;
   constructor(
     public readonly code: string,
     public readonly status: number,
     public readonly details?: Record<string, unknown>,
+    body?: unknown,
   ) {
     super(code);
+    if (isValidationBody(body)) this.serverMessage = apiErrorMessage(body, "") || undefined;
   }
 }
 
@@ -114,6 +119,7 @@ export async function countFetch<T>(url: string, init?: RequestInit): Promise<T>
       typeof json.error === "string" ? json.error : `HTTP_${res.status}`,
       res.status,
       json.details,
+      json,
     );
   }
   return json as T;

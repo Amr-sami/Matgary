@@ -14,15 +14,25 @@ import { useCategoryAttributes } from "@/hooks/useCategoryAttributes";
 import { useBrands } from "@/hooks/useBrands";
 import { ChevronRight, ChevronLeft } from "@/lib/icons";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { apiErrorMessage } from "@/lib/forms/api-error";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
+import {
+  ADD_PRODUCT_SPECS,
+  PRODUCT_TEXT_MAX,
+  overlongTag,
+  parseProductNumbers,
+  splitTags,
+} from "@/components/add-product/product-form";
 
 const EMPTY_FORM = {
   brand: "",
   customBrand: "",
   name: "",
-  quantity: 1,
-  price: 0,
-  costPrice: 0,
-  lowStockThreshold: 3,
+  // Number fields hold the typed text (parsed on submit, never Number("")).
+  quantity: "1",
+  price: "",
+  costPrice: "",
+  lowStockThreshold: "3",
   sku: "",
   tags: "",
   supplier: "",
@@ -42,11 +52,11 @@ export default function AddProductPage() {
   const [categoryId, setCategoryId] = useState<string | null>(null);
   // attribute_id -> attribute_value_id
   const [attrValues, setAttrValues] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(false);
+  const { pending: loading, run } = useSubmitLock();
   const [toast, setToast] = useState<
     { type: "success" | "error"; message: string } | null
   >(null);
-  const [form, setForm] = useState({ ...EMPTY_FORM, sku: initialSku });
+  const [form, setForm] = useState({ ...EMPTY_FORM, sku: initialSku.slice(0, PRODUCT_TEXT_MAX.sku) });
 
   const {
     data: categories,
@@ -64,6 +74,7 @@ export default function AddProductPage() {
   }, [categoryId]);
 
   const handleFormChange = (field: string, value: string | number | null) => {
+    if (field === "sku" && typeof value === "string") value = value.slice(0, PRODUCT_TEXT_MAX.sku);
     setForm((prev) => ({ ...prev, [field]: value }));
   };
 
@@ -86,36 +97,38 @@ export default function AddProductPage() {
   const canProceedFromStep =
     step === 1 ? !!categoryId : step === 2 ? allRequiredAttrsAnswered : true;
 
+  // Client minimums (price ≥ 1, stock ≥ 1, threshold ≥ 1) are stricter
+  // than the server's ≥ 0 — kept on purpose, see product-form.ts.
+  const numbers = parseProductNumbers(form, ADD_PRODUCT_SPECS);
   const canSubmit =
     step === 3 &&
     !!categoryId &&
     !!form.name.trim() &&
-    form.quantity >= 1 &&
-    form.price >= 1 &&
+    form.name.trim().length <= PRODUCT_TEXT_MAX.name &&
+    numbers.ok &&
+    !overlongTag(form.tags) &&
     !(form.brand === "Other" && !form.customBrand.trim());
 
-  const handleSubmit = async () => {
-    if (!canSubmit || !categoryId) return;
+  const handleSubmit = () => run(async () => {
+    if (!canSubmit || !categoryId || !numbers.ok) return;
+    const n = numbers.values;
 
-    setLoading(true);
     try {
       const typedBrand =
         form.brand === "Other" ? form.customBrand.trim() : form.brand.trim();
       const productBrand = typedBrand || undefined;
 
-      const tags = form.tags
-        .split(",")
-        .map((t) => t.trim())
-        .filter(Boolean);
+      const tags = splitTags(form.tags);
 
       const payload = {
-        name: form.name,
+        name: form.name.trim(),
         categoryId,
         brand: productBrand,
-        quantity: form.quantity,
-        price: form.price,
-        costPrice: form.costPrice || undefined,
-        lowStockThreshold: form.lowStockThreshold,
+        quantity: n.quantity,
+        price: n.price,
+        // Empty or 0 cost → not sent (unchanged behaviour).
+        costPrice: n.costPrice || undefined,
+        lowStockThreshold: n.lowStockThreshold,
         sku: form.sku.trim() || undefined,
         supplier: form.supplier.trim() || undefined,
         supplierId: form.supplierId || undefined,
@@ -131,7 +144,8 @@ export default function AddProductPage() {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || `HTTP ${res.status}`);
+        // VALIDATION_ERROR → the server's localised message, never the code.
+        throw new Error(apiErrorMessage(err, t.toast.error));
       }
 
       // If the user typed a brand that isn't in the dropdown yet, register it
@@ -163,10 +177,8 @@ export default function AddProductPage() {
         type: "error",
         message: error instanceof Error ? error.message : t.toast.error,
       });
-    } finally {
-      setLoading(false);
     }
-  };
+  });
 
   const isFinalStep = step === 3;
 

@@ -44,6 +44,15 @@ import type { Product, ProductHistoryEvent } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/i18n/format";
+import { useNumberFieldError } from "@/components/ui/NumberInput";
+import {
+  INT4_MAX,
+  numberInputAttrs,
+  parseNumberField,
+  sanitizeNumberField,
+  type NumberFieldSpec,
+} from "@/lib/forms/number-field";
+import { useSubmitLock } from "@/lib/forms/submit-lock";
 
 /** History rows shown before the first "show more"; each click adds a page. */
 const HISTORY_PAGE = 30;
@@ -65,13 +74,20 @@ function eventIcon(type: ProductHistoryEvent["type"]) {
   }
 }
 
-/** "+3", "-2", "٣" → 3 / -2 / 3; anything else → 0. */
+/** Signed whole-unit stock delta ("+3", "-2", "٣", "-۲"). The shared parser
+ *  folds Arabic-Indic AND Persian digits; junk is an inline error (the delta
+ *  counts as 0, so Apply stays disabled) instead of a silent 0. The bounds are
+ *  storage safety only — undefined rule 9 (max delta) stays with the owner. */
+const STOCK_DELTA_SPEC: NumberFieldSpec = {
+  kind: "integer",
+  allowNegative: true,
+  min: -INT4_MAX,
+  max: INT4_MAX,
+};
+
 function parseDelta(s: string): number {
-  const latin = s.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
-  const m = /^\s*([+-]?)\s*(\d+)\s*$/.exec(latin);
-  if (!m) return 0;
-  const n = Number(m[2]);
-  return m[1] === "-" ? -n : n;
+  const r = parseNumberField(s, STOCK_DELTA_SPEC);
+  return r.ok && r.value !== null ? r.value : 0;
 }
 
 function signed(n: number): string {
@@ -147,7 +163,7 @@ export default function ProductDetailPage({
   // ---- Inline ± adjust -----------------------------------------------------
   const [deltaText, setDeltaText] = useState("0");
   const [adjustError, setAdjustError] = useState<string | null>(null);
-  const [adjusting, setAdjusting] = useState(false);
+  const { pending: adjusting, run: runAdjust } = useSubmitLock();
 
   useEffect(() => {
     setDeltaText("0");
@@ -156,6 +172,7 @@ export default function ProductDetailPage({
   }, [id]);
 
   const delta = parseDelta(deltaText);
+  const deltaError = useNumberFieldError(deltaText, STOCK_DELTA_SPEC);
   const current = product?.quantity ?? 0;
   const projected = current + delta;
   const step = (by: number) => {
@@ -166,9 +183,8 @@ export default function ProductDetailPage({
   // a decrease past zero — refuse both here instead of recording a lie.
   const canAdjust = canManage && !!product && delta !== 0 && projected >= 0 && !adjusting;
 
-  const applyAdjust = async () => {
+  const applyAdjust = () => runAdjust(async () => {
     if (!product || !canAdjust) return;
-    setAdjusting(true);
     setAdjustError(null);
     try {
       const next = await adjustProductQuantity(product.id, delta);
@@ -190,10 +206,8 @@ export default function ProductDetailPage({
       );
       await refresh().catch(() => undefined);
       setHistoryNonce((n) => n + 1);
-    } finally {
-      setAdjusting(false);
     }
-  };
+  });
 
   if (loading) {
     return (
@@ -356,13 +370,13 @@ export default function ProductDetailPage({
                     <Minus className="w-5 h-5" />
                   </button>
                   <input
-                    type="text"
-                    inputMode="numeric"
-                    dir="ltr"
+                    {...numberInputAttrs(STOCK_DELTA_SPEC)}
                     value={deltaText}
+                    aria-invalid={deltaError ? true : undefined}
                     onChange={(e) => {
                       setAdjustError(null);
-                      setDeltaText(e.target.value);
+                      // Full keypad (has "−"); digits folded, nothing deleted.
+                      setDeltaText(sanitizeNumberField(e.target.value, STOCK_DELTA_SPEC));
                     }}
                     onFocus={(e) => e.target.select()}
                     disabled={adjusting}
@@ -405,6 +419,9 @@ export default function ProductDetailPage({
                     {t.result.replace("{n}", String(Math.max(0, projected)))}
                   </span>
                 </div>
+                {deltaError && deltaText.trim() !== "" && (
+                  <p role="alert" className="text-sm text-danger">{deltaError}</p>
+                )}
                 {projected < 0 && <p className="text-sm text-danger">{t.belowZero}</p>}
                 {adjustError && <p className="text-sm text-danger">{adjustError}</p>}
                 <Button

@@ -15,6 +15,11 @@
  *
  * No React, no DOM globals: storage is injected so this is unit-testable.
  */
+import {
+  parseNumberField,
+  type NumberFieldSpec,
+  type NumberParse,
+} from "@/lib/forms/number-field";
 import type {
   AiBlock,
   AiResponse,
@@ -462,15 +467,42 @@ export function cellToInput(value: string | number | null | undefined, col: Edit
   return String(value);
 }
 
-/** <input> value → payload for /api/ai/import/update-row (server coerces + validates). */
-export function inputToCell(raw: string, col: EditableImportColumn): string | number | null {
+/** Number rules per editable column type (input-validation pass). Money and
+ *  integers are non-negative product fields (price, cost, quantity, threshold);
+ *  a generic "number" keeps its sign. The server adapter still revalidates. */
+export function importCellSpec(col: EditableImportColumn): NumberFieldSpec | null {
+  switch (col.type) {
+    case "money":
+      return { kind: "money", optional: true };
+    case "integer":
+      return { kind: "integer", optional: true };
+    case "number":
+      return { kind: "decimal", decimals: 6, allowNegative: true, optional: true };
+    default:
+      return null;
+  }
+}
+
+/** Parse an editable cell. Numeric columns use the shared parser (the web
+ *  used to strip "," as thousands while mobile read it as a decimal point,
+ *  and integers were truncated 2.7 → 2); junk / 2.7 in an integer column /
+ *  12.345 in a money column are errors, never coerced. */
+export function parseImportCell(raw: string, col: EditableImportColumn): NumberParse | null {
+  const spec = importCellSpec(col);
+  return spec ? parseNumberField(raw, spec) : null;
+}
+
+/**
+ * <input> value → payload for /api/ai/import/update-row. Returns `undefined`
+ * when a numeric cell is invalid: the caller shows the inline error and does
+ * NOT send it (the server adapter would otherwise floor / strip it).
+ */
+export function inputToCell(raw: string, col: EditableImportColumn): string | number | null | undefined {
   const s = raw.trim();
   if (s === "") return null;
-  if (col.type === "number" || col.type === "money" || col.type === "integer") {
-    const n = Number(s.replace(/,/g, ""));
-    if (Number.isFinite(n)) return col.type === "integer" ? Math.trunc(n) : n;
-  }
-  return s;
+  const r = parseImportCell(raw, col);
+  if (!r) return s;
+  return r.ok ? r.value : undefined;
 }
 
 /** Stringify a rollback state value for display. */

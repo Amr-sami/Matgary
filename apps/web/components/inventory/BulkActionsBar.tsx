@@ -5,11 +5,21 @@ import { Trash2, Tag, Wrench, Download, X, Percent, Truck, MapPin, Package } fro
 import type { Category, Gender, Product } from "@/lib/types";
 import { useCategories } from "@/hooks/useCategories";
 import { useDictionary } from "@/components/i18n/DictionaryProvider";
+import { NumberInput } from "@/components/ui/NumberInput";
+import { parseNumberField, type NumberFieldSpec } from "@/lib/forms/number-field";
+import { planPricePercent } from "@/lib/api/products";
+
+/** Signed % with ≤ 2 decimals; −100 % is the lowest that keeps prices ≥ 0. */
+export const PRICE_PERCENT_SPEC: NumberFieldSpec = { kind: "decimal", decimals: 2, allowNegative: true, min: -100 };
+/** Server per-field maxima (app/api/products/[id] and /bulk). */
+const TAG_MAX = 40;
+const SUPPLIER_MAX = 120;
+const LOCATION_MAX = 120;
 
 export type BulkAction =
   | { type: "delete" }
   | { type: "addTag"; tag: string }
-  | { type: "priceMultiplier"; multiplier: number }
+  | { type: "pricePercent"; percent: number }
   | { type: "category"; value: Category }
   | { type: "gender"; value: Gender }
   | { type: "supplier"; value: string }
@@ -36,6 +46,8 @@ export function BulkActionsBar({ selected, onClear, onAction }: BulkActionsBarPr
   const [openMenu, setOpenMenu] = useState<null | "tag" | "price" | "category" | "gender" | "supplier" | "location">(null);
   const [tagInput, setTagInput] = useState("");
   const [percentInput, setPercentInput] = useState("");
+  const [percentError, setPercentError] = useState<string | null>(null);
+  const [percentTouched, setPercentTouched] = useState(false);
   const [supplierInput, setSupplierInput] = useState("");
   const [locationInput, setLocationInput] = useState("");
 
@@ -66,6 +78,7 @@ export function BulkActionsBar({ selected, onClear, onAction }: BulkActionsBarPr
               autoFocus
               dir="auto"
               value={tagInput}
+              maxLength={TAG_MAX}
               onChange={(e) => setTagInput(e.target.value)}
               placeholder={t.tagInputPlaceholder}
               className="flex-1 px-2 py-1.5 border border-border rounded text-sm"
@@ -97,23 +110,43 @@ export function BulkActionsBar({ selected, onClear, onAction }: BulkActionsBarPr
         </button>
         {openMenu === "price" && (
           <div className="absolute end-0 top-full mt-1 bg-white text-text-primary rounded-lg shadow-lg p-2 flex gap-2 min-w-[260px]">
-            <input
+            <NumberInput
               autoFocus
-              type="number"
-              dir="ltr"
               value={percentInput}
-              onChange={(e) => setPercentInput(e.target.value)}
+              onValueChange={(v) => {
+                setPercentInput(v);
+                setPercentError(null);
+              }}
+              spec={PRICE_PERCENT_SPEC}
+              showError={percentTouched}
+              error={percentError}
+              aria-label={t.priceAdjust}
               placeholder={t.pricePlaceholder}
-              className="flex-1 px-2 py-1.5 border border-border rounded text-sm"
+              wrapperClassName="flex-1"
+              className="w-full px-2 py-1.5 border border-border rounded text-sm"
             />
             <button
               onClick={() => {
-                const pct = Number(percentInput);
-                if (!Number.isNaN(pct) && pct !== 0) {
-                  onAction({ type: "priceMultiplier", multiplier: 1 + pct / 100 });
-                  setPercentInput("");
-                  closeMenus();
+                setPercentTouched(true);
+                const r = parseNumberField(percentInput, PRICE_PERCENT_SPEC);
+                if (!r.ok || r.value === null) return; // inline parse error shows
+                if (r.value === 0) {
+                  setPercentError(t.percentZero);
+                  return;
                 }
+                // Check every selected price before anything is sent.
+                const plan = planPricePercent(selected, r.value);
+                if (!plan.ok) {
+                  const name = selected.find((p) => p.id === plan.productId)?.name ?? "";
+                  setPercentError(
+                    (plan.reason === "NEGATIVE" ? t.percentNegativeResult : t.percentTooLarge).replace("{name}", name),
+                  );
+                  return;
+                }
+                onAction({ type: "pricePercent", percent: r.value });
+                setPercentInput("");
+                setPercentTouched(false);
+                closeMenus();
               }}
               className="px-3 py-1.5 bg-accent text-white rounded text-sm whitespace-nowrap shrink-0 min-h-11 lg:min-h-0"
             >
@@ -196,6 +229,7 @@ export function BulkActionsBar({ selected, onClear, onAction }: BulkActionsBarPr
               autoFocus
               dir="auto"
               value={supplierInput}
+              maxLength={SUPPLIER_MAX}
               onChange={(e) => setSupplierInput(e.target.value)}
               placeholder={t.supplierPlaceholder}
               className="flex-1 px-2 py-1.5 border border-border rounded text-sm"
@@ -229,6 +263,7 @@ export function BulkActionsBar({ selected, onClear, onAction }: BulkActionsBarPr
               autoFocus
               dir="auto"
               value={locationInput}
+              maxLength={LOCATION_MAX}
               onChange={(e) => setLocationInput(e.target.value)}
               placeholder={t.locationPlaceholder}
               className="flex-1 px-2 py-1.5 border border-border rounded text-sm"
