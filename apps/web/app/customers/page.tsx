@@ -19,7 +19,6 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { CustomerRow } from "@/components/customers/CustomerRow";
 import { downloadCsv } from "@/lib/csv";
 import {
-  buildCustomerAggregatesGeneric,
   customersToCsv,
   daysSince,
 } from "@/lib/customers";
@@ -41,25 +40,14 @@ export default function CustomersPage() {
   const t = dict.app.customers;
   const { settings } = useShopSettings();
   const shopName = settings.shopName?.trim() || t.fallbackShopName;
-  const { records, totalActiveSales, latestSale, loading, refresh: refreshRecords } = useCustomersData();
+  const { customers, salesWithCustomer, totalActiveSales, latestSale, loading, refresh: refreshRecords } = useCustomersData();
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("ltv");
   const [filter, setFilter] = useState<Filter>("all");
 
-  const customers = useMemo(
-    () => buildCustomerAggregatesGeneric(records),
-    [records]
-  );
-
-  const salesWithCustomer = useMemo(
-    () =>
-      records.filter(
-        (s) =>
-          !s.isReturned &&
-          ((s.customerName || "").trim() || (s.customerPhone || "").trim())
-      ).length,
-    [records]
-  );
+  // Aggregates and the "sales with a customer" count are computed on the
+  // server with the same functions this page used to run over every
+  // customer-bearing line (lib/customer-page-model.ts, audit 2026-12).
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -511,7 +499,6 @@ export default function CustomersPage() {
             <CustomerRow
               key={c.key}
               customer={c}
-              records={records}
               onChange={() => refreshRecords()}
             />
           ))}

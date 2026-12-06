@@ -19,14 +19,13 @@ import {
   daysSince,
   topCategoryLabel,
 } from "@/lib/customers";
-import type { CustomerSaleRecord } from "@/hooks/useCustomersData";
+import { useCustomerLines, type CustomerSaleRecord } from "@/hooks/useCustomersData";
 import { useShopSettings } from "@/hooks/useShopSettings";
 import { useDictionary, useLocale } from "@/components/i18n/DictionaryProvider";
 import { formatCurrency, formatDate } from "@/lib/i18n/format";
 
 interface CustomerRowProps {
   customer: CustomerAggregate;
-  records: CustomerSaleRecord[];
   /** Called after a successful inline mark-paid so the parent list
    *  re-aggregates without a hard page reload. */
   onChange?: () => void | Promise<void>;
@@ -39,7 +38,7 @@ function waLink(phone: string | undefined, message: string): string {
     : `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
 
-export function CustomerRow({ customer, records, onChange }: CustomerRowProps) {
+export function CustomerRow({ customer, onChange }: CustomerRowProps) {
   const dict = useDictionary();
   const locale = useLocale();
   const tCustomers = dict.app.customers;
@@ -54,6 +53,10 @@ export function CustomerRow({ customer, records, onChange }: CustomerRowProps) {
     ? `/customers/${encodeURIComponent(customer.phone)}`
     : null;
 
+  // This customer's lines load when the row is first expanded (audit
+  // 2026-12 follow-up); the grouping below is unchanged and still re-checks
+  // the key, so the invoices are exactly what the full list produced.
+  const { lines: records } = useCustomerLines(customer.key, expanded);
   const invoices = useMemo(() => {
     if (!expanded) return [];
     const filtered = records.filter((s) => {

@@ -18,6 +18,15 @@ import { withTenant } from "@/lib/db";
 import { sales } from "@/lib/db/schema";
 import { rowToSale } from "@/lib/repo/operations";
 import type { Sale } from "@/lib/types";
+import {
+  aggregateToWire,
+  customerKeyOf,
+  summarizeCustomerRecords,
+  toCustomerRecord,
+  type CustomerAggregateWire,
+  type CustomerSaleRecord,
+  type CustomerSuggestion,
+} from "@/lib/customer-page-model";
 
 export interface CustomerPageData {
   records: Sale[];
@@ -53,5 +62,66 @@ export async function getCustomerPageData(
       totalActiveSales: Number(n),
       latestSale: latest ? rowToSale(latest) : null,
     };
+  });
+}
+
+// ── Summaries + on-demand lines (audit 2026-12 follow-up) ───────────────────
+
+
+export interface CustomerSummaryPayload {
+  customers: CustomerAggregateWire[];
+  suggestions: CustomerSuggestion[];
+  salesWithCustomer: number;
+  totalActiveSales: number;
+  latestSale: CustomerSaleRecord | null;
+}
+
+/** The page's numbers, computed here from exactly the records the browser
+ *  used to receive (same query, same order, same projection). */
+export async function getCustomerSummaries(
+  tenantId: string,
+  branchId?: string | null,
+): Promise<CustomerSummaryPayload> {
+  const d = await getCustomerPageData(tenantId, branchId);
+  const records = d.records.map(toCustomerRecord);
+  const s = summarizeCustomerRecords(records);
+  return {
+    customers: s.customers.map(aggregateToWire),
+    suggestions: s.suggestions,
+    salesWithCustomer: s.salesWithCustomer,
+    totalActiveSales: d.totalActiveSales,
+    latestSale: d.latestSale ? toCustomerRecord(d.latestSale) : null,
+  };
+}
+
+/**
+ * One customer's lines, for the expanded row: the records whose
+ * customerKeyOf(...) equals `key`, in the same order as the full list.
+ *
+ * SQL only narrows to a guaranteed superset, the exact key test runs in JS:
+ *  - a phone key is the trimmed phone, so it is a substring of the stored
+ *    phone (`position(key in phone) > 0`);
+ *  - a name key only arises when the trimmed phone is empty, i.e. the stored
+ *    phone is NULL or whitespace — it contains no digit or Latin letter.
+ */
+export async function getCustomerLines(
+  tenantId: string,
+  branchId: string | null | undefined,
+  key: string,
+): Promise<CustomerSaleRecord[]> {
+  return withTenant(tenantId, async (tx) => {
+    const scope = [eq(sales.tenantId, tenantId), eq(sales.isReturned, false)];
+    if (branchId) scope.push(eq(sales.branchId, branchId));
+    // (A phone that itself starts with "name:" is still covered by the
+    // substring test, so name keys check both.)
+    const narrow = key.startsWith("name:")
+      ? sql`(${sales.customerPhone} is null or ${sales.customerPhone} !~ '[0-9A-Za-z]' or position(${key} in ${sales.customerPhone}) > 0)`
+      : sql`position(${key} in ${sales.customerPhone}) > 0`;
+    const rows = await tx
+      .select()
+      .from(sales)
+      .where(and(...scope, sql`(${sales.customerName} is not null or ${sales.customerPhone} is not null)`, narrow))
+      .orderBy(desc(sales.saleDate));
+    return rows.map(rowToSale).map(toCustomerRecord).filter((r) => customerKeyOf(r) === key);
   });
 }

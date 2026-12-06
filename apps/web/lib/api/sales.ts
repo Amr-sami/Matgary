@@ -1,6 +1,13 @@
 // Client-side wrappers around the sales API.
 // Same function names the legacy firestore.ts exposed so callers swap
 // import path only.
+import type { CustomerAggregate } from "@/lib/customers";
+import {
+  aggregateFromWire,
+  type CustomerAggregateWire,
+  type CustomerSaleRecord,
+  type CustomerSuggestion,
+} from "@/lib/customer-page-model";
 
 import type { Sale, DiscountType, PaymentMethod } from "@/lib/types";
 
@@ -75,21 +82,39 @@ export async function listSales(opts?: {
   return json.data.map(reviveSale);
 }
 
-/** The web customers page's data (audit 2026-12, A5/W2): customer-bearing
- *  sales lines plus two diagnostics, instead of the whole sales history. */
-export async function getCustomerPageData(): Promise<{
-  records: Sale[];
+/** Customer summaries computed on the server (audit 2026-12 follow-up). */
+export async function getCustomerSummaries(): Promise<{
+  customers: CustomerAggregate[];
+  suggestions: CustomerSuggestion[];
+  salesWithCustomer: number;
   totalActiveSales: number;
-  latestSale: Sale | null;
+  latestSale: CustomerSaleRecord | null;
 }> {
   const json = await jsonFetch<{
-    data: { records: SaleApiRow[]; totalActiveSales: number; latestSale: SaleApiRow | null };
-  }>("/api/customers/records");
+    data: {
+      customers: CustomerAggregateWire[];
+      suggestions: CustomerSuggestion[];
+      salesWithCustomer: number;
+      totalActiveSales: number;
+      latestSale: (Omit<CustomerSaleRecord, "saleDate"> & { saleDate: string }) | null;
+    };
+  }>("/api/customers/records?view=summary");
+  const d = json.data;
   return {
-    records: json.data.records.map(reviveSale),
-    totalActiveSales: json.data.totalActiveSales,
-    latestSale: json.data.latestSale ? reviveSale(json.data.latestSale) : null,
+    customers: d.customers.map(aggregateFromWire),
+    suggestions: d.suggestions,
+    salesWithCustomer: d.salesWithCustomer,
+    totalActiveSales: d.totalActiveSales,
+    latestSale: d.latestSale ? { ...d.latestSale, saleDate: new Date(d.latestSale.saleDate) } : null,
   };
+}
+
+/** One customer's lines (customerKeyOf), newest first. */
+export async function getCustomerLines(key: string): Promise<CustomerSaleRecord[]> {
+  const json = await jsonFetch<{ data: (Omit<CustomerSaleRecord, "saleDate"> & { saleDate: string })[] }>(
+    `/api/customers/records?key=${encodeURIComponent(key)}`,
+  );
+  return json.data.map((r) => ({ ...r, saleDate: new Date(r.saleDate) }));
 }
 
 export async function getSaleById(saleId: string): Promise<Sale | null> {

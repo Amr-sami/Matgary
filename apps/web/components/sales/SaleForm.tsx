@@ -121,7 +121,7 @@ export function SaleForm({
   const fmt = (n: number) => formatCurrency(n, locale);
   const fallbackName = t.customer.fallbackName;
   const { sales } = useSales();
-  const { records: customerRecords } = useCustomersData();
+  const { suggestions: pastCustomers } = useCustomersData();
   const { products, dataUpdatedAt: productsUpdatedAt } = useProducts();
   const { data: categories, loading: categoriesLoading } = useCategories();
   const { settings } = useShopSettings();
@@ -299,51 +299,9 @@ export function SaleForm({
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
-  // Build a list of past customers (phone-keyed) for autocomplete.
-  // Uses useCustomersData (direct Firestore read) so it always sees
-  // customerName/customerPhone fields, regardless of any chunk caching.
-  const pastCustomers: CustomerSuggestion[] = (() => {
-    const map = new Map<
-      string,
-      {
-        name: string;
-        phone: string;
-        lastVisit: number;
-        invoiceIds: Set<string>;
-        lifetimeValue: number;
-      }
-    >();
-    for (const s of customerRecords) {
-      if (s.isReturned) continue;
-      const name = (s.customerName || "").trim();
-      const phone = (s.customerPhone || "").trim();
-      if (!name && !phone) continue;
-      const key = phone || `name:${name.toLowerCase()}`;
-      const cur =
-        map.get(key) || {
-          name,
-          phone,
-          lastVisit: s.saleDate.getTime(),
-          invoiceIds: new Set<string>(),
-          lifetimeValue: 0,
-        };
-      cur.lifetimeValue += s.totalPrice;
-      if (s.invoiceId) cur.invoiceIds.add(s.invoiceId);
-      const ts = s.saleDate.getTime();
-      if (ts > cur.lastVisit) cur.lastVisit = ts;
-      if (name && !cur.name) cur.name = name;
-      if (phone && !cur.phone) cur.phone = phone;
-      map.set(key, cur);
-    }
-    return Array.from(map.values())
-      .map((v) => ({
-        name: v.name,
-        phone: v.phone,
-        invoiceCount: v.invoiceIds.size,
-        lifetimeValue: v.lifetimeValue,
-      }))
-      .sort((a, b) => (b.lifetimeValue || 0) - (a.lifetimeValue || 0));
-  })();
+  // Past customers (phone-keyed) for autocomplete — built on the server by
+  // buildCustomerSuggestions, the exact code that used to run here over every
+  // customer-bearing sales line (audit 2026-12 follow-up).
 
   const handleCustomerPick = (entry: CustomerSuggestion) => {
     if (entry.name) setCustomerName(entry.name);
