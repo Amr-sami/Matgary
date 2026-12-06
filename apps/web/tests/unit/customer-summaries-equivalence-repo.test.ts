@@ -28,7 +28,7 @@ vi.mock("@/lib/api/branch-context", () => ({
   resolveBranchFilter: async (c: { branchId: string }) => ({ ok: true, branchId: c.branchId }),
 }));
 
-const { db, withTenant } = await import("@/lib/db");
+const { db } = await import("@/lib/db");
 const { branches, categories, products, sales, tenants, users, tenantMembers } = await import("@/lib/db/schema");
 const { GET } = await import("@/app/api/customers/records/route");
 const { buildCustomerAggregatesGeneric } = await import("@/lib/customers");
@@ -112,7 +112,7 @@ function oldPastCustomers(customerRecords: Rec[]) {
     .sort((a, b) => (b.lifetimeValue || 0) - (a.lifetimeValue || 0));
 }
 const oldKey = (s: Rec) => (s.customerPhone || "").trim() || `name:${(s.customerName || "").trim().toLowerCase()}`;
-const strip = (a: Record<string, unknown>) => { const { invoiceIds: _i, ...rest } = a; return rest; };
+const strip = (a: object) => { const rest = { ...(a as Record<string, unknown>) }; delete rest.invoiceIds; return rest; };
 
 beforeAll(async () => {
   if (!hasTestDb) return;

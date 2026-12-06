@@ -127,7 +127,9 @@ export type CustomerAggregateWire = Omit<
 > & { lastVisit: string; firstVisit: string; oldestUnpaidDate?: string };
 
 export function aggregateToWire(a: CustomerAggregate): CustomerAggregateWire {
-  const { invoiceIds: _ids, lastVisit, firstVisit, oldestUnpaidDate, ...rest } = a;
+  const { lastVisit, firstVisit, oldestUnpaidDate, ...withIds } = a;
+  const rest: Omit<typeof withIds, "invoiceIds"> & { invoiceIds?: Set<string> } = { ...withIds };
+  delete rest.invoiceIds; // a Set: not sent (see above)
   return {
     ...rest,
     lastVisit: lastVisit.toISOString(),
