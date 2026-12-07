@@ -7,7 +7,8 @@
     "NSBluetoothPeripheralUsageDescription": "نحتاج البلوتوث للاتصال بطابعة الفواتير",
     "NSFaceIDUsageDescription": "نستخدم بصمة الوجه لفتح التطبيق بسرعة وأمان",
     "NSPhotoLibraryUsageDescription": "نحتاج الوصول للصور لإضافة صورة الصنف أو شعار الفاتورة",
-    "NSMicrophoneUsageDescription": "ستورو بيستخدم الميكروفون عشان تكلم المساعد الذكي بصوتك."
+    "NSMicrophoneUsageDescription": "ستورو بيستخدم الميكروفون عشان تكلم المساعد الذكي بصوتك.",
+    "NSMotionUsageDescription": "ستورو لا يجمع بيانات الحركة. مكوّن تحديد الموقع المستخدم في تسجيل الحضور يتضمن هذا الإذن."
   },
   "android": {
     "app_name": "ستورو"

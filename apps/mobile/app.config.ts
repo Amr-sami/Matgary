@@ -315,7 +315,10 @@ const config: ExpoConfig = {
         locationWhenInUsePermission: "نحتاج موقعك لتسجيل الحضور داخل نطاق المتجر",
         locationAlwaysAndWhenInUsePermission: false,
         locationAlwaysPermission: false,
-        motionUsagePermission: false,
+        // Never requested at runtime, but expo-location links CoreMotion, so
+        // App Store Connect rejects the upload without this key (ITMS-90683).
+        motionUsagePermission:
+          "ستورو لا يجمع بيانات الحركة. مكوّن تحديد الموقع المستخدم في تسجيل الحضور يتضمن هذا الإذن.",
         isAndroidBackgroundLocationEnabled: false,
         isIosBackgroundLocationEnabled: false,
       },

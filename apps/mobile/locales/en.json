@@ -7,7 +7,8 @@
     "NSBluetoothPeripheralUsageDescription": "TheStoro uses Bluetooth to connect to your receipt printer.",
     "NSFaceIDUsageDescription": "TheStoro uses Face ID to unlock the app quickly and securely.",
     "NSPhotoLibraryUsageDescription": "TheStoro uses your photo library to add a product photo or receipt logo.",
-    "NSMicrophoneUsageDescription": "TheStoro uses the microphone so you can talk to the AI assistant by voice."
+    "NSMicrophoneUsageDescription": "TheStoro uses the microphone so you can talk to the AI assistant by voice.",
+    "NSMotionUsageDescription": "TheStoro does not collect motion data. The location component used for staff check-in includes this permission."
   },
   "android": {
     "app_name": "TheStoro"
