@@ -5543,9 +5543,12 @@
       }
     },
     "periodReports": {
+      "dailyTitle": "Daily report",
       "weeklyTitle": "Weekly report",
       "monthlyTitle": "Monthly report",
       "back": "Reports",
+      "prevDay": "Previous day",
+      "nextDay": "Next day",
       "prevWeek": "Previous week",
       "nextWeek": "Next week",
       "prevMonth": "Previous month",
@@ -5581,6 +5584,7 @@
       },
       "links": {
         "title": "Scheduled reports",
+        "daily": "Daily report",
         "weekly": "Weekly report",
         "monthly": "Monthly report"
       }
@@ -8413,6 +8417,9 @@
       "loadingPeriod": "Loading {period}…",
       "productQty": "{n} sold",
       "heroSales": "{n} sales",
+      "daily": {
+        "title": "Daily report"
+      },
       "weekly": {
         "title": "Weekly report"
       },

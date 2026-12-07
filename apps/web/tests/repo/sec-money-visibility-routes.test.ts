@@ -66,6 +66,7 @@ const saleIdRoute = await import("@/app/api/sales/[id]/route");
 const salesHistory = await import("@/app/api/sales/history/route");
 const monthly = await import("@/app/api/reports/monthly/route");
 const weekly = await import("@/app/api/reports/weekly/route");
+const daily = await import("@/app/api/reports/daily/route");
 const insightsOverview = await import("@/app/api/insights/overview/route");
 const insightsDeep = await import("@/app/api/insights/deep/route");
 const finOverview = await import("@/app/api/financials/overview/route");
@@ -263,10 +264,12 @@ describe("SEC-09 writes without view_cost never wipe or set cost", () => {
 
 // ── SEC-08: weekly / monthly reports ────────────────────────────────────────
 
-describe("SEC-08 /api/reports/{weekly,monthly}", () => {
+describe("SEC-08 /api/reports/{daily,weekly,monthly}", () => {
+  const today = `${month}-${String(now.getDate()).padStart(2, "0")}`;
   const routes = [
     () => monthly.GET(req(`/api/reports/monthly?period=${month}`)),
     () => weekly.GET(req(`/api/reports/weekly?period=${isoWeek(now)}`)),
+    () => daily.GET(req(`/api/reports/daily?period=${today}`)),
   ];
 
   it("cashier (no view_insights) → 403 on both", async () => {
@@ -296,6 +299,18 @@ describe("SEC-08 /api/reports/{weekly,monthly}", () => {
     expect(m.totalRevenue).toBe(200);
     expect(m.totalCostOfGoods).toBe(120);
     expect(m.grossProfit).toBe(80);
+  });
+
+  it("daily: a malformed or impossible day is a 400, today's window holds the sale", async () => {
+    as("owner");
+    expect((await daily.GET(req("/api/reports/daily?period=2026-02-30"))).status).toBe(400);
+    expect((await daily.GET(req("/api/reports/daily?period=2026-W49"))).status).toBe(400);
+    expect((await daily.GET(req("/api/reports/daily"))).status).toBe(400);
+    const { status, body } = await json(routes[2]!());
+    expect(status).toBe(200);
+    expect(body.kind).toBe("daily");
+    expect(body.period).toBe(today);
+    expect((body.overview as { metrics: Record<string, number> }).metrics.totalRevenue).toBe(200);
   });
 });
 
