@@ -14,6 +14,14 @@
 export async function register(): Promise<void> {
   // Sentry — branches on runtime since the server and edge configs differ.
   if (process.env.NEXT_RUNTIME === "nodejs") {
+    // Outbound calls (Gemini, Groq, Green API, payment providers) must not
+    // hang on an unreachable IPv6 route: inside the Next server the IPv6
+    // address of generativelanguage.googleapis.com was tried first and the
+    // request died at undici's 10 s connect timeout ("fetch failed"), so the
+    // AI assistant never answered. Prefer IPv4 results; IPv6-only hosts
+    // still resolve.
+    const dns = await import("node:dns");
+    dns.setDefaultResultOrder("ipv4first");
     await import("./sentry.server.config");
   } else if (process.env.NEXT_RUNTIME === "edge") {
     await import("./sentry.edge.config");
