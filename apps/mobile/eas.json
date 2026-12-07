@@ -72,10 +72,7 @@
         "ascAppId": "6844127680",
         "appleTeamId": "NA8GDQ359M",
         "language": "ar-SA",
-        "metadataPath": "./store/store.config.js",
-        "ascApiKeyId": "9S8F922BUP",
-        "ascApiKeyIssuerId": "b691ccb1-cd14-4fe0-9f1c-84c545330873",
-        "ascApiKeyPath": "~/.config/storo/AuthKey_9S8F922BUP.p8"
+        "metadataPath": "./store/store.config.js"
       },
       "android": {
         "serviceAccountKeyPath": "./secrets/play-service-account.json",
