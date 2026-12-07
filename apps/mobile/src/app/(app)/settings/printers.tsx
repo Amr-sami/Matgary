@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { BluetoothIcon as Bluetooth } from "phosphor-react-native/src/icons/Bluetooth";
 import { BluetoothSlashIcon as BluetoothSlash } from "phosphor-react-native/src/icons/BluetoothSlash";
 import { BluetoothXIcon as BluetoothX } from "phosphor-react-native/src/icons/BluetoothX";
@@ -25,6 +25,7 @@ import { type PrintMode, type SavedPrinter, removePrinter, savePrinter, setDefau
 import { PrinterError } from "@/printing/transport";
 import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
+import { showDialog } from "@/lib/dialog";
 
 const SCAN_MS = 10_000;
 
@@ -95,7 +96,7 @@ export default function PrintersSettingsScreen() {
   }, [testing]);
 
   const confirmRemove = (p: SavedPrinter) =>
-    Alert.alert(t("mobile.printing.remove"), t("mobile.printing.removeAsk"), [
+    showDialog(t("mobile.printing.remove"), t("mobile.printing.removeAsk"), [
       { text: t("app.common.cancel"), style: "cancel" },
       { text: t("mobile.printing.remove"), style: "destructive", onPress: () => removePrinter(p.id) },
     ]);

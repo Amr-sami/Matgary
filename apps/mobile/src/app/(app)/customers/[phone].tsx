@@ -53,9 +53,16 @@ import {
   shareCustomerStatement,
   StatementShareUnavailableError,
 } from "@/customer-statement/share";
+import {
+  STATEMENT_BUILD_TIMEOUT_MS,
+  isForCustomer,
+  statementBusyFor,
+  withTimeout,
+} from "@/customer-statement/flow";
 import { loadReceiptSettings } from "@/receipt/share";
 import { money, shortDate } from "@/lib/format";
 import { customerPhoneParam } from "@/lib/customer-phone";
+import { errorText } from "@/lib/errors";
 import { useSession } from "@/stores/session";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
@@ -299,10 +306,20 @@ export default function CustomerDetailScreen() {
   // "كشف حساب العميل" — resolve shop settings (same path receipts use so the
   // header, phone and branch match whatever is printing today) and hand the
   // ledger + payments the UI is currently showing to the PDF builder.
+  //
+  // The job is tied to the phone it was started for (customer-statement/
+  // flow.ts): expo-router reuses this screen when only [phone] changes, and a
+  // job left running for customer A used to spin customer B's button too.
+  const phoneRef = useRef(phone);
   const shareStatement = useMutation({
-    mutationFn: async () => {
-      if (!ledger) throw new Error("NO_LEDGER");
-      const { settings } = await loadReceiptSettings(qc);
+    // The PDF is built on the device from data already on screen. Under the
+    // default "online" mode a mutation started while the app thinks it is
+    // offline is PAUSED — isPending stays true and the spinner never stops.
+    networkMode: "always",
+    mutationFn: async (forPhone: string) => {
+      // `ledger` is the query keyed on the current phone; a tap is always for it.
+      if (!ledger || forPhone !== phoneRef.current) throw new Error("NO_LEDGER");
+      const { settings } = await withTimeout(loadReceiptSettings(qc), STATEMENT_BUILD_TIMEOUT_MS);
       await shareCustomerStatement({
         shopName: settings.shopName || null,
         shopPhone: settings.shopPhone || null,
@@ -315,15 +332,23 @@ export default function CustomerDetailScreen() {
         payments: paymentsQ.data ?? [],
       });
     },
-    onError: (e) =>
+    onError: (e, forPhone) => {
+      if (!isForCustomer(forPhone, phoneRef.current)) return;
       setNotice({
         kind: "error",
         text:
           e instanceof StatementShareUnavailableError
             ? t("mobile.customers.statementUnavailable")
-            : t("mobile.customers.statementFailed"),
-      }),
+            : errorText(e, t("mobile.customers.statementFailed")),
+      });
+    },
   });
+  const statementBusy = statementBusyFor(shareStatement, phone);
+  const resetStatement = shareStatement.reset;
+  useEffect(() => {
+    phoneRef.current = phone;
+    resetStatement();
+  }, [phone, resetStatement]);
 
   // Partial-pay derived values — depend on `ledger`, so computed here.
   // Shared parser: the old [^\d.] strip turned Arabic digits into 0.
@@ -449,18 +474,18 @@ export default function CustomerDetailScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t("mobile.customers.accountStatement")}
-              onPress={() => shareStatement.mutate()}
-              disabled={shareStatement.isPending}
+              onPress={() => shareStatement.mutate(phone)}
+              disabled={statementBusy}
               testID="customer-share-statement"
               style={({ pressed }) => [
                 styles.statementRow,
                 styles.statementRowOnAccent,
                 pressed && styles.statementRowPressed,
-                shareStatement.isPending && styles.statementRowDisabled,
+                statementBusy && styles.statementRowDisabled,
               ]}
             >
               <View style={styles.statementIcon}>
-                {shareStatement.isPending ? (
+                {statementBusy ? (
                   <ActivityIndicator size="small" color={colors.onAccent} />
                 ) : (
                   <FileText size={18} color={colors.onAccent} />

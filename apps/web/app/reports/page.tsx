@@ -24,7 +24,7 @@ export default async function ReportsPage() {
   const t = dict.app.reports;
   const links = dict.app.periodReports.links;
   const session = await auth();
-  // Weekly / monthly roll-ups carry profit + costs — same gate as /insights.
+  // Daily / weekly / monthly roll-ups carry profit + costs — same gate as /insights.
   const showPeriodReports = can(
     session?.user
       ? { role: session.user.role, permissions: session.user.permissions ?? [] }
@@ -42,6 +42,7 @@ export default async function ReportsPage() {
           <span className="text-text-secondary">{links.title}:</span>
           {(
             [
+              ["/reports/daily", links.daily],
               ["/reports/weekly", links.weekly],
               ["/reports/monthly", links.monthly],
             ] as const

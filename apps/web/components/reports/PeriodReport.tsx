@@ -1,10 +1,11 @@
 "use client";
 
-// Weekly / monthly roll-up report — the web twin of the mobile screens
-// apps/mobile/src/app/(app)/reports/{weekly,monthly}.tsx + ReportBody.
+// Daily / weekly / monthly roll-up report — the web twin of the mobile screens
+// apps/mobile/src/app/(app)/reports/{daily,weekly,monthly}.tsx + ReportBody.
 //
-// Opened from a report notification (`/reports/weekly?period=YYYY-Www`,
-// `/reports/monthly?period=YYYY-MM`, see lib/repo/notifications.ts) or from
+// Opened from a report notification (`/reports/daily?period=YYYY-MM-DD`,
+// `/reports/weekly?period=YYYY-Www`, `/reports/monthly?period=YYYY-MM`, see
+// app/api/cron/reports-tick) or from
 // the links on /reports. Numbers come from GET /api/reports/{kind}, which
 // reuses loadInsightsOverview — the same figures the dashboard shows for the
 // same window. The UI never recomputes them.
@@ -36,6 +37,7 @@ import {
   currentPeriod,
   defaultPeriod,
   isValidPeriod,
+  parseDay,
   shiftPeriod,
   type ReportKind,
 } from "@/lib/reports/periods";
@@ -70,7 +72,14 @@ interface ReportOverview {
 interface ReportResponse {
   kind: ReportKind;
   period: string;
-  window: { from: string; to: string; year: number; week?: number; month?: number };
+  window: {
+    from: string;
+    to: string;
+    year: number;
+    week?: number;
+    month?: number;
+    day?: number;
+  };
   overview: ReportOverview;
 }
 
@@ -141,13 +150,18 @@ export function PeriodReport({ kind, rawPeriod }: { kind: ReportKind; rawPeriod:
     };
   }, [sessionStatus, allowed, valid, kind, period]);
 
-  const title = kind === "weekly" ? t.weeklyTitle : t.monthlyTitle;
+  const title =
+    kind === "daily" ? t.dailyTitle : kind === "weekly" ? t.weeklyTitle : t.monthlyTitle;
   const data = state.status === "ready" ? state.data : null;
   const subtitle = data
-    ? kind === "weekly"
-      ? `${formatDate(data.window.from, locale)} – ${formatDate(data.window.to, locale)}`
-      : monthLabel(data.window.year, data.window.month ?? 1, locale)
+    ? kind === "daily"
+      ? formatDate(parseDay(period) ?? period, locale)
+      : kind === "weekly"
+        ? `${formatDate(data.window.from, locale)} – ${formatDate(data.window.to, locale)}`
+        : monthLabel(data.window.year, data.window.month ?? 1, locale)
     : period;
+  const prevLabel = kind === "daily" ? t.prevDay : kind === "weekly" ? t.prevWeek : t.prevMonth;
+  const nextLabel = kind === "daily" ? t.nextDay : kind === "weekly" ? t.nextWeek : t.nextMonth;
 
   const prev = valid ? shiftPeriod(kind, period, -1) : null;
   const nextRaw = valid ? shiftPeriod(kind, period, 1) : null;
@@ -175,12 +189,12 @@ export function PeriodReport({ kind, rawPeriod }: { kind: ReportKind; rawPeriod:
           <nav className="flex items-center gap-2">
             <PeriodLink
               href={prev ? base + prev : null}
-              label={kind === "weekly" ? t.prevWeek : t.prevMonth}
+              label={prevLabel}
               dir="prev"
             />
             <PeriodLink
               href={next ? base + next : null}
-              label={kind === "weekly" ? t.nextWeek : t.nextMonth}
+              label={nextLabel}
               dir="next"
             />
           </nav>

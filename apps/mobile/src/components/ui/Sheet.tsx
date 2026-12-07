@@ -21,6 +21,8 @@ import { t, useLocale } from "@/i18n";
 import { useAppLock } from "@/stores/appLock";
 import { RTL_TEXT, directionStyle } from "@/theme/rtl";
 import { MIN_TOUCH, colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
+import { DialogLayer, useDialogHostId } from "@/components/ui/DialogHost";
+import { backForDialogHost } from "@/lib/dialog";
 
 export interface SheetAction {
   label: string;
@@ -137,6 +139,9 @@ export function Sheet({
   const insets = useSafeAreaInsets();
   const rtl = useLocale((s) => s.locale) === "ar";
   const shown = useSheetPresence(visible, onClose);
+  // In-app dialogs raised while this sheet is open draw inside its window
+  // (lib/dialog.ts); Android back answers such a dialog before the sheet.
+  const dialogHost = useDialogHostId();
 
   const hasFooter = footer !== undefined || primaryAction !== undefined || secondaryAction !== undefined;
   // The default footer's secondary button is the Cancel; with it the header
@@ -150,7 +155,10 @@ export function Sheet({
       animationType="slide"
       statusBarTranslucent
       navigationBarTranslucent
-      onRequestClose={onRequestClose ?? onClose}
+      onRequestClose={() => {
+        if (backForDialogHost(dialogHost)) return;
+        (onRequestClose ?? onClose)();
+      }}
     >
       <View style={[styles.root, directionStyle(rtl)]}>
         {/* Android: a translucent-status-bar Modal window never resizes for the
@@ -266,6 +274,7 @@ export function Sheet({
             ) : null}
           </View>
         </KeyboardAvoidingView>
+        <DialogLayer hostId={dialogHost} />
       </View>
     </Modal>
   );

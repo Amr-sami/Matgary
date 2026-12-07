@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Alert,
   Pressable,
   StyleSheet,
   Text,
@@ -28,6 +27,7 @@ import { shortDate } from "@/lib/format";
 import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
 import { SkeletonListRow } from "@/components/ui/skeleton";
+import { showDialog } from "@/lib/dialog";
 
 /**
  * Port of mobile-fold/app__leave.png — the web's LeaveTab (components/leave/
@@ -184,7 +184,7 @@ export default function LeaveScreen() {
 
   // The web's ConfirmDialog; the native confirm is the platform alert.
   const confirmDelete = (it: LeaveRequestDto) => {
-    Alert.alert(t("app.leave.tab.deleteDialog.title"), t("app.leave.tab.deleteDialog.message"), [
+    showDialog(t("app.leave.tab.deleteDialog.title"), t("app.leave.tab.deleteDialog.message"), [
       { text: t("app.leave.form.cancel"), style: "cancel" },
       { text: t("app.leave.tab.deleteDialog.confirm"), style: "destructive", onPress: () => remove.mutate(it.id) },
     ]);

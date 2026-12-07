@@ -33,6 +33,14 @@ export interface ReportOverview {
   categoryChartData: Array<{ name: string; value: number }>;
 }
 
+export interface DailyReportResponse {
+  kind: "daily";
+  /** YYYY-MM-DD, the local calendar day. */
+  period: string;
+  window: { from: string; to: string; year: number; month: number; day: number };
+  overview: ReportOverview;
+}
+
 export interface WeeklyReportResponse {
   kind: "weekly";
   period: string;
@@ -45,6 +53,12 @@ export interface MonthlyReportResponse {
   period: string;
   window: { from: string; to: string; year: number; month: number };
   overview: ReportOverview;
+}
+
+export async function getDaily(c: ApiClient, period: string): Promise<DailyReportResponse> {
+  return c.request<DailyReportResponse>("/api/reports/daily", {
+    query: { period },
+  });
 }
 
 export async function getWeekly(c: ApiClient, period: string): Promise<WeeklyReportResponse> {

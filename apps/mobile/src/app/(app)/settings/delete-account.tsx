@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -14,6 +14,7 @@ import { useSession } from "@/stores/session";
 import { colors, fonts, radius, spacing } from "@/theme/tokens";
 import { RTL_TEXT } from "@/theme/rtl";
 import { t } from "@/i18n";
+import { showDialog } from "@/lib/dialog";
 
 /**
  * Delete account — App Store 5.1.1(v) / Google Play account deletion.
@@ -78,7 +79,7 @@ export default function DeleteAccountScreen() {
 
   const confirm = () => {
     setError(null);
-    Alert.alert(
+    showDialog(
       t("mobile.deleteAccount.confirmTitle"),
       isOwner ? t("mobile.deleteAccount.confirmOwner") : t("mobile.deleteAccount.confirmStaff"),
       [

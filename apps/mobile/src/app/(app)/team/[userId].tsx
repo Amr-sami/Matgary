@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Alert,
   Pressable,
   StyleSheet,
   Text,
@@ -44,6 +43,7 @@ import { NUMBER_TEXT_MAX, numberFieldError, parseNumberField, sanitizeNumberFiel
 import { optionalMobileError } from "@/lib/text-rules";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { normalizeDigits } from "@matgary/domain/collections/normalize";
+import { showDialog } from "@/lib/dialog";
 
 /**
  * /team/[userId] — employee detail (doc 02 §1.1 row 15, §2.8).
@@ -271,7 +271,7 @@ export default function TeamMemberScreen() {
     onError: (e) => setBanner({ kind: "error", text: errorText(e, t("app.teamAdmin.toast.deleteFailed")) }),
   });
   const confirmRemove = () =>
-    Alert.alert(
+    showDialog(
       t("mobile.team.remove"),
       t("mobile.team.removeConfirm", { name: member?.displayName ?? "" }),
       [

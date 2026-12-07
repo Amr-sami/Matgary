@@ -6,7 +6,7 @@
 // is idempotent via a partial UNIQUE index — safe to tap more than once.
 
 import { useMemo, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { FlashList, type ListRenderItem } from "@shopify/flash-list";
 import { ArrowsClockwiseIcon as ArrowsClockwise } from "phosphor-react-native/src/icons/ArrowsClockwise";
 import { PlusIcon as Plus } from "phosphor-react-native/src/icons/Plus";
@@ -29,6 +29,7 @@ import { money, shortDate } from "@/lib/format";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
 import { t } from "@/i18n";
+import { showDialog } from "@/lib/dialog";
 
 export default function RecurringScreen() {
   const me = useSession((s) => s.me);
@@ -66,11 +67,11 @@ export default function RecurringScreen() {
   const onGenerate = async () => {
     try {
       const res = await generateMut.mutateAsync();
-      Alert.alert(
+      showDialog(
         t("mobile.financials.recurring.generatedToast", { n: String(res.spawned) }),
       );
     } catch {
-      Alert.alert(t("mobile.financials.expenses.saveFailed"));
+      showDialog(t("mobile.financials.expenses.saveFailed"));
     }
   };
 

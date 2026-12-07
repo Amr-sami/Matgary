@@ -1,6 +1,5 @@
 import { type PropsWithChildren, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import {
-  Alert,
   AppState,
   type AppStateStatus,
   Keyboard,
@@ -24,6 +23,11 @@ import { useSession } from "@/stores/session";
 import { getLocale, t } from "@/i18n";
 import { directionStyle, RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
+import { DialogLayer } from "@/components/ui/DialogHost";
+import { backForDialogHost, showDialog } from "@/lib/dialog";
+
+/** The lock cover is its own Modal window: dialogs raised on it draw inside it. */
+const LOCK_DIALOG_HOST = "app-lock";
 
 /**
  * The app lock (doc 06 §7.4). Wraps the root <Stack/> and, when the lock is
@@ -194,9 +198,14 @@ export function AppLockGate({ children }: PropsWithChildren) {
         hardwareAccelerated
         // Android back while locked: swallowed. The Stack behind the cover
         // must not change (§7.4), and the root must not exit the app.
-        onRequestClose={() => {}}
+        onRequestClose={() => {
+          // Back still never leaves the cover; it only answers a dialog
+          // (the sign-out confirm) drawn inside it.
+          backForDialogHost(LOCK_DIALOG_HOST);
+        }}
       >
         {visible ? <LockScreen authenticating={authenticating} /> : null}
+        {visible ? <DialogLayer hostId={LOCK_DIALOG_HOST} /> : null}
       </Modal>
     </>
   );
@@ -267,7 +276,7 @@ function LockScreen({ authenticating }: { authenticating: RefObject<boolean> }) 
   };
 
   const confirmSignOut = () => {
-    Alert.alert(
+    showDialog(
       t("mobile.appLock.signOutConfirmTitle"),
       t("mobile.appLock.signOutConfirmBody"),
       [
@@ -283,7 +292,7 @@ function LockScreen({ authenticating }: { authenticating: RefObject<boolean> }) 
             void signOut().catch(() => {
               setActiveBranchId(null);
               useSession.setState({ status: "signedOut", me: null, signInError: null });
-              Alert.alert(
+              showDialog(
                 t("mobile.appLock.signedOutOfflineTitle"),
                 t("mobile.appLock.signedOutOfflineBody"),
               );

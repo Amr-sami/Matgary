@@ -160,6 +160,10 @@ export default function InventoryCountCountingScreen() {
   }
 
   function openSheetForProduct(product: Product, source: "scan" | "manual") {
+    // A failed save's error belongs to that product's sheet: without the reset
+    // the next sheet opened with the previous "could not save" line already
+    // showing, so one refusal looked like every save failing.
+    upsert.reset();
     const line = lines.find((l) => l.productId === product.id) ?? null;
     setSheet({
       source,
@@ -170,6 +174,7 @@ export default function InventoryCountCountingScreen() {
   }
 
   function openSheetForLine(line: CountLine) {
+    upsert.reset();
     setSheet({
       source: "manual",
       product: { id: line.productId, name: line.productName ?? "?", sku: line.productSku ?? null },
@@ -358,7 +363,10 @@ export default function InventoryCountCountingScreen() {
       {sheet ? (
         <CountLineSheet
           visible={!!sheet}
-          onClose={() => setSheet(null)}
+          onClose={() => {
+            upsert.reset();
+            setSheet(null);
+          }}
           productName={sheet.product.name}
           productSku={sheet.product.sku}
           baselineQty={sheet.line?.baselineQty ?? sheet.outOfScope?.currentQty ?? 0}
@@ -367,7 +375,7 @@ export default function InventoryCountCountingScreen() {
           saving={upsert.isPending || removeLine.isPending}
           errorText={
             upsert.error && !(upsert.error instanceof ApiError && upsert.error.code === "OUT_OF_SCOPE")
-              ? errorText(upsert.error, t("mobile.inventoryCount.sheet.saveFailed"))
+              ? countSaveErrorText(upsert.error)
               : null
           }
           outOfScope={!!sheet.outOfScope}
@@ -400,6 +408,26 @@ export default function InventoryCountCountingScreen() {
       ) : null}
     </Screen>
   );
+}
+
+/**
+ * The sheet's error line. The server's own sentence (`detail`, localised) wins
+ * through errorText; a server without it still gets a specific line per
+ * refusal code instead of the generic "could not save".
+ */
+const COUNT_ERROR_KEYS: Record<string, string> = {
+  COUNT_NOT_FOUND: "app.inventoryCount.errors.COUNT_NOT_FOUND",
+  INVALID_STATUS: "app.inventoryCount.errors.INVALID_STATUS",
+  ALREADY_CONFIRMED: "app.inventoryCount.errors.ALREADY_CONFIRMED",
+};
+
+function countSaveErrorText(err: unknown): string {
+  const code = err instanceof ApiError ? err.code : null;
+  const reason = err instanceof ApiError ? (err.body as { details?: { reason?: string } } | null)?.details?.reason : null;
+  const key = reason === "product_missing"
+    ? "app.inventoryCount.errors.PRODUCT_NOT_FOUND"
+    : code ? COUNT_ERROR_KEYS[code] : undefined;
+  return errorText(err, key ? t(key) : t("mobile.inventoryCount.sheet.saveFailed"));
 }
 
 function LineRow({ line, onPress }: { line: CountLine; onPress: () => void }) {

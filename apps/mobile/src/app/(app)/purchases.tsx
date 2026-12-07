@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PackageIcon as Package } from "phosphor-react-native/src/icons/Package";
 import { ReceiptIcon as Receipt } from "phosphor-react-native/src/icons/Receipt";
@@ -21,6 +21,7 @@ import { useSession } from "@/stores/session";
 import { SkeletonListRow } from "@/components/ui/skeleton";
 import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
+import { showDialog } from "@/lib/dialog";
 
 /** Arabic labels + badge variant per PO status, matching the web's Badge use. */
 const STATUS = (): Record<string, { label: string; variant: "accent" | "success" | "lowstock" | "neutral" }> => ({
@@ -118,9 +119,9 @@ export default function PurchasesScreen() {
     onSettled: () => setBuilderOpen(false),
   });
 
-  /** The web's ConfirmDialog, as the native alert; same title/message/confirm strings. */
+  /** The web's ConfirmDialog, as the app's own dialog (lib/dialog); same title/message/confirm strings. */
   const confirm = (kind: Action, id: string) => {
-    Alert.alert(
+    showDialog(
       t(`app.purchases.actions.${kind}.title`),
       t(`app.purchases.actions.${kind}.message`),
       [

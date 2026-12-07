@@ -5,7 +5,7 @@
 // with partial-UNIQUE idempotency.
 
 import { useMemo, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Field } from "@/components/ui/Field";
 import { DateField, dateToIsoDay } from "@/components/ui/DateField";
@@ -21,6 +21,7 @@ import { EXPENSE } from "@/lib/field-rules";
 import { NUMBER_TEXT_MAX, numberFieldError, parseNumberField, sanitizeNumberField } from "@/lib/number-field";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing } from "@/theme/tokens";
+import { showDialog } from "@/lib/dialog";
 
 type Period = "weekly" | "monthly" | "quarterly" | "yearly";
 const PERIODS: Period[] = ["weekly", "monthly", "quarterly", "yearly"];
@@ -75,7 +76,7 @@ export function RecurringFormSheet({ visible, onClose, categories }: Props) {
       setAmount("");
       onClose();
     } catch {
-      Alert.alert(t("mobile.financials.expenses.saveFailed"));
+      showDialog(t("mobile.financials.expenses.saveFailed"));
     }
   };
 

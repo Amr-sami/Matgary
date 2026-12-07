@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Alert,
   Pressable,
   StyleSheet,
   Text,
@@ -43,6 +42,7 @@ import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
 import { SkeletonListRow } from "@/components/ui/skeleton";
 
 import { t } from "@/i18n";
+import { showDialog } from "@/lib/dialog";
 
 /**
  * Port of the web's CategoriesEditor (settings page, "الأقسام" section).
@@ -217,10 +217,10 @@ export default function CategoriesSettingsScreen() {
     if (n > 0 && products.data) {
       // The server would refuse with 409 anyway; say so before the round-trip,
       // in the same words the web uses.
-      Alert.alert(t("mobile.catalog.deleteCategoryTitle"), t("mobile.catalog.categoryInUse", { n }));
+      showDialog(t("mobile.catalog.deleteCategoryTitle"), t("mobile.catalog.categoryInUse", { n }));
       return;
     }
-    Alert.alert(
+    showDialog(
       t("mobile.catalog.deleteCategoryTitle"),
       `${c.label}\n${t("app.catalog.categoriesAdmin.confirmDeleteCategory")}`,
       [

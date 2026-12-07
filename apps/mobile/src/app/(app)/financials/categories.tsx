@@ -6,7 +6,7 @@
 // pointing at it.
 
 import { useMemo, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { PencilSimpleIcon as PencilSimple } from "phosphor-react-native/src/icons/PencilSimple";
 import { PlusIcon as Plus } from "phosphor-react-native/src/icons/Plus";
 import { TrashIcon as Trash } from "phosphor-react-native/src/icons/Trash";
@@ -29,6 +29,7 @@ import { RTL_TEXT } from "@/theme/rtl";
 import { colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
 import { t } from "@/i18n";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
+import { showDialog } from "@/lib/dialog";
 
 export default function CategoriesScreen() {
   const me = useSession((s) => s.me);
@@ -54,7 +55,7 @@ export default function CategoriesScreen() {
   }
 
   const onArchive = (cat: FinanceCategoryNode) => {
-    Alert.alert(
+    showDialog(
       t("mobile.financials.categories.archive"),
       cat.nameAr || cat.nameEn,
       [
@@ -66,7 +67,7 @@ export default function CategoriesScreen() {
             try {
               await archiveMut.mutateAsync(cat.id);
             } catch {
-              Alert.alert(t("mobile.financials.categories.archiveFailed"));
+              showDialog(t("mobile.financials.categories.archiveFailed"));
             }
           },
         },
@@ -216,7 +217,7 @@ function CreateCategorySheet({
       setParentId(null);
       onClose();
     } catch {
-      Alert.alert(t("mobile.financials.expenses.saveFailed"));
+      showDialog(t("mobile.financials.expenses.saveFailed"));
     }
   };
 
@@ -312,7 +313,7 @@ function RenameCategorySheet({
       });
       onClose();
     } catch {
-      Alert.alert(t("mobile.financials.expenses.saveFailed"));
+      showDialog(t("mobile.financials.expenses.saveFailed"));
     }
   };
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SkeletonFormField } from "@/components/ui/skeleton";
 import { useLocalSearchParams } from "expo-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -45,6 +45,7 @@ import { useSession } from "@/stores/session";
 import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
+import { showDialog } from "@/lib/dialog";
 
 type Account = collections.CollectionAccountDTO;
 
@@ -250,7 +251,7 @@ function AccountForm({
 
   const confirmArchive = () => {
     if (!account) return;
-    Alert.alert(
+    showDialog(
       t("app.collectionsSettings.form.archiveConfirmTitle", { label: account.label }),
       t("app.collectionsSettings.form.archiveConfirmBody"),
       [
@@ -267,7 +268,7 @@ function AccountForm({
     }
     // Q21: turning it on asks first and recommends a week of correct suggestions.
     const amount = parseThreshold(draft.reviewThreshold) ?? account?.reviewThreshold ?? DEFAULT_REVIEW_THRESHOLD;
-    Alert.alert(
+    showDialog(
       t("app.collectionsSettings.form.fields.autoConfirmEnabled.confirmTitle"),
       t("app.collectionsSettings.form.fields.autoConfirmEnabled.confirmBody", { amount: String(amount) }),
       [

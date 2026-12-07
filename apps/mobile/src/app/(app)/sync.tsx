@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Platform, Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "phosphor-react-native/src/icons/ArrowCounterClockwise";
@@ -43,6 +43,7 @@ import { useSession } from "@/stores/session";
 import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
 import { t } from "@/i18n";
+import { showDialog, showPrompt } from "@/lib/dialog";
 
 /**
  * Sync / failed-sales triage — doc 02 §1.4 (mandatory in v1) and doc 06 §6.3
@@ -152,7 +153,7 @@ export default function SyncScreen() {
   const onEdit = useCallback(
     (item: OutboxItem) => {
       if (item.status === "sending") {
-        Alert.alert(t("mobile.sync.edit"), t("mobile.sync.discardBusy"));
+        showDialog(t("mobile.sync.edit"), t("mobile.sync.discardBusy"));
         return;
       }
       const sale = item as SaleOutboxItem;
@@ -164,14 +165,14 @@ export default function SyncScreen() {
       ]
         .filter(Boolean)
         .join("\n\n");
-      Alert.alert(t("mobile.sync.editTitle"), body, [
+      showDialog(t("mobile.sync.editTitle"), body, [
         { text: t("app.common.cancel"), style: "cancel" },
         {
           text: t("mobile.sync.editConfirm"),
           onPress: () => {
             const fresh = loadSaleIntoCart(sale, products.data, t("mobile.sync.unknownProduct"));
             if (!fresh) {
-              Alert.alert(t("mobile.sync.edit"), t("mobile.sync.discardBusy"));
+              showDialog(t("mobile.sync.edit"), t("mobile.sync.discardBusy"));
               return;
             }
             router.push("/sales");
@@ -184,12 +185,12 @@ export default function SyncScreen() {
 
   const onSellAnyway = useCallback((item: OutboxItem) => {
     if (item.status === "sending") {
-      Alert.alert(t("mobile.sync.sellAnyway"), t("mobile.sync.discardBusy"));
+      showDialog(t("mobile.sync.sellAnyway"), t("mobile.sync.discardBusy"));
       return;
     }
     const sale = item as SaleOutboxItem;
     const { invoiceId } = describeSalePayload(sale.payload);
-    Alert.alert(t("mobile.sync.sellAnywayTitle"), t("mobile.sync.sellAnywayBody", { id: invoiceId ?? item.idempotencyKey }), [
+    showDialog(t("mobile.sync.sellAnywayTitle"), t("mobile.sync.sellAnywayBody", { id: invoiceId ?? item.idempotencyKey }), [
       { text: t("app.common.cancel"), style: "cancel" },
       {
         text: t("mobile.sync.sellAnywayConfirm"),
@@ -198,7 +199,7 @@ export default function SyncScreen() {
           const p = sellAnyway(sale);
           if (typeof p === "string") {
             setBusyId(null);
-            Alert.alert(t("mobile.sync.sellAnyway"), t(p === "signed-out" ? "mobile.sync.signedOut" : "mobile.sync.discardBusy"));
+            showDialog(t("mobile.sync.sellAnyway"), t(p === "signed-out" ? "mobile.sync.signedOut" : "mobile.sync.discardBusy"));
             return;
           }
           void p.then(setLastResult).finally(() => setBusyId(null));
@@ -213,37 +214,37 @@ export default function SyncScreen() {
 
   const onDiscard = useCallback((item: OutboxItem) => {
     if (item.status === "sending") {
-      Alert.alert(t("mobile.sync.discard"), t("mobile.sync.discardBusy"));
+      showDialog(t("mobile.sync.discard"), t("mobile.sync.discardBusy"));
       return;
     }
     const isSale = item.kind === SALE_KIND;
     const { invoiceId } = describeSalePayload(isSale ? (item.payload as SalePayload) : null);
     const doDiscard = (reason: string | null) => {
-      if (!discardSale(item.id, reason)) Alert.alert(t("mobile.sync.discard"), t("mobile.sync.discardBusy"));
+      if (!discardSale(item.id, reason)) showDialog(t("mobile.sync.discard"), t("mobile.sync.discardBusy"));
     };
     const body = isSale ? t("mobile.sync.discardSaleBody", { id: invoiceId ?? item.idempotencyKey }) : t("mobile.sync.discardBody");
-    Alert.alert(t("mobile.sync.discardTitle"), body, [
+    showDialog(t("mobile.sync.discardTitle"), body, [
       { text: t("app.common.cancel"), style: "cancel" },
       {
         text: t("mobile.sync.discardConfirm"),
         style: "destructive",
         onPress: () => {
-          // §2.2.4 "discard with reason (writes an audit row)". Alert.prompt is
-          // iOS-only; Android has no native text prompt, so the reason is
-          // recorded as null there rather than blocking the discard.
-          if (Platform.OS === "ios") {
-            Alert.prompt(
-              t("mobile.sync.discardReasonTitle"),
-              t("mobile.sync.discardReasonPlaceholder"),
-              [
-                { text: t("app.common.cancel"), style: "cancel" },
-                { text: t("mobile.sync.discardConfirm"), style: "destructive", onPress: (reason?: string) => doDiscard(reason ?? null) },
-              ],
-              "plain-text",
-            );
-          } else {
-            doDiscard(null);
-          }
+          // §2.2.4 "discard with reason (writes an audit row)". The app's own
+          // prompt works on both platforms (Alert.prompt was iOS-only, so
+          // Android used to record no reason).
+          showPrompt(
+            t("mobile.sync.discardReasonTitle"),
+            undefined,
+            [
+              { text: t("app.common.cancel"), style: "cancel" },
+              {
+                text: t("mobile.sync.discardConfirm"),
+                style: "destructive",
+                onPress: (reason?: string) => doDiscard(reason?.trim() ? reason.trim() : null),
+              },
+            ],
+            { placeholder: t("mobile.sync.discardReasonPlaceholder") },
+          );
         },
       },
     ]);

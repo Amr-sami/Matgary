@@ -6,7 +6,7 @@
 // income and expenses.
 
 import { useMemo, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { FlashList, type ListRenderItem } from "@shopify/flash-list";
 import { ArrowDownLeftIcon as ArrowDownLeft } from "phosphor-react-native/src/icons/ArrowDownLeft";
 import { ArrowUpRightIcon as ArrowUpRight } from "phosphor-react-native/src/icons/ArrowUpRight";
@@ -39,6 +39,7 @@ import { money, shortDate } from "@/lib/format";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
 import { t } from "@/i18n";
+import { showDialog } from "@/lib/dialog";
 
 type Row =
   | { kind: "row"; mm: MoneyMovementRow }
@@ -102,7 +103,7 @@ export default function MoneyMovementsScreen() {
   }
 
   const onVoid = (mm: MoneyMovementRow) => {
-    Alert.alert(
+    showDialog(
       t("mobile.financials.moneyMovements.voidTitle"),
       t("mobile.financials.moneyMovements.voidPrompt"),
       [
@@ -114,7 +115,7 @@ export default function MoneyMovementsScreen() {
             try {
               await voidMut.mutateAsync({ id: mm.id });
             } catch {
-              Alert.alert(t("mobile.financials.moneyMovements.voidFailed"));
+              showDialog(t("mobile.financials.moneyMovements.voidFailed"));
             }
           },
         },

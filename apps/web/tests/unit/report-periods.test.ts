@@ -4,8 +4,10 @@ import {
   currentPeriod,
   defaultPeriod,
   isValidPeriod,
+  dayOf,
   isoWeekOf,
   mondayOfIsoWeek,
+  parseDay,
   shiftPeriod,
 } from "@/lib/reports/periods";
 
@@ -47,5 +49,23 @@ describe("report periods", () => {
     expect(currentPeriod("weekly", now)).toBe("2026-W49");
     expect(currentPeriod("monthly", now)).toBe("2026-12");
     expect(comparePeriods("2026-W48", "2026-W49")).toBe(-1);
+  });
+
+  it("handles daily ids (the report.daily notification link)", () => {
+    expect(isValidPeriod("daily", "2026-12-06")).toBe(true);
+    expect(isValidPeriod("daily", "2026-02-30")).toBe(false);
+    expect(isValidPeriod("daily", "2026-13-01")).toBe(false);
+    expect(isValidPeriod("daily", "2026-12")).toBe(false);
+    expect(isValidPeriod("daily", "2026-W49")).toBe(false);
+    const d = parseDay("2026-03-01")!;
+    expect([d.getFullYear(), d.getMonth(), d.getDate(), d.getHours()]).toEqual([2026, 2, 1, 0]);
+    expect(dayOf(new Date(2026, 0, 5))).toBe("2026-01-05");
+    expect(shiftPeriod("daily", "2026-03-01", -1)).toBe("2026-02-28");
+    expect(shiftPeriod("daily", "2026-12-31", 1)).toBe("2027-01-01");
+    expect(shiftPeriod("daily", "nope", 1)).toBeNull();
+    const now = new Date(2026, 11, 1, 21, 0); // the cron's 21:00 tick
+    expect(defaultPeriod("daily", now)).toBe("2026-11-30");
+    expect(currentPeriod("daily", now)).toBe("2026-12-01");
+    expect(comparePeriods("2026-11-30", "2026-12-01")).toBe(-1);
   });
 });

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { PrinterIcon as Printer } from "phosphor-react-native/src/icons/Printer";
@@ -23,6 +23,7 @@ import {
 import { PrintToPrinterAction } from "@/printing/PrintToPrinterAction";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
 import { RTL_TEXT } from "@/theme/rtl";
+import { showDialog } from "@/lib/dialog";
 
 type Busy = "share" | "print" | null;
 
@@ -56,7 +57,7 @@ interface ReceiptActionsProps {
  */
 function confirmDefaultLayout(): Promise<boolean> {
   return new Promise((resolve) => {
-    Alert.alert(
+    showDialog(
       t("mobile.receipt.settingsFallbackTitle"),
       t("mobile.receipt.settingsFallbackAsk"),
       [

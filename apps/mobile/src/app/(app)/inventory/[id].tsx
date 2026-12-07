@@ -47,6 +47,7 @@ import {
 import { useSession } from "@/stores/session";
 import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
+import { ANDROID_INPUT_RESET } from "@/theme/input-metrics";
 import {
   SkeletonDetailHeader,
   SkeletonListRow,
@@ -862,7 +863,9 @@ const styles = StyleSheet.create({
     fontSize: 24,
     color: colors.text,
     textAlign: "center",
-    paddingVertical: 0,
+    // minHeight (not height) + the Android resets: this box never clipped,
+    // keep it that way (theme/input-metrics.ts).
+    ...ANDROID_INPUT_RESET,
     fontVariant: ["tabular-nums"],
   },
   stepUp: { color: colors.successStrong },

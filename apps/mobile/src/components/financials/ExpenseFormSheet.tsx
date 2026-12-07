@@ -7,7 +7,7 @@
 // server doesn't have to reject every paste.
 
 import { useMemo, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Field } from "@/components/ui/Field";
 import { DateField, dateToIsoDay, isoDayToDate } from "@/components/ui/DateField";
@@ -27,6 +27,7 @@ import { EXPENSE } from "@/lib/field-rules";
 import { NUMBER_TEXT_MAX, numberFieldError, parseNumberField, sanitizeNumberField } from "@/lib/number-field";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing } from "@/theme/tokens";
+import { showDialog, showPrompt } from "@/lib/dialog";
 
 interface Props {
   visible: boolean;
@@ -117,7 +118,7 @@ export function ExpenseFormSheet({ visible, onClose, expense, categories }: Prop
       // errorText renders the 400 contract's field message in the app's
       // locale and never a raw code / "HTTP 400".
       const msg = errorText(err, "");
-      Alert.alert(
+      showDialog(
         t("mobile.financials.expenses.saveFailed"),
         msg || undefined,
       );
@@ -126,41 +127,27 @@ export function ExpenseFormSheet({ visible, onClose, expense, categories }: Prop
 
   const onVoid = () => {
     if (!isEdit) return;
-    Alert.prompt?.(
+    // The app's own prompt (Alert.prompt was iOS-only; Android voided with
+    // no reason). Cancel keeps the expense; the reason stays optional.
+    showPrompt(
       t("mobile.financials.expenses.voidTitle"),
       t("mobile.financials.expenses.voidPrompt"),
-      async (reason) => {
-        try {
-          await voidMut.mutateAsync({ id: expense!.id, reason: reason?.trim() || undefined });
-          onClose();
-        } catch {
-          Alert.alert(t("mobile.financials.expenses.voidFailed"));
-        }
-      },
-      "plain-text",
-    );
-    // Android fallback (Alert.prompt is iOS-only) — just confirm + void.
-    if (!Alert.prompt) {
-      Alert.alert(
-        t("mobile.financials.expenses.voidTitle"),
-        t("mobile.financials.expenses.voidPrompt"),
-        [
-          { text: t("app.common.cancel"), style: "cancel" },
-          {
-            text: t("mobile.financials.expenses.voidConfirm"),
-            style: "destructive",
-            onPress: async () => {
-              try {
-                await voidMut.mutateAsync({ id: expense!.id });
-                onClose();
-              } catch {
-                Alert.alert(t("mobile.financials.expenses.voidFailed"));
-              }
-            },
+      [
+        { text: t("app.common.cancel"), style: "cancel" },
+        {
+          text: t("mobile.financials.expenses.voidConfirm"),
+          style: "destructive",
+          onPress: async (reason?: string) => {
+            try {
+              await voidMut.mutateAsync({ id: expense!.id, reason: reason?.trim() || undefined });
+              onClose();
+            } catch {
+              showDialog(t("mobile.financials.expenses.voidFailed"));
+            }
           },
-        ],
-      );
-    }
+        },
+      ],
+    );
   };
 
   return (

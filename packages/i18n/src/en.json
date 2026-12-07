@@ -5417,6 +5417,13 @@
         "title": "Inventory count report",
         "subtitle": "Download a PDF of this count.",
         "download": "Download report (PDF)"
+      },
+      "errors": {
+        "COUNT_NOT_FOUND": "This count session doesn't exist. Go back to the counts list and open it again.",
+        "PRODUCT_NOT_FOUND": "This product was deleted from inventory and can't be counted.",
+        "INVALID_STATUS": "This count is closed (confirmed or cancelled) and can't be edited.",
+        "ALREADY_CONFIRMED": "This count was already confirmed and can't be edited.",
+        "OUT_OF_SCOPE": "This product isn't part of this count."
       }
     },
     "detailPages": {
@@ -5543,9 +5550,12 @@
       }
     },
     "periodReports": {
+      "dailyTitle": "Daily report",
       "weeklyTitle": "Weekly report",
       "monthlyTitle": "Monthly report",
       "back": "Reports",
+      "prevDay": "Previous day",
+      "nextDay": "Next day",
       "prevWeek": "Previous week",
       "nextWeek": "Next week",
       "prevMonth": "Previous month",
@@ -5581,6 +5591,7 @@
       },
       "links": {
         "title": "Scheduled reports",
+        "daily": "Daily report",
         "weekly": "Weekly report",
         "monthly": "Monthly report"
       }
@@ -7024,7 +7035,8 @@
       "piecesTwo": "{n} pcs",
       "piecesFew": "{n} pcs",
       "piecesMany": "{n} pcs",
-      "comingSoon": "Soon"
+      "comingSoon": "Soon",
+      "ok": "OK"
     },
     "pos": {
       "itemsInCart": "{n} items in the invoice",
@@ -8413,6 +8425,9 @@
       "loadingPeriod": "Loading {period}…",
       "productQty": "{n} sold",
       "heroSales": "{n} sales",
+      "daily": {
+        "title": "Daily report"
+      },
       "weekly": {
         "title": "Weekly report"
       },

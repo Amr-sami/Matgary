@@ -30,6 +30,8 @@ import { RTL_TEXT, directionStyle } from "@/theme/rtl";
 import { MIN_TOUCH, colors, elevation, fonts, radius, spacing } from "@/theme/tokens";
 import { SCANNER_MANUAL_MAX } from "@/lib/field-rules";
 import { normalizeDigits } from "@matgary/domain/collections/normalize";
+import { DialogLayer, useDialogHostId } from "@/components/ui/DialogHost";
+import { backForDialogHost } from "@/lib/dialog";
 
 /**
  * Every symbology the shop might scan (doc 06 §2.8). itf14 is left out on
@@ -169,6 +171,7 @@ export function ScannerSheet({
   // "is the sheet on screen" reads `shown`, so the camera is not kept hot
   // behind the lock cover.
   const shown = useSheetPresence(visible, onClose);
+  const dialogHost = useDialogHostId();
 
   useEffect(() => {
     if (!visible) return;
@@ -314,7 +317,10 @@ export function ScannerSheet({
     <Modal
       visible={shown}
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={() => {
+        if (backForDialogHost(dialogHost)) return;
+        onClose();
+      }}
       statusBarTranslucent
     >
       <View style={[styles.root, directionStyle(isRTL())]} testID="scanner-sheet">
@@ -483,6 +489,7 @@ export function ScannerSheet({
             />
           </View>
         </View>
+        <DialogLayer hostId={dialogHost} />
       </View>
     </Modal>
   );

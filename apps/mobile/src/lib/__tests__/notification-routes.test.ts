@@ -152,3 +152,25 @@ test("sale alerts (doc 16 §5): /sales/<lineId> opens the sale, /sales/history s
   assert.equal(canOpenRoute("/sales/x", OWNER), true);
   assert.equal(canOpenRoute("/sales/x", null), false);
 });
+
+test("report pushes: daily, weekly and monthly open their screen with the period kept", () => {
+  // The reports-tick cron writes these exact links (apps/web/app/api/cron/reports-tick).
+  assert.equal(toAppRoute("/reports/daily?period=2026-12-06"), "/reports/daily?period=2026-12-06");
+  assert.equal(toAppRoute("/reports/weekly?period=2026-W49"), "/reports/weekly?period=2026-W49");
+  assert.equal(toAppRoute("/reports/monthly?period=2026-11"), "/reports/monthly?period=2026-11");
+  // Encoded the way the cron's encodeURIComponent leaves it (a no-op here).
+  assert.equal(toAppRoute(`/reports/daily?period=${encodeURIComponent("2026-12-06")}`), "/reports/daily?period=2026-12-06");
+  // A malformed period is dropped; the screen then falls back to its default.
+  assert.equal(toAppRoute("/reports/daily?period=2026-12-06x"), "/reports/daily");
+  assert.equal(toAppRoute("/reports/daily?period=../../x"), "/reports/daily");
+  // Unknown report children still degrade to the inbox.
+  assert.equal(toAppRoute("/reports/yearly?period=2026"), "/notifications");
+  // Gate: view_insights, like the Insights dashboard.
+  const ANALYST = me(["view_insights"]);
+  assert.equal(
+    routeForNotification({ kind: "report", link: "/reports/daily?period=2026-12-06" }, ANALYST),
+    "/reports/daily?period=2026-12-06",
+  );
+  assert.equal(routeForNotification({ kind: "report", link: "/reports/daily?period=2026-12-06" }, OWNER), "/reports/daily?period=2026-12-06");
+  assert.equal(routeForNotification({ kind: "report", link: "/reports/daily?period=2026-12-06" }, CASHIER), null);
+});

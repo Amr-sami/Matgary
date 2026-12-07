@@ -37,8 +37,8 @@ export const KIND_ROUTE: Record<NotificationKind, string | null> = {
   collection_unmatched: "/collections",
   collection_limit: "/collections",
   collection_source_silent: "/settings/collections/devices",
-  // Scheduled report (weekly / monthly). `link` carries the specific period —
-  // the dispatcher sends `/reports/weekly?period=YYYY-Www` or similar — so the
+  // Scheduled report (daily / weekly / monthly). `link` carries the specific
+  // period — the dispatcher sends `/reports/daily?period=YYYY-MM-DD` or similar — so the
   // kind default here is just the hub (which doesn't exist yet, so point at
   // notifications as a safe fallback).
   report: "/notifications",
@@ -79,12 +79,14 @@ const KNOWN_TOP = new Set([
   "whatsapp",
 ]);
 
-/** Scheduled report child screens under app/(app)/reports/ — weekly ships
- *  first; monthly follows the same shape. Pushes carry the `period` query. */
-const REPORT_CHILDREN = new Set(["weekly", "monthly"]);
-/** Keep `period` on the report routes; the screen reads it from the URL. */
+/** Scheduled report child screens under app/(app)/reports/ — one per
+ *  `report.<kind>` push the reports-tick cron sends. Pushes carry the `period`
+ *  query. */
+const REPORT_CHILDREN = new Set(["daily", "weekly", "monthly"]);
+/** Keep `period` on the report routes; the screen reads it from the URL.
+ *  Day (YYYY-MM-DD), ISO week (YYYY-Www) or month (YYYY-MM). */
 const REPORT_QUERY: readonly (readonly [string, RegExp])[] = [
-  ["period", /^[0-9]{4}-(?:W[0-9]{2}|[0-9]{2})$/],
+  ["period", /^[0-9]{4}-(?:W[0-9]{2}|[0-9]{2}(?:-[0-9]{2})?)$/],
 ];
 
 /**
@@ -194,7 +196,7 @@ export function toAppRoute(path: string | null | undefined): string | null {
     return `/collections/${second}`;
   }
   if (top === "reports") {
-    // Only /reports/weekly and /reports/monthly exist — unknown children
+    // Only /reports/{daily,weekly,monthly} exist — unknown children
     // degrade to the notifications inbox so the user still lands somewhere
     // reasonable.
     if (!second) return "/notifications";
