@@ -7,6 +7,7 @@ import { t } from "@/i18n";
 import { Sheet } from "@/components/ui/Sheet";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing, MIN_TOUCH } from "@/theme/tokens";
+import { fixedHeightInput } from "@/theme/input-metrics";
 import { COUNT } from "@/lib/field-rules";
 import { NUMBER_TEXT_MAX, numberFieldError, numberKeyboard, parseNumberField, sanitizeNumberField } from "@/lib/number-field";
 
@@ -236,13 +237,16 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.6 },
   qtyInput: {
     flex: 1,
-    height: MIN_TOUCH,
+    // Height, font size and the Android padding resets come from the shared
+    // helper: a bare `height: 44` + `fontSize: 24` clipped the digits on
+    // Android (see theme/input-metrics.ts).
+    ...fixedHeightInput(MIN_TOUCH, 24),
+    paddingHorizontal: spacing.sm,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
     textAlign: "center",
     fontFamily: fonts.bold,
-    fontSize: 24,
     color: colors.text,
     fontVariant: ["tabular-nums"],
   },

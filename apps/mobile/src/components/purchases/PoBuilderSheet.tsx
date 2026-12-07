@@ -44,6 +44,7 @@ import {
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
+import { fixedHeightInput } from "@/theme/input-metrics";
 import { validationErrorText } from "@/lib/server-validation";
 
 /** Visible-caret inset inside a 16pt Phosphor caret icon box. */
@@ -1064,24 +1065,25 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  // Shared fixed-height style: a bare `height: 36` left Android's EditText
+  // padding in place and clipped the quantity (theme/input-metrics.ts).
   qtyInput: {
     minWidth: 40,
-    height: 36,
+    ...fixedHeightInput(36, 15, 0),
+    paddingHorizontal: spacing.xs,
     textAlign: "center",
     fontFamily: fonts.semibold,
-    fontSize: 15,
     color: colors.text,
     fontVariant: ["tabular-nums"],
   },
   input: {
-    height: 40,
+    ...fixedHeightInput(40, 15),
     paddingHorizontal: spacing.sm,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
     backgroundColor: colors.bg,
     fontFamily: fonts.regular,
-    fontSize: 15,
     color: colors.text,
   },
   inputLtr: { textAlign: "left", writingDirection: "ltr" },
