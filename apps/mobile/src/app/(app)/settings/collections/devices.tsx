@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { Alert, AppState, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { AppState, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { SkeletonListRow } from "@/components/ui/skeleton";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -24,6 +24,7 @@ import { SettingsHeader } from "@/components/ui/SettingsHeader";
 import { t } from "@/i18n";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing } from "@/theme/tokens";
+import { showDialog } from "@/lib/dialog";
 
 const IOS_PLATFORMS = new Set(["ios_shortcut", "ios_app_intent"]);
 
@@ -112,7 +113,7 @@ export default function CollectionDevicesScreen() {
     ]
       .filter(Boolean)
       .join("\n\n");
-    Alert.alert(t("mobile.collections.setup.devices.revokeConfirmTitle", { label: d.label }), body, [
+    showDialog(t("mobile.collections.setup.devices.revokeConfirmTitle", { label: d.label }), body, [
       { text: t("app.collectionsSettings.form.cancel"), style: "cancel" },
       { text: t("mobile.collections.setup.devices.revoke"), style: "destructive", onPress: () => void doRevoke(d) },
     ]);

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
-  View, Platform } from "react-native";
+  View,
+  Platform,
+} from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, taxonomy } from "@matgary/api-client";
 import { CaretDownIcon as CaretDown } from "phosphor-react-native/src/icons/CaretDown";
@@ -32,6 +33,7 @@ import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
 import { SkeletonListRow } from "@/components/ui/skeleton";
 import { t } from "@/i18n";
+import { showDialog } from "@/lib/dialog";
 
 /**
  * Port of the web's AttributesEditor — the accordion body inside each category
@@ -202,7 +204,7 @@ export default function AttributesSettingsScreen() {
   });
 
   const confirmDeleteAttr = (a: Attribute) =>
-    Alert.alert(
+    showDialog(
       t("mobile.catalog.deleteAttributeTitle"),
       [a.label, t("app.catalog.categoriesAdmin.attributes.confirmDeleteAttribute"), a.values.length ? t("mobile.catalog.deleteAttributeHint") : null]
         .filter(Boolean)
@@ -213,7 +215,7 @@ export default function AttributesSettingsScreen() {
       ],
     );
   const confirmDeleteValue = (v: Value) =>
-    Alert.alert(t("mobile.catalog.deleteValueTitle"), `${v.label}\n${t("app.catalog.categoriesAdmin.attributes.confirmDeleteValue")}`, [
+    showDialog(t("mobile.catalog.deleteValueTitle"), `${v.label}\n${t("app.catalog.categoriesAdmin.attributes.confirmDeleteValue")}`, [
       { text: t("app.common.cancel"), style: "cancel" },
       { text: t("app.common.delete"), style: "destructive", onPress: () => removeValue.mutate(v.id) },
     ]);

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SkeletonListRow } from "@/components/ui/skeleton";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,6 +23,7 @@ import {
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing } from "@/theme/tokens";
 import { t } from "@/i18n";
+import { showDialog } from "@/lib/dialog";
 
 type Tab = "shortage" | "overage" | "matched" | "notCounted";
 
@@ -81,10 +82,10 @@ export default function InventoryCountReviewScreen() {
     },
     onError: (err) => {
       if (err instanceof InventoryCountShareUnavailableError) {
-        Alert.alert(t("mobile.inventoryCount.report.shareUnavailable"));
+        showDialog(t("mobile.inventoryCount.report.shareUnavailable"));
         return;
       }
-      Alert.alert(
+      showDialog(
         t("mobile.inventoryCount.report.shareFailed"),
         errorText(err, ""),
       );

@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Linking,
   Pressable,
   StyleSheet,
@@ -31,6 +30,7 @@ import { SkeletonListRow } from "@/components/ui/skeleton";
 import { t } from "@/i18n";
 import { AUTH, otpTyping } from "@/lib/field-rules";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
+import { showDialog } from "@/lib/dialog";
 
 /**
  * Port of app__account-security.png (/account/security on the web), plus the
@@ -299,7 +299,7 @@ export default function SecurityScreen() {
   });
 
   const confirmRevoke = (d: DeviceSummary) => {
-    Alert.alert(
+    showDialog(
       t("mobile.security.devices.revokeConfirmTitle"),
       t("mobile.security.devices.revokeConfirm", { name: deviceTitle(d) }),
       [
@@ -408,7 +408,7 @@ export default function SecurityScreen() {
   });
 
   const confirmRevokeAll = () => {
-    Alert.alert(
+    showDialog(
       t("app.accountSecurity.revoke.title"),
       t("mobile.security.signOutEverywhereConfirm"),
       [

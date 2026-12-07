@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   StyleSheet,
   Text,
@@ -30,6 +29,7 @@ import { t } from "@/i18n";
 import { validationErrorText } from "@/lib/server-validation";
 import { optionalEmailError } from "@/lib/text-rules";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
+import { showDialog } from "@/lib/dialog";
 
 /**
  * ApiError → one line the user can read.
@@ -95,7 +95,7 @@ export default function SuppliersScreen() {
       void queryClient.removeQueries({ queryKey: ["supplier", id] });
     },
     onError: (err) => {
-      Alert.alert(
+      showDialog(
         t("app.suppliers.list.deleteTitle"),
         errorMessage(err, t("app.suppliers.list.toast.deleteFailed")),
       );
@@ -104,7 +104,7 @@ export default function SuppliersScreen() {
 
   const confirmDelete = (s: Supplier) => {
     if (remove.isPending) return;
-    Alert.alert(
+    showDialog(
       t("app.suppliers.list.deleteDialog.title"),
       t("app.suppliers.list.deleteDialog.message", { name: s.name }),
       [

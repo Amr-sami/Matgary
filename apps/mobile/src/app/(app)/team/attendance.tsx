@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -42,6 +41,7 @@ import { errorText as sharedErrorText } from "@/lib/errors";
 import { toLocalIsoDay } from "@/lib/day";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { normalizeDigits } from "@matgary/domain/collections/normalize";
+import { showDialog } from "@/lib/dialog";
 
 /** POST/PATCH /api/attendance/events `note max500`. */
 const ATTENDANCE_NOTE_MAX = 500;
@@ -286,7 +286,7 @@ export default function TeamAttendanceScreen() {
     onError: (e) => setBanner({ kind: "error", text: errorText(e, t("app.team.dayEvents.toast.deleteFailed")) }),
   });
   const confirmDelete = (e: AttendanceEvent) =>
-    Alert.alert(t("app.team.dayEvents.action.delete"), t("mobile.team.attendance.deleteConfirm"), [
+    showDialog(t("app.team.dayEvents.action.delete"), t("mobile.team.attendance.deleteConfirm"), [
       { text: t("app.team.editEvent.cancel"), style: "cancel" },
       { text: t("app.team.dayEvents.action.delete"), style: "destructive", onPress: () => void once(() => del.mutateAsync(e.id)) },
     ]);

@@ -14,6 +14,7 @@ import { useFonts } from "expo-font";
 
 import { AppEffects } from "@/effects/AppEffects";
 import { AppLockGate } from "@/components/shell/AppLockGate";
+import { RootDialogHost } from "@/components/ui/DialogHost";
 import { initSentry, wrapRoot } from "@/observability/sentry";
 import { useSession } from "@/stores/session";
 import { useLocale } from "@/i18n";
@@ -144,6 +145,8 @@ function RootLayout() {
           <Stack.Screen name="reset-password" />
         </Stack>
         </AppLockGate>
+        {/* The app's own alert/confirm dialog (lib/dialog.ts) — never the OS alert. */}
+        <RootDialogHost />
       </SafeAreaProvider>
     </QueryClientProvider>
   );

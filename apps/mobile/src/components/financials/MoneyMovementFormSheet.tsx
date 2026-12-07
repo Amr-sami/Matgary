@@ -4,7 +4,7 @@
 // still relabel if required.
 
 import { useMemo, useState } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Field } from "@/components/ui/Field";
 import { DateField, dateToIsoDay } from "@/components/ui/DateField";
@@ -20,6 +20,7 @@ import { EXPENSE } from "@/lib/field-rules";
 import { NUMBER_TEXT_MAX, numberFieldError, parseNumberField, sanitizeNumberField } from "@/lib/number-field";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing } from "@/theme/tokens";
+import { showDialog } from "@/lib/dialog";
 
 const PAYMENT_METHODS = ["cash", "instapay", "wallet", "card", "other"] as const;
 
@@ -65,7 +66,7 @@ export function MoneyMovementFormSheet({ visible, onClose }: Props) {
       setDescription("");
       onClose();
     } catch {
-      Alert.alert(t("mobile.financials.moneyMovements.saveFailed"));
+      showDialog(t("mobile.financials.moneyMovements.saveFailed"));
     }
   };
 

@@ -5,7 +5,7 @@
 // Owner performs those from the web register in V1.
 
 import { useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PlusIcon as Plus } from "phosphor-react-native/src/icons/Plus";
@@ -29,6 +29,7 @@ import { sharePayrollPdf } from "@/payroll/share";
 import { PAYROLL } from "@/lib/field-rules";
 import { NUMBER_TEXT_MAX, numberFieldError, parseNumberField, sanitizeNumberField } from "@/lib/number-field";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
+import { showDialog } from "@/lib/dialog";
 
 function fmtMoney(n: number): string {
   if (!Number.isFinite(n)) return "—";
@@ -86,7 +87,7 @@ export default function PayrollEmployeeDetailScreen() {
     },
     onError: (e: unknown) => {
       const msg = e instanceof ApiError ? e.message : (e as Error)?.message ?? "error";
-      Alert.alert(t("mobile.payroll.title"), msg);
+      showDialog(t("mobile.payroll.title"), msg);
     },
   });
 
@@ -106,7 +107,7 @@ export default function PayrollEmployeeDetailScreen() {
       });
       await sharePayrollPdf({ month, employeeId: userId, filename });
     } catch (e) {
-      Alert.alert(t("mobile.payroll.sharePdf"), (e as Error)?.message ?? "error");
+      showDialog(t("mobile.payroll.sharePdf"), (e as Error)?.message ?? "error");
     }
   };
 

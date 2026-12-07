@@ -1,6 +1,7 @@
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { BoldHeading } from "@/components/auth/Bold";
+import { DialogLayer } from "@/components/ui/DialogHost";
 import { getLocale } from "@/i18n";
 import { RTL_TEXT, directionStyle } from "@/theme/rtl";
 import { colors, fonts, spacing } from "@/theme/tokens";
@@ -65,6 +66,8 @@ export function AppPopup({
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onRequestClose}>
       <View style={[styles.fill, directionStyle(getLocale() === "ar")]}>
         <PopupCard {...card} />
+        {/* A dialog raised while this popup is up draws inside its window. */}
+        <DialogLayer />
       </View>
     </Modal>
   );

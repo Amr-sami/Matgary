@@ -20,7 +20,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Alert,
   Animated,
   Easing,
   Linking,
@@ -47,6 +46,7 @@ import { api } from "@/api/client";
 import { getLocale, t } from "@/i18n";
 import { colors, fonts, radius, spacing, MIN_TOUCH } from "@/theme/tokens";
 import { RTL_TEXT } from "@/theme/rtl";
+import { showDialog } from "@/lib/dialog";
 
 interface Props {
   disabled?: boolean;
@@ -190,7 +190,7 @@ export function VoiceRecorder({ disabled, onTranscript }: Props) {
   useEffect(() => () => void cleanup(), [cleanup]);
 
   const openPermissionAlert = useCallback(() => {
-    Alert.alert(
+    showDialog(
       t("mobile.voice.permissionTitle"),
       t("mobile.voice.permissionBody"),
       [

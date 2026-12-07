@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -30,6 +29,7 @@ import { RTL_TEXT } from "@/theme/rtl";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
 import { SkeletonListRow } from "@/components/ui/skeleton";
 import { t } from "@/i18n";
+import { showDialog } from "@/lib/dialog";
 
 /**
  * Port of the web's BrandsEditor ("البراندات" section of settings).
@@ -141,7 +141,7 @@ export default function BrandsSettingsScreen() {
     const n = countFor(b) ?? 0;
     const lines = [b.name, t("app.catalog.brandsAdmin.confirmDelete")];
     if (n > 0) lines.push(t("mobile.catalog.brandInUse", { n }));
-    Alert.alert(t("mobile.catalog.deleteBrandTitle"), lines.join("\n"), [
+    showDialog(t("mobile.catalog.deleteBrandTitle"), lines.join("\n"), [
       { text: t("app.common.cancel"), style: "cancel" },
       { text: t("app.common.delete"), style: "destructive", onPress: () => remove.mutate(b.id) },
     ]);
@@ -280,7 +280,7 @@ export default function BrandsSettingsScreen() {
           // `products.brand` is the NAME, and PATCH /api/brands/[id] only touches the
           // brands row — no cascade. Renaming a brand that products carry orphans them
           // exactly like a delete does, so warn with the same count before committing.
-          Alert.alert(
+          showDialog(
             t("mobile.catalog.renameBrandTitle"),
             t("mobile.catalog.renameBrandWarn", { n, old: prev.name }),
             [
