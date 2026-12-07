@@ -19,6 +19,7 @@ import * as Sharing from "expo-sharing";
 import { t } from "@/i18n";
 import type { catalog } from "@matgary/api-client";
 import { buildStatementMovements } from "./movements";
+import { STATEMENT_BUILD_TIMEOUT_MS, launchShare, withTimeout } from "./flow";
 
 type Ledger = catalog.CustomerLedger;
 type Payment = catalog.CustomerPaymentEvent;
@@ -44,6 +45,23 @@ export class StatementShareUnavailableError extends Error {
 
 export async function shareCustomerStatement(input: StatementInput): Promise<void> {
   if (!(await Sharing.isAvailableAsync())) throw new StatementShareUnavailableError();
+  const displayName = input.customer.name?.trim() || input.customer.phone;
+  // Bounded: a stuck WebView render must end in an error, not a spinner that
+  // never stops (flow.ts).
+  const uri = await withTimeout(renderStatementPdf(input, displayName), STATEMENT_BUILD_TIMEOUT_MS);
+  // Resolves once the sheet is up — on Android the share promise may only
+  // settle when the chooser activity returns, which some targets never do.
+  await launchShare(() =>
+    Sharing.shareAsync(uri, {
+      mimeType: "application/pdf",
+      UTI: "com.adobe.pdf",
+      dialogTitle: t("mobile.customers.statementShareTitle", { name: displayName }),
+    }),
+  );
+}
+
+/** HTML → PDF → renamed file in the cache dir; returns the URI to share. */
+async function renderStatementPdf(input: StatementInput, displayName: string): Promise<string> {
   const html = buildStatementHtml(input);
   const { uri } = await Print.printToFileAsync({
     html,
@@ -55,27 +73,15 @@ export async function shareCustomerStatement(input: StatementInput): Promise<voi
   // expo-print writes to a tmp path with a random name; WhatsApp / Mail /
   // Files use that name as the attachment title verbatim, so rename the file
   // first — "كشف حساب أحمد الحناوي بتاريخ 2026-11-02.pdf" lands in the chat.
-  const displayName = input.customer.name?.trim() || input.customer.phone;
   const fileName = buildStatementFileName(displayName, new Date());
-  const src = new File(uri);
-  const dest = new File(Paths.cache, fileName);
   try {
-    await src.move(dest, { overwrite: true });
+    const dest = new File(Paths.cache, fileName);
+    await new File(uri).move(dest, { overwrite: true });
+    return dest.uri;
   } catch {
     // A rename failure is cosmetic — the PDF still exists at the source URI.
-    // Fall through and share the original so the user does not lose the doc.
-    await Sharing.shareAsync(uri, {
-      mimeType: "application/pdf",
-      UTI: "com.adobe.pdf",
-      dialogTitle: t("mobile.customers.statementShareTitle", { name: displayName }),
-    });
-    return;
+    return uri;
   }
-  await Sharing.shareAsync(dest.uri, {
-    mimeType: "application/pdf",
-    UTI: "com.adobe.pdf",
-    dialogTitle: t("mobile.customers.statementShareTitle", { name: displayName }),
-  });
 }
 
 /**
