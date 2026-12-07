@@ -52,6 +52,11 @@ export function AdminsClient({ currentAdminId }: { currentAdminId: string }) {
   const [tempPasswordInfo, setTempPasswordInfo] = useState<
     { email: string; password: string } | null
   >(null);
+  // After a create / password reset, the admin needs BOTH the temporary
+  // password and a two-factor setup code (M-7). Without the code the new
+  // admin is stuck on the setup wall, so it is issued as soon as the
+  // password window is closed — no hunting for the row button.
+  const [pendingCodeFor, setPendingCodeFor] = useState<{ id: string; email: string } | null>(null);
   const [issuedCode, setIssuedCode] = useState<
     { email: string; code: string; expiresAt: string } | null
   >(null);
@@ -132,13 +137,14 @@ export function AdminsClient({ currentAdminId }: { currentAdminId: string }) {
     }
     const json = (await res.json()) as { tempPassword: string };
     setTempPasswordInfo({ email: row.email, password: json.tempPassword });
+    setPendingCodeFor({ id: row.id, email: row.email });
     setToast({ type: "success", message: t.toast.passwordReset });
     await load();
     return true;
   };
 
   // M-7 — one-time MFA setup code for an admin without an authenticator.
-  const onIssueMfaCode = async (row: AdminRow) => {
+  const onIssueMfaCode = async (row: Pick<AdminRow, "id" | "email">) => {
     const res = await fetch(`/api/admin/admins/${row.id}/mfa-enrollment-code`, { method: "POST" });
     const j = (await res.json().catch(() => ({}))) as { code?: string; expiresAt?: string; error?: string };
     if (!res.ok || !j.code || !j.expiresAt) {
@@ -300,9 +306,10 @@ export function AdminsClient({ currentAdminId }: { currentAdminId: string }) {
         isOpen={addOpen}
         t={t}
         onClose={() => setAddOpen(false)}
-        onSuccess={async ({ email, tempPassword }) => {
+        onSuccess={async ({ id, email, tempPassword }) => {
           setAddOpen(false);
           setTempPasswordInfo({ email, password: tempPassword });
+          if (id) setPendingCodeFor({ id, email });
           setToast({ type: "success", message: t.toast.added });
           await load();
         }}
@@ -379,7 +386,14 @@ export function AdminsClient({ currentAdminId }: { currentAdminId: string }) {
       <TempPasswordModal
         info={tempPasswordInfo}
         t={t}
-        onClose={() => setTempPasswordInfo(null)}
+        onClose={() => {
+          setTempPasswordInfo(null);
+          if (pendingCodeFor) {
+            const target = pendingCodeFor;
+            setPendingCodeFor(null);
+            void onIssueMfaCode(target);
+          }
+        }}
       />
 
       <MfaCodeModal
@@ -435,7 +449,7 @@ function AddAdminModal({
   isOpen: boolean;
   t: AdminMgmtT;
   onClose: () => void;
-  onSuccess: (r: { email: string; tempPassword: string }) => void;
+  onSuccess: (r: { id?: string; email: string; tempPassword: string }) => void;
   onError: (code: string | undefined, body?: unknown) => void;
 }) {
   const dict = useDictionary();
@@ -470,8 +484,8 @@ function AddAdminModal({
         onError(j.error, j);
         return;
       }
-      const json = (await res.json()) as { tempPassword: string };
-      onSuccess({ email: email.trim().toLowerCase(), tempPassword: json.tempPassword });
+      const json = (await res.json()) as { id?: string; tempPassword: string };
+      onSuccess({ id: json.id, email: email.trim().toLowerCase(), tempPassword: json.tempPassword });
       setEmail("");
       setDisplayName("");
       setRole("ops_admin");
