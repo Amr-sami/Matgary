@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -8,8 +7,6 @@ import {
 } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
-import * as Notifications from "expo-notifications";
-import { SALE_ALERT_CHANNEL, SALE_ALERT_EVENT, SALE_ALERT_SOUND } from "@/lib/sale-alerts";
 import { useRouter } from "expo-router";
 import { CheckCircleIcon as CheckCircle } from "phosphor-react-native/src/icons/CheckCircle";
 import { ClockCounterClockwiseIcon as ClockCounterClockwise } from "phosphor-react-native/src/icons/ClockCounterClockwise";
@@ -18,7 +15,7 @@ import { MinusIcon as Minus } from "phosphor-react-native/src/icons/Minus";
 import { PlusIcon as Plus } from "phosphor-react-native/src/icons/Plus";
 import { TrashIcon as Trash } from "phosphor-react-native/src/icons/Trash";
 import { WarningCircleIcon as WarningCircle } from "phosphor-react-native/src/icons/WarningCircle";
-import { ApiError, catalog, type notifications, sales as salesApi } from "@matgary/api-client";
+import { ApiError, catalog, sales as salesApi } from "@matgary/api-client";
 import { calcLineDiscount } from "@matgary/domain";
 
 import { api } from "@/api/client";
@@ -166,8 +163,6 @@ export default function SalesScreen() {
   const canRestock = permissions == null || permissions.includes("manage_inventory");
   // Read once (not reactive) so the dev-only local notification below can
   // compose seller + branch into the body without re-rendering onSuccess.
-  const meUserName = useSession((s) => s.me?.user.name ?? null);
-  const meBranchName = useSession((s) => s.me?.branch.name ?? null);
 
   // The outbox handler must exist before a drain looks at a queued sale.
   useEffect(() => {
@@ -502,49 +497,9 @@ export default function SalesScreen() {
       cart.reset();
       setQuery("");
 
-      // The cha-ching on THE PHONE THAT MADE THE SALE. The server's push
-      // skips the recording device (X-Alert-Origin) so it never rings twice,
-      // which left a one-phone shop with no sound at all — so this device
-      // rings locally, instantly and even offline. Mirrors the server's copy.
-      // Respects the user's `sale.alert` switch (Settings → Notifications)
-      // when the preferences are cached; on by default otherwise.
-      const salePref = qc
-        .getQueryData<notifications.NotificationPreferences>(["notification-preferences"])
-        ?.preferences.find((p) => p.eventType === SALE_ALERT_EVENT);
-      if (salePref?.push !== false) {
-        const r = sale.result;
-        const seller = meUserName?.trim().split(/\s+/)[0] ?? null;
-        const firstProduct = r.lines[0]?.productName ?? null;
-        const extras = Math.max(0, r.lines.length - 1);
-        const productPhrase = firstProduct
-          ? extras > 0 ? `${firstProduct} +${extras} أخرى` : firstProduct
-          : null;
-        const branch = meBranchName
-          ? /فرع/.test(meBranchName) ? meBranchName : `فرع ${meBranchName}`
-          : null;
-        const total = Math.round(r.total).toLocaleString("en-US");
-        const body = [
-          productPhrase,
-          seller && `سجّلها ${seller}`,
-          branch,
-        ].filter(Boolean).join(" · ");
-        void Notifications.scheduleNotificationAsync({
-          content: {
-            title: `بيع جديد · ${total} ج.م`,
-            body,
-            sound: SALE_ALERT_SOUND,
-            data: {
-              type: "sale_alert",
-              route: `/sales/${r.saleIds[0]}`,
-              id: r.saleIds[0],
-            },
-          },
-          // Android 8+ plays the CHANNEL's sound, not content.sound: without
-          // the "sales" channel this landed on "default" and rang the system
-          // tone instead of cha_ching. iOS plays content.sound immediately.
-          trigger: Platform.OS === "android" ? { channelId: SALE_ALERT_CHANNEL } : null,
-        }).catch(() => {});
-      }
+      // No local chime here: the server's sale.alert push already reaches the
+      // recording device too (v2, 2026-10-25), so ringing locally as well made
+      // the selling phone ring twice for one sale.
 
       // Queued (not booked): subtract the rung units from the cached catalogue
       // NOW (localDelta, §6.5) so the next chip tap — and the cart's stock cap —
