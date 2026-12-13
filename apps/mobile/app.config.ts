@@ -231,7 +231,7 @@ const config: ExpoConfig = {
     // present so `expo prebuild` keeps working on a machine without it.
     ...(GOOGLE_SERVICES_JSON ? { googleServicesFile: GOOGLE_SERVICES_JSON } : {}),
     adaptiveIcon: {
-      backgroundColor: "#FFFFFF",
+      backgroundColor: "#1203E3",
       foregroundImage: "./assets/images/android-icon-foreground.png",
       backgroundImage: "./assets/images/android-icon-background.png",
       monochromeImage: "./assets/images/android-icon-monochrome.png",
@@ -285,9 +285,9 @@ const config: ExpoConfig = {
         // opaque RGB and would render as a solid white square on every device;
         // the monochrome adaptive-icon layer already is the transparent mark.
         icon: "./assets/images/android-icon-monochrome.png",
-        // Circle behind the white mark in the shade = the app icon's red, so a
-        // Storo notification looks like the launcher icon (white S on red).
-        color: "#F90201",
+        // Circle behind the white mark in the shade = the app icon's blue, so a
+        // Storo notification looks like the launcher icon (white S on blue).
+        color: "#1203E3",
         defaultChannel: "default",
         // Sound assets bundled into native. Each entry is copied into the iOS
         // bundle and Android res/raw at prebuild — a NATIVE change, so the dev
