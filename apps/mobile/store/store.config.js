@@ -28,7 +28,7 @@ function env(name, fallback) {
 module.exports = {
   configVersion: 0,
   apple: {
-    version: "1.0.0",
+    version: "1.0.2",
     copyright: "2026 TheStoro",
     categories: [
       "BUSINESS",
@@ -58,7 +58,7 @@ module.exports = {
         "privacyPolicyUrl": "https://thestoro.com/ar/privacy"
       },
       "en-US": {
-        "title": "Storo",
+        "title": "TheStoro",
         "subtitle": "Register, stock & customers",
         "promoText": "A fast register that works offline, live stock levels, and Bluetooth receipts.",
         "description": "TheStoro is the point-of-sale system that runs your shop from your phone — supermarket, clothing store, pharmacy, café or wholesale stockroom — and stays in sync with the web dashboard at thestoro.com in real time.\n\nREGISTER\n• Scan barcodes with the phone camera; items drop straight into the cart.\n• Line and receipt discounts, multiple payment methods.\n• Print receipts on a Bluetooth thermal printer, or share them as an image/PDF over WhatsApp.\n• Works offline: sales are recorded locally and upload themselves the moment the connection returns.\n\nINVENTORY\n• Live stock per product and per branch, with low-stock alerts.\n• Add a product with barcode, photo and price in seconds.\n• Quick counts, branch transfers, and returns that adjust stock automatically.\n\nPURCHASES & SUPPLIERS\n• Record purchase invoices against a supplier and track what you owe.\n\nCUSTOMERS\n• A profile per customer with phone number, purchase history and balance.\n• Message customers on WhatsApp straight from their profile.\n\nEXPENSES & REPORTS\n• Log the day's expenses; see net sales, profit and best-sellers at a glance.\n• A daily summary arrives as a push notification.\n\nTEAM\n• Staff accounts with per-person permissions.\n• Check-in/check-out from within the shop's radius, leave requests, daily tasks.\n\nSECURITY\n• Lock the app with Face ID / Touch ID.\n• Your data is encrypted and synced with your web account — a lost phone is not lost data.\n\nTheStoro is Arabic-first by design: true right-to-left layout, Egyptian pound formatting, and every screen in your language. Also available in English.\n\nA TheStoro account is required. Open the app and register your shop in a minute, or sign in with your existing web account.\n\nSupport: support@thestoro.com — thestoro.com/en/help",
@@ -97,11 +97,20 @@ module.exports = {
       "gambling": false,
       "unrestrictedWebAccess": false,
       "kidsAgeBand": null,
+      "ageRatingOverride": "NONE",
+      "koreaAgeRatingOverride": "NONE",
+      "advertising": false,
+      "ageAssurance": false,
+      "gunsOrOtherWeapons": "NONE",
+      "healthOrWellnessTopics": false,
+      "messagingAndChat": false,
+      "parentalControls": false,
+      "userGeneratedContent": false,
       "seventeenPlus": false
     },
     release: {
-      "automaticRelease": false,
-      "phasedRelease": true
+      "automaticRelease": true,
+      "phasedRelease": false
     },
     // App Review contact + demo login (a seeded demo-tenant OWNER). Filled from
     // the environment — see the header.
