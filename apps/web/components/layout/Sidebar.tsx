@@ -232,7 +232,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
             className="inline-flex items-center justify-center w-9 h-9"
           >
             <img
-              src="/logothestoro.png"
+              src="/logothestoro.png?v=2"
               alt="TheStoro"
               className="w-9 h-9 object-contain"
               draggable={false}

@@ -101,7 +101,7 @@ export function ItShell({
 
           <div className={cn("mb-3 flex", collapsed ? "flex-col items-center gap-2 px-0" : "items-start gap-2 ps-4 pe-2")}>
             {collapsed ? (
-              <img src="/logothestoro.png" alt="TheStoro" className="w-9 h-9 object-contain" draggable={false} />
+              <img src="/logothestoro.png?v=2" alt="TheStoro" className="w-9 h-9 object-contain" draggable={false} />
             ) : (
               <div className="min-w-0 flex-1">
                 <h2 className="font-display font-extrabold text-text-primary text-lg truncate leading-tight tracking-tight">
@@ -203,7 +203,7 @@ export function ItShell({
         <header className="sticky top-[env(safe-area-inset-top)] z-30 bg-bg-main/80 backdrop-blur-md border-b border-border">
           <div className="flex items-center justify-between px-4 py-4 md:px-6">
             <div className="flex items-center gap-3 min-w-0">
-              <img src="/logothestoro.png" alt="" aria-hidden className="lg:hidden w-7 h-7 object-contain" />
+              <img src="/logothestoro.png?v=2" alt="" aria-hidden className="lg:hidden w-7 h-7 object-contain" />
               <h1 className="text-xl font-semibold truncate">{title}</h1>
             </div>
             <div className="flex items-center gap-3">

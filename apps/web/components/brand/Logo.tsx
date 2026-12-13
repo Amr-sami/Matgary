@@ -11,8 +11,8 @@ interface LogoProps {
 }
 
 const LOGO_SRC: Record<"ar" | "en", { src: string; alt: string }> = {
-  en: { src: "/thestorologoenglish.png", alt: "TheStoro" },
-  ar: { src: "/storoarabic.png", alt: "ستورو" },
+  en: { src: "/thestorologoenglish.png?v=2", alt: "TheStoro" },
+  ar: { src: "/storoarabic.png?v=2", alt: "ستورو" },
 };
 
 // PNG is 1080×1080 with the wordmark centered horizontally and a lot of

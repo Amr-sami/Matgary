@@ -106,7 +106,7 @@ export default async function RootLayout({
               components/brand/Logo.tsx visually. */}
           <div className="app-splash__brand">
             <img
-              src={locale === "en" ? "/thestorologoenglish.png" : "/storoarabic.png"}
+              src={locale === "en" ? "/thestorologoenglish.png?v=2" : "/storoarabic.png?v=2"}
               alt={locale === "en" ? "TheStoro" : "ذا ستورو"}
               className="app-splash__png"
             />
