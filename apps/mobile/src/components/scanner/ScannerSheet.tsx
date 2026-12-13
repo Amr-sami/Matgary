@@ -13,16 +13,18 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAudioPlayer, setAudioModeAsync } from "expo-audio";
 import {
+  Camera,
   CameraView,
-  useCameraPermissions,
   type BarcodeScanningResult,
   type BarcodeType,
+  type PermissionResponse,
 } from "expo-camera";
 import * as Haptics from "expo-haptics";
 import { StatusBar } from "expo-status-bar";
 import { XIcon as X } from "phosphor-react-native/src/icons/X";
 
 import { Button } from "@/components/ui/Button";
+import { describePermissionError, getOrRequestPermission, withPermissionTimeout } from "@/lib/permission-probe";
 import { useSheetPresence } from "@/components/ui/Sheet";
 import { isRTL, t } from "@/i18n";
 import { clearMark, mark, measure } from "@/observability/perf";
@@ -137,7 +139,40 @@ export function ScannerSheet({
   notFound = null,
 }: ScannerSheetProps) {
   const insets = useSafeAreaInsets();
-  const [permission, requestPermission] = useCameraPermissions();
+  // Not useCameraPermissions(): when the native check rejects, that hook stays
+  // null forever and the sheet spun on "جارٍ فتح الكاميرا…" (iOS build 5).
+  // The check is bounded, asks the OS prompt right away on first use, and a
+  // failure is shown (permError) instead of an endless spinner.
+  const [permission, setPermission] = useState<PermissionResponse | null>(null);
+  const [permError, setPermError] = useState<string | null>(null);
+  const requestPermission = useCallback(async () => {
+    try {
+      const r = await withPermissionTimeout(Camera.requestCameraPermissionsAsync(), 120_000);
+      setPermission(r);
+      setPermError(null);
+    } catch (err) {
+      setPermError(describePermissionError(err));
+    }
+  }, []);
+  useEffect(() => {
+    if (!visible) return;
+    let cancelled = false;
+    getOrRequestPermission(
+      () => Camera.getCameraPermissionsAsync(),
+      () => Camera.requestCameraPermissionsAsync(),
+    )
+      .then((r) => {
+        if (cancelled) return;
+        setPermission(r);
+        setPermError(null);
+      })
+      .catch((err) => {
+        if (!cancelled) setPermError(describePermissionError(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible]);
   // Preloaded "Tink" beep — played on every accepted scan. useAudioPlayer
   // keeps one player instance across renders; seekTo(0)+play() in accept()
   // lets rapid consecutive scans each fire the full sound.
@@ -360,7 +395,20 @@ export function ScannerSheet({
             <Frame />
           ) : (
             <View style={styles.state}>
-              {permission === null || (granted && available === null) ? (
+              {permError && !granted ? (
+                <>
+                  <Text style={styles.stateText}>{t("app.ui.scanner.genericError")}</Text>
+                  <Text style={styles.stateText} selectable>
+                    {permError}
+                  </Text>
+                  <Button label={t("app.ui.scanner.scanButton")} onPress={() => void requestPermission()} />
+                  <Button
+                    label={t("app.shell.secondary.settings")}
+                    variant="ghost"
+                    onPress={() => void Linking.openSettings()}
+                  />
+                </>
+              ) : permission === null || (granted && available === null) ? (
                 <>
                   <ActivityIndicator color={colors.bg} />
                   <Text style={styles.stateText}>{t("app.ui.scanner.loading")}</Text>

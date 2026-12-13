@@ -43,6 +43,7 @@ import { XIcon as X } from "phosphor-react-native/src/icons/X";
 import { ApiError, ai } from "@matgary/api-client";
 
 import { api } from "@/api/client";
+import { describePermissionError, getOrRequestPermission } from "@/lib/permission-probe";
 import { getLocale, t } from "@/i18n";
 import { colors, fonts, radius, spacing, MIN_TOUCH } from "@/theme/tokens";
 import { RTL_TEXT } from "@/theme/rtl";
@@ -211,9 +212,17 @@ export function VoiceRecorder({ disabled, onTranscript }: Props) {
 
     // 1. Permission gate. requestRecordingPermissionsAsync is idempotent —
     //    returns the current status without prompting if already decided.
-    let status = await AudioModule.getRecordingPermissionsAsync();
-    if (status.status === "undetermined") {
-      status = await requestRecordingPermissionsAsync();
+    //    Bounded and caught: a rejected or hanging native check used to end
+    //    this handler silently, so the mic button "did nothing" (iOS build 5).
+    let status;
+    try {
+      status = await getOrRequestPermission(
+        () => AudioModule.getRecordingPermissionsAsync(),
+        () => requestRecordingPermissionsAsync(),
+      );
+    } catch (err) {
+      setErrorMsg(`${t("mobile.voice.errorGeneric")} (${describePermissionError(err)})`);
+      return;
     }
     if (!status.granted) {
       openPermissionAlert();
