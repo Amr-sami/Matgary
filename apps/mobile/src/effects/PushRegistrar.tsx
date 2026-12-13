@@ -3,6 +3,7 @@ import { AppState, Platform } from "react-native";
 import { useRouter } from "expo-router";
 import { focusManager, useQueryClient } from "@tanstack/react-query";
 import * as Notifications from "expo-notifications";
+import { shouldRemintForDeviceToken } from "@/lib/push-token-gate";
 import * as Device from "expo-device";
 import Constants from "expo-constants";
 import { createMMKV } from "react-native-mmkv";
@@ -171,8 +172,38 @@ async function postTokenOnce(token: string, userId: string): Promise<void> {
   }
 }
 
-/** Mint an Expo push token and hand it to the server. */
-async function mintAndPost(userId: string): Promise<void> {
+/**
+ * The last APNs/FCM device token this process minted from. iOS calls
+ * didRegisterForRemoteNotifications on EVERY registerForRemoteNotifications(),
+ * and expo-notifications forwards each call to addPushTokenListener — so a
+ * listener that simply re-minted (getExpoPushTokenAsync re-registers with
+ * APNs) fed itself forever on a real iPhone. That loop kept expo's shared
+ * native AsyncFunction queue saturated (keychain reads, provisioning-profile
+ * parses, the exp.host fetch), starving every other native call — camera and
+ * microphone permission checks timed out — and the churn eventually got the
+ * app killed. Android's listener only fires on a real FCM rotation, and the
+ * simulator skips registration (Device.isDevice), which is why only TestFlight
+ * iPhones saw it.
+ */
+let lastDeviceToken: string | null = null;
+let minting: Promise<void> | null = null;
+let mintingFor: string | null = null;
+
+/** Mint an Expo push token and hand it to the server. Single-flight. */
+function mintAndPost(userId: string, known?: Notifications.DevicePushToken): Promise<void> {
+  if (minting && mintingFor === userId) return minting;
+  const p = mintAndPostOnce(userId, known).finally(() => {
+    if (minting === p) {
+      minting = null;
+      mintingFor = null;
+    }
+  });
+  minting = p;
+  mintingFor = userId;
+  return p;
+}
+
+async function mintAndPostOnce(userId: string, known?: Notifications.DevicePushToken): Promise<void> {
   const push = usePush.getState();
   const projectId: string | undefined =
     Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId ?? undefined;
@@ -186,7 +217,11 @@ async function mintAndPost(userId: string): Promise<void> {
     return;
   }
   try {
-    const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
+    // Fetch the device token ourselves (one APNs registration) and pass it in,
+    // so getExpoPushTokenAsync does not register a second time.
+    const devicePushToken = known ?? (await Notifications.getDevicePushTokenAsync());
+    lastDeviceToken = String(devicePushToken.data);
+    const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId, devicePushToken });
     if (!stillSignedInAs(userId)) return;
     push.set({ status: "granted", token, error: null });
     await postToken(token, userId);
@@ -378,8 +413,9 @@ export function PushRegistrar() {
   // Expo rotates device tokens; re-mint the Expo token and re-POST.
   useEffect(() => {
     if (status !== "signedIn" || !userId || !Device.isDevice) return;
-    const sub = Notifications.addPushTokenListener(() => {
-      void mintAndPost(userId);
+    const sub = Notifications.addPushTokenListener((device) => {
+      if (!shouldRemintForDeviceToken(String(device.data), lastDeviceToken, minting !== null)) return;
+      void mintAndPost(userId, device);
     });
     return () => sub.remove();
   }, [status, userId]);
