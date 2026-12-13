@@ -95,6 +95,21 @@ export class ApiClient {
    */
   private refreshInFlight: Promise<AuthTokens> | null = null;
 
+  /**
+   * The newest tokens this client minted or adopted, kept in memory.
+   *
+   * The in-flight dedupe alone left a window: request B reads the (old) tokens
+   * from storage — a keychain read on iOS takes long enough to matter — while
+   * request A's refresh is running; A finishes and clears `refreshInFlight`;
+   * B then starts a SECOND refresh with the refresh token A just rotated. The
+   * server reads that as theft (TOKEN_REUSE_DETECTED) and ends the session:
+   * the "انتهت جلستك" sign-out iPhone users hit after the app sat idle. A
+   * caller holding an already-rotated refresh token now gets these instead.
+   */
+  private latest: AuthTokens | null = null;
+  /** Refresh tokens this client has already presented (and so burnt). */
+  private spent = new Set<string>();
+
   constructor(opts: ApiClientOptions) {
     this.baseUrl = opts.baseUrl.replace(/\/+$/, "");
     this.store = opts.tokens;
@@ -137,11 +152,13 @@ export class ApiClient {
 
   /** Persist tokens minted by a login. Called by the auth endpoints module. */
   async adoptTokens(accessToken: string, refreshToken: string, expiresIn: number) {
-    await this.store.set({
+    const next: AuthTokens = {
       accessToken,
       refreshToken,
       expiresAt: Date.now() + expiresIn * 1000,
-    });
+    };
+    this.latest = next;
+    await this.store.set(next);
   }
 
   async currentTokens(): Promise<AuthTokens | null> {
@@ -164,6 +181,7 @@ export class ApiClient {
   }
 
   async clearTokens(): Promise<void> {
+    this.latest = null;
     await this.store.clear();
   }
 
@@ -186,6 +204,14 @@ export class ApiClient {
 
   private async refresh(current: AuthTokens): Promise<AuthTokens> {
     if (this.refreshInFlight) return this.refreshInFlight;
+    // Already rotated by a refresh that finished after this caller read
+    // storage: presenting `current.refreshToken` again would be a reuse kill.
+    // Synchronous on purpose — no await between this check and claiming
+    // `refreshInFlight`, so two callers cannot both pass it.
+    if (this.latest && this.spent.has(current.refreshToken)) {
+      return this.latest;
+    }
+    this.spent.add(current.refreshToken);
 
     this.refreshInFlight = (async () => {
       // The refresh route reads the OLD access token to compare token_version
@@ -216,6 +242,7 @@ export class ApiClient {
         refreshToken: data.refreshToken,
         expiresAt: Date.now() + data.expiresIn * 1000,
       };
+      this.latest = next;
       await this.store.set(next);
       return next;
     })();
@@ -229,6 +256,7 @@ export class ApiClient {
 
   /** Always throws. Clears storage and notifies the app exactly once. */
   private async killSession(code: string | null, status: number): Promise<never> {
+    this.latest = null;
     await this.store.clear();
     const error = new ApiError({
       kind: "session",

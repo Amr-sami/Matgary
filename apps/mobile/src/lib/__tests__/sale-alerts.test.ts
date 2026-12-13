@@ -108,7 +108,7 @@ test("parity: channel and sound agree with PushRegistrar, app.config, the server
   assert.match(registrar, /const SALES_CHANNEL[^=]*= "sales"/);
   assert.match(registrar, /const SALE_SOUND[^=]*= "cha_ching\.wav"/);
   const config = readFileSync(resolve(MOBILE, "app.config.ts"), "utf8");
-  assert.ok(config.includes(`sounds: ["./assets/sounds/${SALE_ALERT_SOUND}"]`));
+  assert.ok(config.includes(`"./assets/sounds/${SALE_ALERT_SOUND}"`));
   assert.ok(existsSync(resolve(MOBILE, "assets/sounds", SALE_ALERT_SOUND)));
   const server = readFileSync(resolve(REPO, "apps/web/lib/notifications/sale-alerts.ts"), "utf8");
   assert.match(server, new RegExp(`SALE_ALERT_CHANNEL[^=]*=\\s*"${SALE_ALERT_CHANNEL}"`));

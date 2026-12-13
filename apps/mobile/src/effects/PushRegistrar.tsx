@@ -132,7 +132,22 @@ export function forgetRegistration(): void {
 }
 
 /** POST the token unless the server already has it for this user. */
-async function postToken(token: string, userId: string): Promise<void> {
+// One POST per (token, user) at a time. The acknowledged-token check below
+// only knows about requests that already FINISHED, so the token listener, the
+// foreground retry and the sign-in effect firing together each sent their own
+// copy (production logged 14 registrations for one iPhone in 200 ms).
+const posting = new Map<string, Promise<void>>();
+
+function postToken(token: string, userId: string): Promise<void> {
+  const key = `${userId}:${token}`;
+  const running = posting.get(key);
+  if (running) return running;
+  const p = postTokenOnce(token, userId).finally(() => posting.delete(key));
+  posting.set(key, p);
+  return p;
+}
+
+async function postTokenOnce(token: string, userId: string): Promise<void> {
   const push = usePush.getState();
   if (store.getString(KEY_TOKEN) === token && store.getString(KEY_USER) === userId) {
     push.set({ registered: true });
