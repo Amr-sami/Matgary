@@ -146,7 +146,9 @@ export const DEFAULT_EVENT_PREFERENCE: Record<
     "sale.alert": { inApp: false, email: false, digestMode: "instant" },
     // Purchases are low-volume + operationally important — instant email.
     "purchase.received": { inApp: true, email: true, digestMode: "instant" },
-    "inventory.low_stock": { inApp: true, email: true, digestMode: "instant" },
+    // No email: the daily report already lists what is running low, so a
+    // separate email per product was inbox noise. Bell + push stay instant.
+    "inventory.low_stock": { inApp: true, email: false, digestMode: "instant" },
     "payment.deferred_settled": {
       inApp: true,
       email: true,

@@ -55,11 +55,13 @@ export async function POST(req: NextRequest) {
       try {
         const date = await localDate(t.tz);
         if (!date) continue;
-        // Period boundary for dedupe: midnight local, best-approximated as
-        // UTC start-of-day of the same `YYYY-MM-DD`. A tiny window of
-        // overlap at the TZ boundary is acceptable (we'd rather over-dedupe
-        // than double-buzz the owner).
-        const since = new Date(`${date}T00:00:00.000Z`);
+        // The link already carries the local date, so it alone makes the
+        // bucket "one per product per local day". `since` only bounds the
+        // scan. It used to be `${date}T00:00Z`, which for any zone east of
+        // UTC starts AFTER local midnight: Cairo's first run of the day
+        // (22:00Z) fell before it, so 23:00Z and 00:00Z re-sent the same alert
+        // every hour. 48 h covers every offset (UTC−12…+14).
+        const since = new Date(Date.now() - 48 * 60 * 60 * 1000);
 
         const owners = await listOwnerUserIds(t.id);
         if (owners.length === 0) continue;
