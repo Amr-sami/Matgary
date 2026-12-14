@@ -138,30 +138,33 @@ export const DEFAULT_EVENT_PREFERENCE: Record<
   Record<NotificationEventType, EventPreference>
 > = {
   owner: {
-    // Sales are the highest-volume event. In-app real-time, email as a
-    // once-a-day digest so a busy store doesn't flood the owner's inbox.
-    "sale.created": { inApp: true, email: true, digestMode: "digest" },
+    // Email policy (owner, 2026-12): the inbox gets only the scheduled reports
+    // (daily / weekly / monthly — lib/reports/send-report.ts) and inventory-
+    // count results (lib/reports/send-count-result.ts). Every event below is
+    // bell + push only by default; the owner can still opt an event into
+    // email from settings/notifications.
+    //
+    // Sales are the highest-volume event: in-app real-time, digest mode.
+    "sale.created": { inApp: true, email: false, digestMode: "digest" },
     // Push-only (the switch is notification_preferences.push, default ON —
     // DEFAULT_PUSH in lib/repo/notifications.ts). Never a bell row or email.
     "sale.alert": { inApp: false, email: false, digestMode: "instant" },
-    // Purchases are low-volume + operationally important — instant email.
-    "purchase.received": { inApp: true, email: true, digestMode: "instant" },
+    "purchase.received": { inApp: true, email: false, digestMode: "instant" },
     // No email: the daily report already lists what is running low, so a
     // separate email per product was inbox noise. Bell + push stay instant.
     "inventory.low_stock": { inApp: true, email: false, digestMode: "instant" },
     "payment.deferred_settled": {
       inApp: true,
-      email: true,
+      email: false,
       digestMode: "instant",
     },
-    "leave.requested": { inApp: true, email: true, digestMode: "instant" },
-    // Collections (13 §4.2 + D13-2): in-app on for all five; email off except
-    // `source_silent` (rare, and it means money is no longer being checked).
+    "leave.requested": { inApp: true, email: false, digestMode: "instant" },
+    // Collections (13 §4.2 + D13-2): in-app on for all five, no email.
     // `pending` is digest mode, so it never buzzes the phone per sale.
     "collection.pending": { inApp: true, email: false, digestMode: "digest" },
     "collection.stale": { inApp: true, email: false, digestMode: "instant" },
     "collection.unmatched_credit": { inApp: true, email: false, digestMode: "instant" },
-    "collection.source_silent": { inApp: true, email: true, digestMode: "instant" },
+    "collection.source_silent": { inApp: true, email: false, digestMode: "instant" },
     "collection.limit_warning": { inApp: true, email: false, digestMode: "instant" },
     // Scheduled roll-ups: push + bell row, no email (the daily digest already
     // mails). Instant so the owner sees them Monday / 1st of month morning.

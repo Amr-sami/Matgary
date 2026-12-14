@@ -24,8 +24,8 @@ import { MIN_TOUCH, colors, fonts, spacing } from "@/theme/tokens";
  * Welcome card → one popup per icon (bottom tabs, then the AI shortcut and
  * the bell) → "All set." The screen dims except a hole over the real icon,
  * ringed white + accent, with a thin line to the card. Every step can be
- * skipped; "Later" closes it without marking it seen, so it comes back on the
- * next visit to Home. Finishing or skipping marks it seen for this user.
+ * skipped. It is marked seen as soon as it auto-opens, so "Later" does not
+ * bring it back: it shows once per user on this device.
  *
  * Mounted by the Home screen; More → "Replay the app guide" calls open().
  *
@@ -50,7 +50,13 @@ export function FirstVisitGuide({ onStart }: { onStart?: () => void } = {}) {
     if (!userId || me?.onboardingComplete === false) return;
     if (!hasSeenGuide(userId) && useGuide.getState().phase === "idle") {
       // Let Home and the bottom bar lay out before measuring anything.
-      const id = setTimeout(() => setPhase("intro"), 700);
+      // Marked seen the moment it opens: it auto-shows once per user on this
+      // device, whatever they tap ("Later", killing the app, signing out and
+      // back in). More → "Replay the app guide" still opens it on demand.
+      const id = setTimeout(() => {
+        markGuideSeen(userId);
+        setPhase("intro");
+      }, 700);
       return () => clearTimeout(id);
     }
   }, [userId, me?.onboardingComplete, setPhase]);

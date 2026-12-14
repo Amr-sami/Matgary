@@ -175,7 +175,7 @@ describe("collection fanout recipients (13 §4.4)", () => {
     expect(notifyMock).not.toHaveBeenCalled();
   });
 
-  it("source_silent with no branch → the owner + D (manage_collection_accounts); email to the owner only", async () => {
+  it("source_silent with no branch → the owner + D (manage_collection_accounts); no email by default", async () => {
     await fanoutEvent(tenantId, null, "collection.source_silent", {
       deviceId: randomUUID(),
       deviceLabel: "Owner iPhone",
@@ -190,11 +190,9 @@ describe("collection fanout recipients (13 §4.4)", () => {
     expect(pushedTo()).toEqual(["D", "owner"]);
     // The server's mobile route override points the push at the devices screen.
     expect(notifyMock.mock.calls[0]![2].data.route).toBe("/settings/collections/devices");
-    // D13-2: owners get the email by default, staff never.
-    expect(mailMock).toHaveBeenCalledTimes(1);
-    const mail = mailMock.mock.calls[0]![0] as { to: string; subject: string };
-    expect(mail.to).toBe(`fanout-owner-${tag}@test.local`);
-    expect(mail.subject).toContain(`Fanout Shop ${tag}`);
+    // Email policy 2026-12: only reports and count results are mailed by
+    // default; events are bell + push (the owner can opt in per event).
+    expect(mailMock).not.toHaveBeenCalled();
   });
 
   it("limit_warning → the owner + D, in-app only (push off by default), producer link kept", async () => {
@@ -295,7 +293,7 @@ describe("preferences GET visibility (D13-8)", () => {
     expect(byEvent["collection.pending"]).toMatchObject({ inApp: true, push: false, email: false, digestMode: "digest", isDefault: true });
     expect(byEvent["collection.stale"]).toMatchObject({ inApp: true, push: true, digestMode: "instant" });
     expect(byEvent["collection.limit_warning"]).toMatchObject({ inApp: true, push: false, digestMode: "instant" });
-    expect(byEvent["collection.source_silent"]).toMatchObject({ push: true, email: true });
+    expect(byEvent["collection.source_silent"]).toMatchObject({ push: true, email: false });
   });
 
   it("sale.alert (doc 16 §7): hidden without view_sales, default push ON, push-only rows", async () => {

@@ -145,12 +145,12 @@ describe("collection defaults (03 §B.6 + D13-2)", () => {
     for (const e of LEGACY_EVENTS) expect(EVENT_RECIPIENT_PERMISSION[e]).toBeUndefined();
   });
 
-  it("owner: in-app on; push on for stale/unmatched/silent only; email only for silent; pending is digest", () => {
+  it("owner: in-app on; push on for stale/unmatched/silent only; no email; pending is digest", () => {
     const o = DEFAULT_EVENT_PREFERENCE.owner;
     expect(o["collection.pending"]).toEqual({ inApp: true, email: false, digestMode: "digest" });
     expect(o["collection.stale"]).toEqual({ inApp: true, email: false, digestMode: "instant" });
     expect(o["collection.unmatched_credit"]).toEqual({ inApp: true, email: false, digestMode: "instant" });
-    expect(o["collection.source_silent"]).toEqual({ inApp: true, email: true, digestMode: "instant" });
+    expect(o["collection.source_silent"]).toEqual({ inApp: true, email: false, digestMode: "instant" });
     expect(o["collection.limit_warning"]).toEqual({ inApp: true, email: false, digestMode: "instant" });
     expect(COLLECTION_EVENTS.map((e) => DEFAULT_PUSH.owner[e])).toEqual([false, true, true, true, false]);
   });
