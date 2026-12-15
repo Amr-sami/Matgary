@@ -356,13 +356,25 @@ export default function AttendanceScreen() {
         if (!fix) throw new Error("noFix");
       }
       if (fix.mocked) throw new Error("mocked");
-      return attendance.selfCheck(api, {
-        type: nextType,
-        source,
-        latitude: fix.latitude,
-        longitude: fix.longitude,
-        accuracyM: toAccuracyM(fix.accuracy),
-      });
+      try {
+        return await attendance.selfCheck(api, {
+          type: nextType,
+          source,
+          latitude: fix.latitude,
+          longitude: fix.longitude,
+          accuracyM: toAccuracyM(fix.accuracy),
+        });
+      } catch (err) {
+        // 409 on the location path = the store has no saved location yet
+        // (staff cannot read the list, so the screen could not know). A
+        // member allowed to self-record still gets in: record it manually.
+        // A genuine check-out state error 409s again on the manual path
+        // and is reported as before. Field report 2026-12-15.
+        if (err instanceof ApiError && err.status === 409 && canManual) {
+          return attendance.selfCheck(api, { type: nextType, source: "manual" });
+        }
+        throw err;
+      }
     },
     onSuccess: (event) => {
       // Flip the button at once — the refetch below confirms it.

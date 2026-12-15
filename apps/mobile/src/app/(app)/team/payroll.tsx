@@ -33,6 +33,15 @@ import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing, MIN_TOUCH } from "@/theme/tokens";
 import { payrollWarningText } from "@/lib/payroll-warnings";
 
+/** The role in the store's language (the raw value printed "staff" in Arabic). */
+const roleLabel = (role: string): string =>
+  ({
+    owner: t("mobile.common.owner"),
+    manager: t("features.team.members.manager.role"),
+    staff: t("app.teamAdmin.role.staff"),
+    cashier: t("features.team.members.cashier.role"),
+  })[role] ?? role;
+
 function currentMonthIso(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -128,10 +137,10 @@ export default function PayrollRegisterScreen() {
               <View style={styles.cardRow}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.employee} numberOfLines={1}>
-                    {row.employeeName ?? row.employeeId.slice(0, 8)}
+                    {row.employeeName ?? roleLabel(row.role)}
                   </Text>
                   <Text style={styles.role} numberOfLines={1}>
-                    {row.role}
+                    {roleLabel(row.role)}
                   </Text>
                 </View>
                 <View style={[styles.badge, { backgroundColor: tint.bg }]}>
