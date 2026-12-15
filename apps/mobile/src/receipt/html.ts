@@ -326,9 +326,7 @@ export function buildReceiptHtml(
       `<div class="receipt-thankyou">${rl("thankYou", lang)}</div>` +
       (returnPolicy ? `<div class="receipt-footer" dir="auto" style="${alignCss("returnPolicy")}">${escMultiline(returnPolicy)}</div>` : "") +
       (settings.receiptFooterText ? `<div class="receipt-footer" style="${alignCss("footerText")}">${escMultiline(settings.receiptFooterText)}</div>` : "") +
-      `<div class="receipt-eta-notice">إيصال للأغراض التشغيلية — ليس فاتورة ضريبية إلكترونية معتمدة من ETA.</div>` +
       DIVIDER +
-      (opts.qrDataUri ? `<div class="receipt-qr"><img class="receipt-qr-img" src="${esc(opts.qrDataUri)}" alt=""></div>` : "") +
       `<div class="receipt-barcode-text num">#${esc(code)}</div>`,
   };
 

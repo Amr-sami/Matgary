@@ -101,17 +101,10 @@ export function ReceiptActions({
     const e164 = toE164(customerPhone);
     return e164 ? e164.replace(/^\+/, "") : null;
   }, [customerPhone]);
-  const openWhatsApp = async () => {
-    if (!waDigits) return;
-    const shortCode = sale.invoiceId.slice(-10).toUpperCase();
-    const msg = t("mobile.receipt.whatsappMessage", { code: shortCode });
-    const url = `https://wa.me/${waDigits}?text=${encodeURIComponent(msg)}`;
-    try {
-      await Linking.openURL(url);
-    } catch {
-      setError(t("mobile.receipt.whatsappUnavailable"));
-    }
-  };
+  // The receipt goes to WhatsApp as the PDF itself (owner, 2026-12-15: a
+  // text with the invoice code is useless to the customer). The share sheet
+  // lists WhatsApp; pick the customer's chat there.
+  const openWhatsApp = () => void run("share");
   // `busy` is React state and lags a frame; two taps (or Share + Print in the
   // same frame) both read null. The ref is set synchronously, so only the
   // first one runs — a second shareAsync while the sheet is open rejects on

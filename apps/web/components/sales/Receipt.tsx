@@ -182,22 +182,8 @@ export function Receipt({ sale }: ReceiptProps) {
         {settings.receiptFooterText && (
           <div className="receipt-footer">{settings.receiptFooterText}</div>
         )}
-        {/* ETA disclaimer + QR are always the last lines — they're regulatory
-            and traceability, not part of the customisable layout. */}
-        <div className="receipt-eta-notice">
-          إيصال للأغراض التشغيلية — ليس فاتورة ضريبية إلكترونية معتمدة من ETA.
-        </div>
+        {/* No QR and no ETA line on the receipt (owner decision 2026-12-15). */}
         <div className="receipt-divider">- - - - - - - - - - - - - - - - - - - - - - - - -</div>
-        <div className="receipt-qr">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={qrUrl}
-            alt={`QR ${code}`}
-            width={120}
-            height={120}
-            className="receipt-qr-img"
-          />
-        </div>
         <div className="receipt-barcode-text">#{code}</div>
       </>
     ),

@@ -262,10 +262,6 @@ export function InvoiceReceipt({ invoice }: { invoice: InvoiceReceiptData }) {
           <div className="receipt-footer" style={alignStyle("footerText")}>{settings.receiptFooterText}</div>
         )}
         <div className="receipt-divider">- - - - - - - - - - - - - - - - - - - - - - - - -</div>
-        <div className="receipt-qr">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={qrUrl} alt={`QR ${code}`} width={120} height={120} className="receipt-qr-img" />
-        </div>
         <div className="receipt-barcode-text">#{code}</div>
       </>
     ),

@@ -262,11 +262,9 @@ export async function prepareReceipt(
 ): Promise<PreparedReceipt> {
   const { settings, source, fallback } = loaded ?? (await loadReceiptSettings(qc));
   const logoSrc = receiptLogoUrl(settings, API_BASE_URL);
-  const [logoDataUri, qrDataUri] = await Promise.all([
-    logoSrc ? inlineImage(logoSrc) : Promise.resolve(undefined),
-    inlineImage(qrImageUrl(receiptQrPayload(sale, settings))),
-  ]);
-  const opts = { width, logoDataUri, qrDataUri };
+  // No QR on the receipt (owner decision 2026-12-15).
+  const logoDataUri = logoSrc ? await inlineImage(logoSrc) : undefined;
+  const opts = { width, logoDataUri };
   const html = buildReceiptHtml(sale, settings, opts);
   const page = receiptPageSize(sale, settings, opts);
   return { html, ...page, settings, source, fallback };
