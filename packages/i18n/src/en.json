@@ -2979,12 +2979,12 @@
       },
       "delete": {
         "title": "Delete store permanently",
-        "intro": "Deletes all data (products, sales, staff, logs) after a 30-day grace period. You can cancel during that window.",
+        "intro": "Deletes the store and all its data (products, sales, staff, records) immediately and permanently. This cannot be undone.",
         "scheduledLabel": "Scheduled deletion:",
         "cancelButton": "Cancel deletion",
         "confirmHint": "To confirm, type the store slug as it appears in the login URL:",
         "slugPlaceholder": "my-store",
-        "startButton": "Start deletion (30 days)",
+        "startButton": "Delete store permanently",
         "errors": {
           "slugMismatch": "Store slug doesn't match",
           "forbidden": "Not allowed",
@@ -8687,7 +8687,11 @@
       "historyFailed": "Couldn't load the history",
       "editTitle": "Edit price & low-stock alert",
       "loadFailed": "Couldn't load the product",
-      "checkQtyBeforeRetry": "The change may already be saved — check the quantity above before retrying"
+      "checkQtyBeforeRetry": "The change may already be saved — check the quantity above before retrying",
+      "deleteProduct": "Delete product",
+      "deleteTitle": "Delete this product?",
+      "deleteBody": "It will disappear from inventory and the sales screen. Its past sales stay in your reports.",
+      "deleteFailed": "Couldn't delete the product. Try again."
     },
     "dashboard": {
       "walkInCustomer": "Walk-in customer",
@@ -9226,13 +9230,13 @@
       "points": {
         "ownerStore": "The store, products, sales, customers, staff and reports are deleted.",
         "ownerData": "Every staff login is closed and the data is permanently erased.",
-        "ownerGrace": "Deletion happens after 30 days; you can cancel any time before then.",
+        "ownerGrace": "Deletion happens immediately and cannot be undone. You will be signed out.",
         "staffLogin": "Your account and sign-in are deleted right away.",
         "staffData": "The store's data (like sales you recorded) stays with the store owner."
       },
       "button": "Delete my account",
       "confirmTitle": "Are you sure?",
-      "confirmOwner": "The store and all its data will be permanently deleted after 30 days. You can cancel before then.",
+      "confirmOwner": "The store and all its data will be deleted immediately and permanently. This cannot be undone.",
       "confirmStaff": "Your account will be deleted right away and you won't be able to sign in with it again.",
       "confirmButton": "Yes, delete",
       "cancel": "Cancel",

@@ -60,6 +60,28 @@ export async function executePendingDeletions(now: Date = new Date()): Promise<{
     const scheduledAt = t.scheduledAt;
     if (!scheduledAt) continue;
     if (scheduledAt.getTime() > now.getTime()) continue;
+    await purgeTenant(t.id, t.slug, scheduledAt);
+    dueIds.push(t.id);
+  }
+  return { purged: dueIds.length, ids: dueIds };
+}
+
+/**
+ * Deletes the store right now (owner's call, 2026-12-15: no 30-day grace
+ * from the app or the web). Same gravestone + cascade the daily sweep uses;
+ * the sweep stays for stores scheduled before this change.
+ */
+export async function deleteTenantNow(tenantId: string): Promise<void> {
+  const [t] = await withTenant(tenantId, (tx) =>
+    tx.select({ slug: tenants.slug }).from(tenants).where(eq(tenants.id, tenantId)).limit(1),
+  );
+  if (!t) return;
+  await purgeTenant(tenantId, t.slug, new Date());
+}
+
+async function purgeTenant(tenantId: string, slug: string, scheduledAt: Date): Promise<void> {
+  const t = { id: tenantId, slug };
+  {
     // Grab the owner's email as a snapshot. Multi-owner tenants take the
     // earliest-joined owner (their createdAt isn't tracked on tenant_members
     // — use users.createdAt indirectly via the join order; good enough for v1).
@@ -87,9 +109,7 @@ export async function executePendingDeletions(now: Date = new Date()): Promise<{
     // In the dying tenant's own context (0088): the cascade then runs as the
     // table owner through every tenant-scoped FK.
     await withTenant(t.id, (tx) => tx.delete(tenants).where(eq(tenants.id, t.id)));
-    dueIds.push(t.id);
   }
-  return { purged: dueIds.length, ids: dueIds };
 }
 
 /** Test helper used by the cron route. Keeps the routes themselves

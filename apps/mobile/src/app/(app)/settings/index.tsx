@@ -13,7 +13,6 @@ import { PrinterIcon as Printer } from "phosphor-react-native/src/icons/Printer"
 import { ReceiptIcon as Receipt } from "phosphor-react-native/src/icons/Receipt";
 import { ShieldCheckIcon as ShieldCheck } from "phosphor-react-native/src/icons/ShieldCheck";
 import { SlidersHorizontalIcon as SlidersHorizontal } from "phosphor-react-native/src/icons/SlidersHorizontal";
-import { SquaresFourIcon as SquaresFour } from "phosphor-react-native/src/icons/SquaresFour";
 import { StorefrontIcon as Storefront } from "phosphor-react-native/src/icons/Storefront";
 import { TagIcon as Tag } from "phosphor-react-native/src/icons/Tag";
 
@@ -123,14 +122,6 @@ export default function SettingsScreen() {
       title: t("app.settingsPage.shopInfo.section"),
       hint: t("mobile.settings.storeSub"),
       ownerOnly: true,
-    },
-    {
-      key: "categories",
-      route: "/settings/categories",
-      icon: SquaresFour,
-      title: t("mobile.settings.categories"),
-      hint: t("mobile.settings.categoriesSub"),
-      ownerOnly: false,
     },
     {
       key: "brands",

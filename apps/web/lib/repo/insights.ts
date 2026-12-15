@@ -1,4 +1,4 @@
-import { and, eq, gte, lte, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import { format } from "date-fns";
 import { withTenant } from "@/lib/db";
 import {
@@ -247,6 +247,7 @@ async function computeDashboardStats(
       .where(
         and(
           eq(products.tenantId, tenantId),
+          isNull(products.archivedAt),
           ...(branchId ? [eq(products.branchId, branchId)] : []),
         ),
       );

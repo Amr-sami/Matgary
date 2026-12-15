@@ -212,7 +212,7 @@ async function revalidateMe(cached: MeResponse): Promise<void> {
         status: "signedOut",
         me: null,
         offline: false,
-        signInError: sessionEndedText(error),
+        signInError: null,
       });
       return;
     }
@@ -284,7 +284,7 @@ export const useSession = create<SessionState>((set, get) => ({
       const fatal = error instanceof ApiError && error.fatalToSession;
       if (fatal) {
         applyBranch(null);
-        set({ status: "signedOut", me: null, offline: false, signInError: sessionEndedText(error) });
+        set({ status: "signedOut", me: null, offline: false, signInError: null });
       } else {
         set({ status: "signedOut", me: null, offline: false, signInError: messageFor(error) });
       }
@@ -473,7 +473,7 @@ onSessionLost((error) => {
     status: "signedOut",
     me: null,
     offline: false,
-    signInError: sessionEndedText(error),
+    signInError: null,
     challenge: null,
     twoFactorError: null,
   });

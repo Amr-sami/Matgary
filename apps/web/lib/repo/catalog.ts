@@ -1,6 +1,6 @@
 import { ownsCategory, ownsSupplier } from "./tenant-refs";
 import { DomainError } from "@/lib/errors";
-import { and, eq, asc, desc, inArray, sql, type SQLWrapper } from "drizzle-orm";
+import { and, eq, asc, desc, inArray, isNull, sql, type SQLWrapper } from "drizzle-orm";
 import { db, withTenant } from "@/lib/db";
 import {
   branches,
@@ -11,6 +11,7 @@ import {
   products,
   productAttributeValues,
   productHistory,
+  sales,
   suppliers,
 } from "@/lib/db/schema";
 import { normalizeSku } from "@/lib/sales/scan-cart";
@@ -212,7 +213,7 @@ export async function listProducts(
   branchId?: string | null,
 ): Promise<Product[]> {
   return withTenant(tenantId, async (tx) => {
-    const productFilters = [eq(products.tenantId, tenantId)];
+    const productFilters = [eq(products.tenantId, tenantId), isNull(products.archivedAt)];
     if (branchId) productFilters.push(eq(products.branchId, branchId));
     const ps = await tx
       .select()
@@ -287,7 +288,7 @@ export async function listProductsPage(
   opts: ProductPageOptions,
 ): Promise<{ data: Product[]; hasMore: boolean; total: number }> {
   return withTenant(tenantId, async (tx) => {
-    const scope = [eq(products.tenantId, tenantId)];
+    const scope = [eq(products.tenantId, tenantId), isNull(products.archivedAt)];
     if (branchId) scope.push(eq(products.branchId, branchId));
     const createdMs = sql`date_trunc('milliseconds', ${products.createdAt})`;
 
@@ -420,6 +421,7 @@ export async function listLowStockProducts(
   return withTenant(tenantId, async (tx) => {
     const filters = [
       eq(products.tenantId, tenantId),
+      isNull(products.archivedAt),
       sql`(${products.quantity} = 0 or (${products.quantity} > 0 and ${products.quantity} <= ${products.lowStockThreshold}))`,
     ];
     if (branchId) filters.push(eq(products.branchId, branchId));
@@ -746,9 +748,27 @@ export async function addProduct(
   });
 }
 
-/** Deletes the product; false when no row matched (the route answers 404). */
+/**
+ * Deletes the product; false when no row matched (the route answers 404).
+ * A product that has sales cannot be removed (sales.product_id is RESTRICT,
+ * and the history must stay), so it is archived instead: it leaves every
+ * catalogue list, count and stock alert, and its sales keep pointing at it.
+ */
 export async function deleteProduct(tenantId: string, id: string): Promise<boolean> {
   const deleted = await withTenant(tenantId, async (tx) => {
+    const [sold] = await tx
+      .select({ one: sql<number>`1` })
+      .from(sales)
+      .where(and(eq(sales.tenantId, tenantId), eq(sales.productId, id)))
+      .limit(1);
+    if (sold) {
+      const [row] = await tx
+        .update(products)
+        .set({ archivedAt: new Date(), updatedAt: new Date() })
+        .where(and(eq(products.tenantId, tenantId), eq(products.id, id), isNull(products.archivedAt)))
+        .returning({ id: products.id });
+      return row ? { imageUrl: null } : null;
+    }
     const [row] = await tx
       .delete(products)
       .where(and(eq(products.tenantId, tenantId), eq(products.id, id)))

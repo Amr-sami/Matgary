@@ -11,7 +11,7 @@
 // product is still low. Owner-only (role gate inside fanoutEvent).
 
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq, lte, sql } from "drizzle-orm";
+import { and, eq, isNull, lte, sql } from "drizzle-orm";
 import { db, withTenant, withTenantDirectory } from "@/lib/db";
 import { products, tenants } from "@/lib/db/schema";
 import { guardCronRequest } from "@/lib/cron/auth";
@@ -79,6 +79,7 @@ export async function POST(req: NextRequest) {
             .where(
               and(
                 eq(products.tenantId, t.id),
+                isNull(products.archivedAt),
                 lte(products.quantity, products.lowStockThreshold),
               ),
             ),

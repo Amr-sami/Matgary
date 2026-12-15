@@ -4,8 +4,7 @@ import { eq } from "drizzle-orm";
 import { forbidDuringImpersonation, requireTenant } from "@/lib/api/auth-helpers";
 import { withTenant } from "@/lib/db";
 import { tenants } from "@/lib/db/schema";
-import { scheduleDeletion } from "@/lib/repo/tenant-deletion";
-import { logActivity } from "@/lib/repo/activity";
+import { deleteTenantNow } from "@/lib/repo/tenant-deletion";
 import { rateLimit } from "@/lib/ratelimit";
 import { validationErrorResponse } from "@/lib/api/validation";
 import { zText } from "@/lib/validation/schemas";
@@ -34,7 +33,8 @@ export async function GET() {
   return NextResponse.json({ scheduledAt: t?.at ? new Date(t.at).toISOString() : null });
 }
 
-// POST /api/account/delete — schedule deletion for owner's tenant in 30 days.
+// POST /api/account/delete — delete the owner's store immediately (no grace
+// period since 2026-12-15; the caller signs out on success).
 // Confirmation requires the user to type the tenant slug; rate-limit prevents
 // the modal from being weaponised (3 / 24 h / user).
 const DELETE_LIMIT = 3;
@@ -73,15 +73,8 @@ export async function POST(req: NextRequest) {
   if (!t || t.slug !== parsed.data.confirmSlug.trim()) {
     return NextResponse.json({ error: "SLUG_MISMATCH" }, { status: 400 });
   }
-  const scheduledAt = await scheduleDeletion(r.ctx.tenantId);
-  logActivity({
-    tenantId: r.ctx.tenantId,
-    actorUserId: r.ctx.userId,
-    action: "tenant.deletion_scheduled",
-    category: "settings",
-    entityType: "tenant",
-    entityId: r.ctx.tenantId,
-    metadata: { scheduledAt: scheduledAt.toISOString() },
-  });
-  return NextResponse.json({ scheduledAt: scheduledAt.toISOString() });
+  // The activity log is tenant-scoped and goes with the store; the audit
+  // trail is the tenant_deletions gravestone written by deleteTenantNow.
+  await deleteTenantNow(r.ctx.tenantId);
+  return NextResponse.json({ deleted: true });
 }

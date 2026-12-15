@@ -43,14 +43,25 @@ export default function DeleteAccountScreen() {
 
   const scheduleStore = useMutation({
     mutationFn: () =>
-      api.request<{ scheduledAt?: string }>("/api/account/delete", {
+      api.request<{ scheduledAt?: string; deleted?: boolean }>("/api/account/delete", {
         method: "POST",
         // The confirm dialog is the confirmation; the API still checks the slug.
         body: { confirmSlug: me?.tenant.slug ?? "" },
       }),
-    onSuccess: () => {
+    onSuccess: async (res) => {
       setError(null);
-      void status.refetch();
+      if (!res?.deleted) {
+        void status.refetch();
+        return;
+      }
+      // The store is gone (immediate deletion): sign out and land on login.
+      try {
+        await signOut();
+      } catch {
+        useSession.setState({ status: "signedOut", me: null });
+      }
+      useSession.setState({ signInError: null });
+      router.replace("/");
     },
     onError: () => setError(t("mobile.deleteAccount.errors.generic")),
   });

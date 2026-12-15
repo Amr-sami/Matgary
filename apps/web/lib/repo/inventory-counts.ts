@@ -97,7 +97,7 @@ export class InventoryCountConflictError extends Error {
 // ─── Scope predicate ─────────────────────────────────────────────────────────
 
 function scopePredicate(tenantId: string, scope: CountScope) {
-  const base = eq(products.tenantId, tenantId);
+  const base = and(eq(products.tenantId, tenantId), isNull(products.archivedAt))!;
   switch (scope.kind) {
     case "all":
       return base;
@@ -149,6 +149,7 @@ export async function createCount(
       SELECT ${count.id}, ${tenantId}, p.id, p.quantity
       FROM products p
       WHERE p.tenant_id = ${tenantId}
+        AND p.archived_at IS NULL
         ${
           input.scope.kind === "category"
             ? sql`AND p.category_id = ${input.scope.value}`

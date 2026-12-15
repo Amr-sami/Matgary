@@ -20,6 +20,7 @@ import { UsersIcon as Users } from "phosphor-react-native/src/icons/Users";
 import { UsersThreeIcon as UsersThree } from "phosphor-react-native/src/icons/UsersThree";
 import { WalletIcon as Wallet } from "phosphor-react-native/src/icons/Wallet";
 import { WhatsappLogoIcon as WhatsappLogo } from "phosphor-react-native/src/icons/WhatsappLogo";
+import { SquaresFourIcon as SquaresFour } from "phosphor-react-native/src/icons/SquaresFour";
 
 import { Screen } from "@/components/layout/Screen";
 import { ChevronForward } from "@/components/ui/Chevron";
@@ -48,6 +49,10 @@ const ITEMS = () =>
   // from the bell icon on the home header, so a second entry here was noise.
   // Route itself is kept routable so push-tap deep links still land.
   { route: "/customers", label: t("app.shell.secondary.customers"), icon: Users, requires: "view_customers" },
+  // Categories moved out of Settings (owner's call, 2026-12-15): it is daily
+  // catalogue work, next to customers and suppliers, not a store setting.
+  // Same screen and route; `from=more` makes its back link return here.
+  { route: "/settings/categories?from=more", label: t("mobile.settings.categories"), icon: SquaresFour, requires: "view_inventory" },
   { route: "/collections", label: t("app.collections.inbox.title"), icon: HandCoins, requires: "view_collections" },
   { route: "/expenses", label: t("app.shell.secondary.expenses"), icon: Wallet, requires: "view_expenses" },
   // Financial Management (Slice 2b). Owners + members with view_financials

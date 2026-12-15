@@ -262,6 +262,7 @@ async function computeDigestBase(
         and(
           eq(products.tenantId, tenantId),
           eq(products.branchId, branchId),
+          isNull(products.archivedAt),
           sql`${products.quantity} <= ${products.lowStockThreshold}`,
         ),
       )

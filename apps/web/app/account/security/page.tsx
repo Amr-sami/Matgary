@@ -4,6 +4,7 @@ import { digitCodeTyping } from "@/lib/forms/codes";
 import { localDateString } from "@/lib/forms/dates";
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
+import { logoutAction } from "@/app/[lang]/(auth)/actions";
 // `qrcode` is loaded on-demand inside startEnroll() — the user only ever
 // needs it when they tap "Enable 2FA". Keeping it out of the page bundle
 // trims ~12 KB gzipped from every visit to /account/security.
@@ -73,13 +74,18 @@ function DeleteTenantCard({ isOwner }: { isOwner: boolean }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ confirmSlug: slug.trim() }),
       });
-      const body = (await res.json()) as { scheduledAt?: string; error?: string };
+      const body = (await res.json()) as { scheduledAt?: string; deleted?: boolean; error?: string };
       if (!res.ok) {
         const map: Record<string, string> = {
           SLUG_MISMATCH: t.errors.slugMismatch,
           Forbidden: t.errors.forbidden,
         };
         setError(apiErrorMessage(body, t.errors.genericError, (c) => map[c]));
+        return;
+      }
+      if (body.deleted) {
+        // The store is gone: end the session and leave.
+        await logoutAction();
         return;
       }
       setScheduledAt(body.scheduledAt ?? null);

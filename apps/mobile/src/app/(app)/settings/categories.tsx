@@ -109,7 +109,8 @@ export default function CategoriesSettingsScreen() {
   // `?add=1` opens the Add sheet straight away (the "add your first category"
   // shortcut from Add product); `returnTo` sends them back once it is saved.
   const router = useRouter();
-  const params = useLocalSearchParams<{ add?: string; returnTo?: string }>();
+  const params = useLocalSearchParams<{ add?: string; returnTo?: string; from?: string }>();
+  const fromMore = params.from === "more";
   const returnAfterCreate = params.returnTo === "add-product";
   useEffect(() => {
     if (params.add === "1" && canManage) setSheet({ mode: "add" });
@@ -235,7 +236,8 @@ export default function CategoriesSettingsScreen() {
   return (
     <Screen onRefresh={() => void q.refetch()} refreshing={q.isRefetching}>
       <SettingsHeader
-        parentLabel={t("app.settingsPage.title")}
+        parentLabel={fromMore ? t("app.shell.more") : t("app.settingsPage.title")}
+        onBack={fromMore ? () => router.navigate("/more") : undefined}
         title={t("app.catalog.categoriesAdmin.title")}
         subtitle={t("mobile.catalog.categoriesIntro")}
         accessories={

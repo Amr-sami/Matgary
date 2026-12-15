@@ -20,6 +20,7 @@ import { PlusIcon as Plus } from "phosphor-react-native/src/icons/Plus";
 import { ShoppingCartIcon as ShoppingCart } from "phosphor-react-native/src/icons/ShoppingCart";
 import { SparkleIcon as Sparkle } from "phosphor-react-native/src/icons/Sparkle";
 import { TagIcon as Tag } from "phosphor-react-native/src/icons/Tag";
+import { TrashIcon as Trash } from "phosphor-react-native/src/icons/Trash";
 import { WalletIcon as Wallet } from "phosphor-react-native/src/icons/Wallet";
 import { ApiError, catalog, type Product, type Supplier } from "@matgary/api-client";
 
@@ -279,6 +280,24 @@ export default function ProductDetailScreen() {
     },
   });
   const canSaveEdit = canManage && editValid && editChanged && !update.isPending;
+
+  // ---- Delete ----------------------------------------------------------------
+  // DELETE /api/products/[id]. A product that already has sales is archived
+  // server-side (its sales stay in the reports); either way it leaves the
+  // ["products"] list, so the screen goes back to the inventory list.
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const remove = useMutation({
+    mutationFn: (productId: string) => catalog.deleteProduct(api, productId).then(() => productId),
+    onSuccess: (productId) => {
+      qc.setQueryData<Product[]>(["products"], (old) => old?.filter((p) => p.id !== productId));
+      void qc.invalidateQueries({ queryKey: ["products"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+      setDeleteOpen(false);
+      router.navigate("/inventory");
+    },
+    onError: (e) => setDeleteError(writeError(e, t("mobile.inventoryDetail.deleteFailed"))),
+  });
 
   const imageUri = catalog.resolveUploadUrl(API_BASE_URL, product?.imageUrl);
   const saveEdit = () => {
@@ -586,8 +605,46 @@ export default function ProductDetailScreen() {
               </View>
             )}
           </Card>
+
+          {canManage ? (
+            <Pressable
+              accessibilityRole="button"
+              testID="product-delete"
+              onPress={() => {
+                setDeleteError(null);
+                setDeleteOpen(true);
+              }}
+              style={({ pressed }) => [styles.deleteBtn, pressed && styles.stepBtnPressed]}
+            >
+              <Trash size={16} color={colors.danger} />
+              <Text style={styles.deleteBtnText}>{t("mobile.inventoryDetail.deleteProduct")}</Text>
+            </Pressable>
+          ) : null}
         </>
       )}
+
+      <Sheet
+        visible={deleteOpen}
+        onClose={() => {
+          if (!remove.isPending) setDeleteOpen(false);
+        }}
+        title={t("mobile.inventoryDetail.deleteTitle")}
+        subtitle={product?.name ?? ""}
+        testID="product-delete-sheet"
+        primaryAction={{
+          label: t("mobile.inventoryDetail.deleteProduct"),
+          onPress: () => {
+            if (product) void once(() => remove.mutateAsync(product.id));
+          },
+          loading: remove.isPending,
+          destructive: true,
+          testID: "product-delete-confirm",
+        }}
+        secondaryAction={{ label: t("app.common.cancel"), onPress: () => setDeleteOpen(false) }}
+      >
+        <Text style={styles.muted}>{t("mobile.inventoryDetail.deleteBody")}</Text>
+        {deleteError ? <Text style={styles.err}>{deleteError}</Text> : null}
+      </Sheet>
 
       <Sheet
         visible={editOpen}
@@ -902,6 +959,18 @@ const styles = StyleSheet.create({
     borderColor: colors.accent,
   },
   editBtnText: { ...RTL_TEXT, fontFamily: fonts.semibold, fontSize: 14, color: colors.accent },
+  deleteBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+    minHeight: MIN_TOUCH,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.danger,
+    backgroundColor: colors.dangerLight,
+  },
+  deleteBtnText: { ...RTL_TEXT, fontFamily: fonts.semibold, fontSize: 14, color: colors.danger },
 
   details: { gap: spacing.md },
   detailRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },

@@ -604,6 +604,10 @@ export const products = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .default(sql`now()`),
+    /** Set when the owner deletes a product that still has sales: the row
+     *  stays so sales history keeps its foreign key, but every catalogue
+     *  list, count and stock alert skips it (migration 0089). */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .default(sql`now()`),

@@ -138,7 +138,7 @@ export async function buildStoreReport(
       await tx.execute(sql`
         select name, quantity, low_stock_threshold
         from products
-        where tenant_id = ${tenantId} and quantity <= low_stock_threshold
+        where tenant_id = ${tenantId} and archived_at is null and quantity <= low_stock_threshold
         order by quantity asc, name asc
         limit 15`),
     );
@@ -146,7 +146,7 @@ export async function buildStoreReport(
       await tx.execute(sql`
         select count(*) filter (where quantity <= 0) as out_of_stock,
                count(*) filter (where quantity > 0 and quantity <= low_stock_threshold) as low
-        from products where tenant_id = ${tenantId}`),
+        from products where tenant_id = ${tenantId} and archived_at is null`),
     );
     const [deferred] = rowsOf(
       await tx.execute(sql`
