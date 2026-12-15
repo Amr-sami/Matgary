@@ -198,6 +198,8 @@ export interface AttendanceCheckInPayload extends BaseEventPayload {
   employeeName: string;
   /** ISO timestamp of the check-in. */
   occurredAt: string;
+  /** Omitted (older producers) = check_in. */
+  direction?: "check_in" | "check_out";
 }
 
 // ── Notification Center extension payloads ────────────────────────────────
@@ -997,12 +999,19 @@ export function renderInApp<E extends NotificationEventType>(
     case "attendance.check_in": {
       const p = payload as AttendanceCheckInPayload;
       const d = new Date(p.occurredAt);
+      // The server runs in UTC; the store reads Cairo time.
       const hhmm = isNaN(d.getTime())
         ? ""
-        : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+        : new Intl.DateTimeFormat("en-GB", {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+            timeZone: "Africa/Cairo",
+          }).format(d);
+      const out = p.direction === "check_out";
       return ar
-        ? { title: `${p.employeeName} سجَّل الحضور`, body: hhmm }
-        : { title: `${p.employeeName} checked in`, body: hhmm };
+        ? { title: `${p.employeeName} ${out ? "سجَّل الانصراف" : "سجَّل الحضور"}`, body: hhmm }
+        : { title: `${p.employeeName} ${out ? "checked out" : "checked in"}`, body: hhmm };
     }
     case "purchase.created": {
       const p = payload as PurchaseCreatedPayload;

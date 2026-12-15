@@ -371,8 +371,9 @@ export function PayrollRegister({ isOwner, onToast }: Props) {
                       <div className="mt-1 text-xs text-warning-600 flex items-center gap-1">
                         <AlertTriangle className="w-3 h-3" />
                         {s.warnings.length === 1
-                          ? s.warnings[0]!.message
-                          : `${s.warnings.length} warnings`}
+                          ? (tp.warningCodes as Record<string, string>)[s.warnings[0]!.code] ??
+                            s.warnings[0]!.message
+                          : tp.warningMany.replace("{n}", String(s.warnings.length))}
                       </div>
                     )}
                   </td>

@@ -30,6 +30,7 @@ import { PAYROLL } from "@/lib/field-rules";
 import { NUMBER_TEXT_MAX, numberFieldError, parseNumberField, sanitizeNumberField } from "@/lib/number-field";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { showDialog } from "@/lib/dialog";
+import { payrollWarningText } from "@/lib/payroll-warnings";
 
 function fmtMoney(n: number): string {
   if (!Number.isFinite(n)) return "—";
@@ -153,11 +154,7 @@ export default function PayrollEmployeeDetailScreen() {
                 <Text style={styles.warningTitle}>{t("mobile.payroll.warnings")}</Text>
               </View>
               {sheet.snapshot.warnings.map((w, i) => {
-                // Prefer the localized label for the machine code; the
-                // engine's English `message` is only used as a last-resort
-                // fallback (e.g. for future codes we haven't translated yet).
-                const localized = t(`mobile.payroll.warningCodes.${w.code}`);
-                const label = localized.startsWith("mobile.") ? w.message : localized;
+                const label = payrollWarningText(w);
                 return (
                   <Text key={i} style={styles.warningItem}>
                     • {label}

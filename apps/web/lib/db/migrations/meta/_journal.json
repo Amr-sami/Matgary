@@ -624,6 +624,13 @@
       "when": 1796597000000,
       "tag": "0089_products_archived_at",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1796598000000,
+      "tag": "0090_schedule_day_times",
+      "breakpoints": true
     }
   ]
 }

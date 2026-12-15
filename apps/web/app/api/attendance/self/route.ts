@@ -8,6 +8,7 @@ import {
 } from "@/lib/repo/attendance-events";
 import { listStoreLocations } from "@/lib/repo/attendance";
 import { logActivity } from "@/lib/repo/activity";
+import { fanoutAttendance } from "@/lib/notifications/attendance-fanout";
 import { validationErrorResponse } from "@/lib/api/validation";
 import { zInt, zText } from "@/lib/validation/schemas";
 
@@ -112,6 +113,14 @@ export async function POST(req: NextRequest) {
       entityType: "attendance_event",
       entityId: (event as { id?: string }).id ?? null,
       metadata: { source: parsed.data.source },
+    });
+    // The owner hears about every self check-in/out (field report
+    // 2026-12-15: the employee's own button notified nobody).
+    void fanoutAttendance(r.ctx.tenantId, {
+      employeeUserId: r.ctx.userId,
+      direction: parsed.data.type,
+      occurredAt: event.occurredAt,
+      actorUserId: r.ctx.userId,
     });
     return NextResponse.json({ event }, { status: 201 });
   } catch (err) {

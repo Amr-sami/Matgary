@@ -3668,6 +3668,11 @@ export const employeeSchedules = pgTable(
     /** -1 = inherit tenant default (attendance_settings.grace_minutes_late). */
     graceMinutes: integer("grace_minutes").notNull().default(-1),
     enabled: boolean("enabled").notNull().default(true),
+    /** Per-weekday overrides of shift_start/shift_end, keyed "0".."6" (0 = Sun). See 0090. */
+    dayTimes: jsonb("day_times")
+      .$type<Record<string, { start: string; end: string }>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
     timezoneOverride: text("timezone_override"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

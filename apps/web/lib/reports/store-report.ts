@@ -1,3 +1,4 @@
+import { shiftStartFor, type DayTimes } from "@/lib/attendance/day-times";
 import { sql } from "drizzle-orm";
 
 import { db, withTenant } from "@/lib/db";
@@ -158,7 +159,7 @@ export async function buildStoreReport(
     const members = rowsOf(
       await tx.execute(sql`
         select m.user_id, coalesce(nullif(m.display_name, ''), u.name, u.email) as name, m.role,
-               s.shift_start::text as shift_start, s.work_days, s.grace_minutes, s.enabled
+               s.shift_start::text as shift_start, s.work_days, s.grace_minutes, s.enabled, s.day_times
         from tenant_members m
         join users u on u.id = m.user_id
         left join employee_schedules s on s.tenant_id = m.tenant_id and s.user_id = m.user_id
@@ -207,12 +208,14 @@ export async function buildStoreReport(
     const userId = String(mem.user_id);
     const name = String(mem.name ?? "");
     const scheduled = Boolean(mem.enabled) && mem.shift_start != null;
-    const startMin = scheduled ? hhmmToMin(String(mem.shift_start)) : null;
+    const dayTimes = (mem.day_times ?? null) as DayTimes | null;
     const grace = num(mem.grace_minutes) === -1 || mem.grace_minutes == null ? defaultGrace : num(mem.grace_minutes);
     const s: AttendanceSummaryRow = { name, daysPresent: 0, daysLate: 0, lateMinutes: 0, daysAbsent: 0, daysLeave: 0 };
     for (const day of dayList) {
       const e = ev.get(`${userId}|${day.date}`);
       const works = scheduled && ((num(mem.work_days) & (1 << day.dow)) !== 0);
+      const dayStart = scheduled ? shiftStartFor(day.dow, String(mem.shift_start), dayTimes) : null;
+      const startMin = dayStart != null ? hhmmToMin(dayStart) : null;
       let status: AttendanceDayRow["status"] = "no_schedule";
       let late = 0;
       if (onLeave(userId, day.date)) status = "leave";
@@ -239,7 +242,7 @@ export async function buildStoreReport(
           name,
           firstIn: e?.firstIn ?? null,
           lastOut: e?.lastOut ?? null,
-          shiftStart: scheduled ? String(mem.shift_start).slice(0, 5) : null,
+          shiftStart: dayStart != null ? dayStart.slice(0, 5) : null,
           lateMinutes: late,
           status,
         });

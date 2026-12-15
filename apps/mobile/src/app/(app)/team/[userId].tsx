@@ -44,6 +44,7 @@ import { optionalMobileError } from "@/lib/text-rules";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { normalizeDigits } from "@matgary/domain/collections/normalize";
 import { showDialog } from "@/lib/dialog";
+import { EmployeeScheduleCard } from "@/components/team/EmployeeScheduleCard";
 
 /**
  * /team/[userId] — employee detail (doc 02 §1.1 row 15, §2.8).
@@ -495,6 +496,9 @@ export default function TeamMemberScreen() {
             </Card>
             </View>
           ) : null}
+
+          {/* Weekly attendance schedule — per-day times and days off */}
+          {canManage && member && !targetIsOwner ? <EmployeeScheduleCard userId={userId} /> : null}
 
           {/* Attendance this month */}
           {!targetIsOwner ? (

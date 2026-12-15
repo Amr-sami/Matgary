@@ -16,6 +16,7 @@
 //
 // No branch filter — Storo has no branches in the notification architecture.
 
+import { shiftStartFor } from "@/lib/attendance/day-times";
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, gte, lte, sql } from "drizzle-orm";
 import { db, withTenant, withTenantDirectory } from "@/lib/db";
@@ -131,6 +132,7 @@ export async function runAttendanceLateSweep(
             workDays: employeeSchedules.workDays,
             graceMinutes: employeeSchedules.graceMinutes,
             enabled: employeeSchedules.enabled,
+            dayTimes: employeeSchedules.dayTimes,
             timezoneOverride: employeeSchedules.timezoneOverride,
           })
           .from(employeeSchedules)
@@ -183,7 +185,9 @@ export async function runAttendanceLateSweep(
           }
 
           // 4. Threshold = shift_start + grace
-          const scheduledMin = hhmmToMinutes(String(s.shiftStart));
+          // Today's own start when the owner set one for this weekday.
+          const todayStart = shiftStartFor(local.jsDow, String(s.shiftStart), s.dayTimes);
+          const scheduledMin = hhmmToMinutes(todayStart);
           const grace = s.graceMinutes === -1 ? defaultGrace : s.graceMinutes;
           const thresholdMin = scheduledMin + grace;
           const nowMin = hhmmToMinutes(local.localHhmm);
@@ -286,7 +290,7 @@ export async function runAttendanceLateSweep(
             employeeName:
               empRow?.displayName ?? empRow?.userName ?? "",
             date: local.localDate,
-            scheduledStart: String(s.shiftStart).slice(0, 5),
+            scheduledStart: todayStart.slice(0, 5),
             graceMinutes: grace,
             lateMinutes,
             actualCheckIn: actualCheckInIso,

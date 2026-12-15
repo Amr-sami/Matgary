@@ -43,6 +43,7 @@ import { useSession } from "@/stores/session";
 import { MIN_TOUCH, colors, fonts, radius, spacing } from "@/theme/tokens";
 import { RTL_TEXT } from "@/theme/rtl";
 import { SkeletonListRow } from "@/components/ui/skeleton";
+import { StoreLocationsCard } from "@/components/attendance/StoreLocationsCard";
 
 /**
  * Geofenced self check-in — doc 02 §3.2, promoted from the web's dashboard
@@ -334,34 +335,14 @@ export default function AttendanceScreen() {
     fence !== null && loc.kind === "fix" && accuracyExceedsRadius(loc.accuracy, fence.nearest.geofenceRadiusM);
   const mocked = loc.kind === "fix" && loc.mocked;
 
-  // The owner/manager sees "no locations" only because none exist yet: let
-  // them save where they stand as the store's location (field report
-  // 2026-12-15 — the owner was told to ask the owner).
-  const [settingLoc, setSettingLoc] = useState(false);
-  const setStoreHere = useCallback(async () => {
-    if (loc.kind !== "fix") return;
-    setSettingLoc(true);
-    try {
-      await attendance.createLocation(api, {
-        name: t("mobile.attendance.geofence.defaultName"),
-        latitude: loc.latitude,
-        longitude: loc.longitude,
-        geofenceRadiusM: 100,
-      });
-      await qc.invalidateQueries({ queryKey: ["attendance", "locations"] });
-      setNotice({ tone: "ok", text: t("mobile.attendance.geofence.setDone") });
-    } catch {
-      setNotice({ tone: "err", text: t("mobile.attendance.geofence.setFailed") });
-    } finally {
-      setSettingLoc(false);
-    }
-  }, [loc, qc, t]);
-
   // ---- submit ---------------------------------------------------------------
   const last = statusQ.data ?? null;
   const nextType: "check_in" | "check_out" =
     last?.type === "check_in" ? "check_out" : "check_in";
 
+  // One tap = one event: a fast double tap recorded check_in + check_out
+  // 0.7 s apart in production (2026-12-15).
+  const submitLock = useRef(false);
   const submit = useMutation({
     mutationFn: async (source: "geofence" | "manual") => {
       if (source === "manual") {
@@ -384,6 +365,8 @@ export default function AttendanceScreen() {
       });
     },
     onSuccess: (event) => {
+      // Flip the button at once — the refetch below confirms it.
+      qc.setQueryData(["attendance", "self-status"], event);
       setNotice({
         tone: "ok",
         text: t(
@@ -462,6 +445,25 @@ export default function AttendanceScreen() {
             : canReadTeam
               ? null
               : t("mobile.attendance.geofence.serverChecks");
+
+  // The geofence path is usable only with a fresh, in-range fix. When it is
+  // not, a member allowed to self-record manually gets the SAME big button
+  // in manual mode, so check-in / check-out always works (field report
+  // 2026-12-15: the button sat disabled with no store location saved).
+  const primarySource: "geofence" | "manual" =
+    geofenceDisabled && canManual && statusQ.isSuccess ? "manual" : "geofence";
+  const primaryDisabled =
+    primarySource === "manual" ? !statusQ.isSuccess || submit.isPending : geofenceDisabled;
+  const fire = (source: "geofence" | "manual") => {
+    if (submitLock.current || submit.isPending) return;
+    submitLock.current = true;
+    setNotice(null);
+    submit.mutate(source, {
+      onSettled: () => {
+        submitLock.current = false;
+      },
+    });
+  };
 
   const refresh = () => {
     setNotice(null);
@@ -550,28 +552,32 @@ export default function AttendanceScreen() {
               ? "app.team.selfCheckIn.checkIn"
               : "app.team.selfCheckIn.checkOut",
           )}
-          onPress={() => {
-            setNotice(null);
-            submit.mutate("geofence");
-          }}
-          loading={submit.isPending && submit.variables === "geofence"}
-          disabled={geofenceDisabled}
+          onPress={() => fire(primarySource)}
+          loading={submit.isPending && submit.variables === primarySource}
+          disabled={primaryDisabled}
           style={styles.bigBtn}
+          testID="attendance-primary"
         />
       </View>
-      {buttonHint ? <Text style={styles.underBtn}>{buttonHint}</Text> : null}
+      {primarySource === "manual" ? (
+        <Text style={styles.underBtn}>{t("mobile.attendance.manualHint")}</Text>
+      ) : buttonHint ? (
+        <Text style={styles.underBtn}>{buttonHint}</Text>
+      ) : null}
 
-      {canManual ? (
+      {canManual && primarySource === "geofence" ? (
         <>
           <Button
-            label={t("app.team.selfCheckIn.manualButton")}
+            label={t(
+              nextType === "check_in"
+                ? "mobile.attendance.manualCheckIn"
+                : "mobile.attendance.manualCheckOut",
+            )}
             variant="outline"
-            onPress={() => {
-              setNotice(null);
-              submit.mutate("manual");
-            }}
+            onPress={() => fire("manual")}
             loading={submit.isPending && submit.variables === "manual"}
             disabled={!statusQ.isSuccess || submit.isPending}
+            testID="attendance-manual"
           />
           <Text style={styles.underBtn}>{t("mobile.attendance.manualHint")}</Text>
         </>
@@ -709,15 +715,7 @@ export default function AttendanceScreen() {
                 </View>
               </View>
             ) : noLocations ? (
-              <View style={{ gap: 10 }}>
-                <Text style={styles.body}>{t("mobile.attendance.geofence.setHereHint")}</Text>
-                <Button
-                  label={t("mobile.attendance.geofence.setHere")}
-                  loading={settingLoc}
-                  onPress={() => void setStoreHere()}
-                  testID="attendance-set-location"
-                />
-              </View>
+              <Text style={styles.body}>{t("mobile.attendance.locations.addBelow")}</Text>
             ) : canReadTeam && locationsQ.isPending ? (
               <ActivityIndicator color={colors.accent} />
             ) : (
@@ -828,6 +826,10 @@ export default function AttendanceScreen() {
           ))
         )}
       </Card>
+
+      {canReadTeam ? (
+        <StoreLocationsCard locations={locationsQ.data} loading={locationsQ.isPending} />
+      ) : null}
     </Screen>
   );
 }

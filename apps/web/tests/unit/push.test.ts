@@ -578,8 +578,8 @@ describe("createNotification hook", () => {
       to: tok(40),
       title: "مهمة جديدة",
       body: "رتّب الرف",
-      sound: "default",
-      channelId: "default",
+      sound: "generic_notification.wav",
+      channelId: "generic",
       data: { type: "task_assigned", route: "/tasks", id: row!.id, tenantId },
     });
   }, 15_000);

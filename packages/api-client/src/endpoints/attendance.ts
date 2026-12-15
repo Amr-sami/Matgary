@@ -86,7 +86,54 @@ export async function createLocation(
   c: ApiClient,
   body: { name: string; latitude: number; longitude: number; geofenceRadiusM?: number },
 ): Promise<void> {
-  await c.request("/api/attendance/locations", { method: "POST", body: JSON.stringify(body) });
+  // The client JSON-encodes `body` itself; a pre-stringified body arrived as a
+  // JSON string and 400'd (field report 2026-12-15: "save location" failed).
+  await c.request("/api/attendance/locations", { method: "POST", body });
+}
+
+/** DELETE /api/attendance/locations/:id. Requires `manage_team`. */
+export async function deleteLocation(c: ApiClient, id: string): Promise<void> {
+  await c.request(`/api/attendance/locations/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/** POST /api/attendance/locations/resolve — follows a maps.app.goo.gl short link. */
+export async function resolveMapLink(c: ApiClient, url: string): Promise<string | null> {
+  const res = await c.request<{ resolvedUrl?: string }>("/api/attendance/locations/resolve", {
+    method: "POST",
+    body: { url },
+  });
+  return res.resolvedUrl ?? null;
+}
+
+/**
+ * Coordinates from what an owner pastes — the web editor's parser
+ * (components/team/AttendanceSettingsEditor.tsx): "lat, lng", or a Google
+ * Maps URL carrying @lat,lng / q=lat,lng / q=loc:lat,lng / ll=lat,lng.
+ */
+export function parseMapsLocation(input: string): { latitude: number; longitude: number } | null {
+  const s = input.trim();
+  if (!s) return null;
+  const NUM = "(-?\\d+(?:\\.\\d+)?)";
+  const patterns = [
+    new RegExp(`@${NUM},${NUM}`),
+    new RegExp(`[?&]q=(?:loc:)?${NUM},${NUM}`),
+    new RegExp(`[?&]ll=${NUM},${NUM}`),
+    new RegExp(`^${NUM}\\s*,\\s*${NUM}$`),
+  ];
+  for (const re of patterns) {
+    const m = s.match(re);
+    if (!m) continue;
+    const lat = Number(m[1]);
+    const lng = Number(m[2]);
+    if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+      return { latitude: lat, longitude: lng };
+    }
+  }
+  return null;
+}
+
+export function isShortMapsLink(s: string): boolean {
+  return /^https?:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps)\//i.test(s.trim());
 }
 
 export interface ListEventsParams {

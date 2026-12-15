@@ -3527,7 +3527,16 @@
         "add": "Add",
         "added": "Adjustment added.",
         "removed": "Adjustment removed.",
-        "failed": "Couldn't save the adjustment"
+        "failed": "Couldn't save the adjustment",
+        "warningCodes": {
+          "no_compensation": "No salary set for this employee this month — base pay is 0",
+          "open_shifts": "Open shift (forgot to check out) needs review",
+          "missing_attendance": "No attendance recorded this month",
+          "unapproved_overtime": "Overtime without approval",
+          "no_sales_attribution": "Commission enabled but no sales attributed to this employee"
+        },
+        "warningOne": "1 warning",
+        "warningMany": "{n} warnings"
       }
     },
     "leave": {
@@ -6987,7 +6996,7 @@
       "compensationLocked": "This sheet is {state}; adjustments can’t be edited. Void from the web register first.",
       "warnings": "Warnings",
       "warningCodes": {
-        "no_compensation": "No compensation effective at period start — base pay is 0",
+        "no_compensation": "No salary set for this employee this month — base pay is 0",
         "open_shifts": "Open shift (forgot to check out) needs review",
         "missing_attendance": "No attendance recorded this month",
         "unapproved_overtime": "Overtime without approval",
@@ -7582,6 +7591,16 @@
         },
         "custom": "This employee has custom permissions from the old setup. Pick a level.",
         "note": "Each level gets everything in the level before it."
+      },
+      "schedule": {
+        "title": "Attendance schedule",
+        "intro": "Set the employee's work days and times. Change \"Every day\" to set all days at once, change a single day on its own, or switch a day off.",
+        "everyDay": "Every day",
+        "dayOff": "Day off",
+        "saved": "Schedule saved",
+        "saveFailed": "Could not save the schedule",
+        "loadFailed": "Could not load the schedule",
+        "badTime": "Write the time as 09:30"
       }
     },
     "tasks": {
@@ -7925,11 +7944,7 @@
         "noLocations": "The owner hasn't set store locations yet, so automatic check-in isn't possible.",
         "serverChecks": "The server verifies your location when you clock in.",
         "outsideHint": "Move closer to the shop, then refresh your location.",
-        "setHereHint": "No store location yet. If you are at the store now, save your current position as its location (100 m radius).",
-        "setHere": "Save my current location as the store",
-        "defaultName": "Store",
-        "setDone": "Store location saved.",
-        "setFailed": "Could not save the location. Try again."
+        "defaultName": "Store"
       },
       "history": {
         "title": "Last 7 days",
@@ -7945,7 +7960,17 @@
         "noOpenCheckIn": "No open check-in to clock out from — your status was refreshed."
       },
       "manualHint": "Manual entry doesn't need location and shows to managers as a manual record.",
-      "screenTitle": "Attendance"
+      "screenTitle": "Attendance",
+      "manualCheckIn": "Check in manually",
+      "manualCheckOut": "Check out manually",
+      "locations": {
+        "empty": "No store location yet. Add one so staff can check in by location.",
+        "radius": "{m} m range",
+        "radiusRange": "Range must be 10 to 2000 meters",
+        "linkHelp": "In Google Maps, long-press the store, then copy the coordinates or share the link and paste it here. Or tap \"Use my current location\" while at the store.",
+        "deleteBody": "Staff will no longer be able to check in at this location.",
+        "addBelow": "No store location yet — add it under \"Store locations\" below."
+      }
     },
     "sync": {
       "title": "Sync",

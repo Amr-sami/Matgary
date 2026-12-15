@@ -217,11 +217,15 @@ export function PayrollEmployeeDetail({ employeeId, month, isOpen, onClose, onTo
             <div className="rounded-md border border-warning-500 bg-warning-100/60 p-3">
               <div className="text-xs font-medium text-warning-700 flex items-center gap-1 mb-1">
                 <AlertTriangle className="w-3 h-3" />
-                {warnings.length === 1 ? "1 warning" : `${warnings.length} warnings`}
+                {warnings.length === 1
+                  ? tp.warningOne
+                  : tp.warningMany.replace("{n}", String(warnings.length))}
               </div>
               <ul className="list-disc ps-4 text-xs text-warning-700 space-y-0.5">
                 {warnings.map((w, i) => (
-                  <li key={`${w.code}-${i}`}>{w.message}</li>
+                  <li key={`${w.code}-${i}`}>
+                    {(tp.warningCodes as Record<string, string>)[w.code] ?? w.message}
+                  </li>
                 ))}
               </ul>
             </div>

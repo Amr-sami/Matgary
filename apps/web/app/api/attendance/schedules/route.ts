@@ -21,6 +21,7 @@ import { requireTenant } from "@/lib/api/auth-helpers";
 import { insertActivityRow } from "@/lib/repo/activity";
 import { legacyCodeValidationResponse } from "@/lib/api/validation-response";
 import { zInt, zText } from "@/lib/validation/schemas";
+import { dayTimesSchema } from "@/lib/attendance/day-times";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,6 +37,8 @@ const upsertSchema = z.object({
   graceMinutes: zInt({ min: -1, allowNegative: true, max: 240 }),
   enabled: z.boolean().optional().default(true),
   timezoneOverride: zText(60).nullable().optional(),
+  /** Per-weekday start/end overrides; omitted = keep what is stored. */
+  dayTimes: dayTimesSchema,
 });
 
 function canManage(role: string | null, perms: readonly string[]): boolean {
@@ -62,6 +65,7 @@ export async function GET() {
         workDays: employeeSchedules.workDays,
         graceMinutes: employeeSchedules.graceMinutes,
         enabled: employeeSchedules.enabled,
+        dayTimes: employeeSchedules.dayTimes,
         timezoneOverride: employeeSchedules.timezoneOverride,
         updatedAt: employeeSchedules.updatedAt,
         userName: users.name,
@@ -91,6 +95,7 @@ export async function GET() {
       workDays: row.workDays,
       graceMinutes: row.graceMinutes,
       enabled: row.enabled,
+      dayTimes: row.dayTimes ?? {},
       timezoneOverride: row.timezoneOverride,
       updatedAt: row.updatedAt.toISOString(),
     })),
@@ -170,6 +175,7 @@ export async function POST(req: Request) {
           graceMinutes: parsed.data.graceMinutes,
           enabled,
           timezoneOverride,
+          ...(parsed.data.dayTimes ? { dayTimes: parsed.data.dayTimes } : {}),
           updatedAt: new Date(),
         })
         .where(eq(employeeSchedules.id, existing.id)),
@@ -185,6 +191,7 @@ export async function POST(req: Request) {
         graceMinutes: parsed.data.graceMinutes,
         enabled,
         timezoneOverride,
+        dayTimes: parsed.data.dayTimes ?? {},
       }),
     );
   }
@@ -212,6 +219,7 @@ export async function POST(req: Request) {
         workDays: parsed.data.workDays,
         graceMinutes: parsed.data.graceMinutes,
         enabled,
+        dayTimes: parsed.data.dayTimes ?? existing?.dayTimes ?? {},
       },
     },
   });

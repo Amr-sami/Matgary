@@ -37,7 +37,7 @@ import {
   type NotificationEventType,
 } from "@/lib/notifications/event-types";
 import { toExpoRequest } from "@/lib/push/expo-push";
-import { channelForKind, KIND_MOBILE_ROUTE_OVERRIDE, routeForNotification } from "@/lib/push/notify";
+import { channelForKind, soundForKind, KIND_MOBILE_ROUTE_OVERRIDE, routeForNotification } from "@/lib/push/notify";
 import { DEFAULT_PUSH } from "@/lib/repo/notifications";
 
 const COLLECTION_EVENTS = [
@@ -545,21 +545,10 @@ describe("push routing and channel", () => {
     expect(routeForNotification("info", "/sales")).toBe("/sales");
   });
 
-  it("channelForKind: collection_* → collections, low_stock → critical, info/report → generic", () => {
-    for (const k of [
-      "collection_pending",
-      "collection_stale",
-      "collection_unmatched",
-      "collection_source_silent",
-      "collection_limit",
-    ]) {
-      expect(channelForKind(k), k).toBe("collections");
-    }
-    expect(channelForKind("low_stock")).toBe("critical");
-    expect(channelForKind("info")).toBe("generic");
-    expect(channelForKind("report")).toBe("generic");
-    for (const k of ["task_assigned", "leave_decided", "collections"]) {
-      expect(channelForKind(k), k).toBeUndefined();
+  it("channelForKind / soundForKind: every non-sale kind plays the Storo sound", () => {
+    for (const k of ["collection_pending", "low_stock", "info", "report", "leave_decided", "leave_submitted", "task_assigned"]) {
+      expect(channelForKind(k), k).toBe("generic");
+      expect(soundForKind(k), k).toBe("generic_notification.wav");
     }
   });
 

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { router } from "expo-router";
 
 import { api } from "@/api/client";
 import { Button } from "@/components/ui/Button";
@@ -11,6 +12,7 @@ import { SettingsHeader } from "@/components/ui/SettingsHeader";
 import { errorText } from "@/lib/errors";
 import { useGoBack } from "@/lib/nav";
 import { useSession } from "@/stores/session";
+import { useBlocked } from "@/stores/blocked";
 import { colors, fonts, radius, spacing } from "@/theme/tokens";
 import { RTL_TEXT } from "@/theme/rtl";
 import { t } from "@/i18n";
@@ -74,6 +76,7 @@ export default function ChangePasswordScreen() {
   const [success, setSuccess] = useState(false);
   const passwordWall = useSession((s) => s.me?.user.mustChangePassword === true);
 
+  const qc = useQueryClient();
   const once = useSingleFlight();
   const save = useMutation({
     mutationFn: (vars: { currentPassword: string; newPassword: string }) =>
@@ -82,6 +85,7 @@ export default function ChangePasswordScreen() {
         body: vars,
       }),
     onSuccess: async (_data, vars) => {
+      const wasWall = passwordWall;
       setError(null);
       setSuccess(true);
       setCurrent("");
@@ -100,6 +104,23 @@ export default function ChangePasswordScreen() {
         // Could not re-establish the session — end it on purpose, now, rather
         // than letting the refresh fail at a random moment later.
         await useSession.getState().signOut();
+        return;
+      }
+      // Every screen that loaded behind the wall cached a
+      // PASSWORD_CHANGE_REQUIRED error, and any wall a request raised while
+      // the change was in flight is stale now. Field report 2026-12-15: the
+      // "you must change your password" text stayed until a manual refresh.
+      useBlocked.getState().clear();
+      void qc.invalidateQueries();
+      if (wasWall) {
+        // The wall REPLACED its way into the Settings stack, so a plain back
+        // would leave this form as that tab's only screen and it showed up
+        // again on the next Settings visit. Swap it for the Settings root,
+        // then go home.
+        setTimeout(() => {
+          router.replace("/settings");
+          router.navigate("/");
+        }, 900);
         return;
       }
       // Let the success line register before the screen pops.

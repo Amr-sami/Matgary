@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { KeyRound } from "@/lib/icons";
 import { Button } from "@/components/ui/Button";
@@ -12,7 +11,6 @@ import { apiErrorMessage } from "@/lib/forms/api-error";
 export default function ChangePasswordPage() {
   const dict = useDictionary();
   const t = dict.app.changePassword;
-  const router = useRouter();
   const { data: session, update } = useSession();
   const [isPending, startTransition] = useTransition();
   const [current, setCurrent] = useState("");
@@ -48,13 +46,37 @@ export default function ChangePasswordPage() {
         return;
       }
       setSuccess(true);
-      try {
-        await update?.();
-      } catch {
-        // ignore
+      // The change bumps token_version, so this browser's session is revoked
+      // with it. Sign straight back in with the new password (the login
+      // page's own credentials call) instead of dropping the employee on an
+      // empty login form — field report 2026-12-15. A full navigation then
+      // loads the dashboard with the wall lifted, nothing stale on screen.
+      const identifier = session?.user?.email;
+      let signedIn = false;
+      if (identifier) {
+        try {
+          const { csrfToken } = (await (await fetch("/api/auth/csrf")).json()) as { csrfToken: string };
+          await fetch("/api/auth/callback/credentials", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({ csrfToken, email: identifier, password: next, callbackUrl: "/", json: "true" }).toString(),
+          });
+          const fresh = (await (await fetch("/api/auth/session", { cache: "no-store" })).json()) as {
+            user?: { id?: string; mustChangePassword?: boolean };
+          };
+          signedIn = !!fresh?.user?.id && !fresh.user.mustChangePassword;
+        } catch {
+          signedIn = false;
+        }
       }
-      router.replace("/");
-      router.refresh();
+      if (!signedIn) {
+        try {
+          await update?.();
+        } catch {
+          // ignore
+        }
+      }
+      window.location.href = "/";
     });
   };
 

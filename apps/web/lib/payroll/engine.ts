@@ -151,7 +151,13 @@ export function composePayrollSnapshot(inp: ComposePayrollInputs): {
   // changes still get honored by `computeGrossFromShifts`, which picks per
   // shift day; the snapshot's `compensationSnapshot` captures the primary
   // row that governed the period for audit/PDF purposes.
-  const primaryComp = pickEffectiveCompensation(inp.compensationHistory, inp.periodStart);
+  // A salary first set mid-month has no row at the period start; it still
+  // governs the days after it (computeGrossFromShifts), so it is the period's
+  // primary row rather than a "base pay is 0" warning (field report
+  // 2026-12-15: a salary added today read as missing).
+  const primaryComp =
+    pickEffectiveCompensation(inp.compensationHistory, inp.periodStart) ??
+    pickEffectiveCompensation(inp.compensationHistory, new Date(inp.periodEnd.getTime() - 1));
 
   // Attendance → hours + base/hourly earnings
   const shifts = pairShifts(inp.attendanceEvents);
@@ -164,7 +170,7 @@ export function composePayrollSnapshot(inp: ComposePayrollInputs): {
   if (!primaryComp) {
     warnings.push({
       code: "no_compensation",
-      message: "No compensation row effective at period start — base pay is 0",
+      message: "No compensation set for this period — base pay is 0",
     });
   }
   if (gross.reviewCount > 0) {
@@ -358,7 +364,8 @@ export async function computePayrollForEmployee(
           eq(employeeCompensation.employeeId, employeeId),
         ),
       )
-      .orderBy(sql`${employeeCompensation.effectiveFrom} desc`);
+      // Same effective date: the later edit wins.
+      .orderBy(sql`${employeeCompensation.effectiveFrom} desc, ${employeeCompensation.createdAt} desc`);
 
     const eventRows = await tx
       .select()

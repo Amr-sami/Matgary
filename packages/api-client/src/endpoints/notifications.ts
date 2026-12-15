@@ -323,6 +323,8 @@ export interface EmployeeSchedule {
   /** -1 = inherit tenant default (attendance_settings.grace_minutes_late). */
   graceMinutes: number;
   enabled: boolean;
+  /** Per-weekday overrides, "0".."6" (0 = Sun) → HH:MM start/end. */
+  dayTimes?: Record<string, { start: string; end: string }>;
   timezoneOverride: string | null;
   updatedAt: string;
 }
@@ -346,6 +348,7 @@ export interface UpsertScheduleInput {
   graceMinutes: number;
   enabled?: boolean;
   timezoneOverride?: string | null;
+  dayTimes?: Record<string, { start: string; end: string }>;
 }
 
 export async function upsertSchedule(

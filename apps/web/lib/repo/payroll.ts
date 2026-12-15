@@ -68,7 +68,8 @@ export async function listCompensationHistory(
           eq(employeeCompensation.employeeId, employeeId),
         ),
       )
-      .orderBy(desc(employeeCompensation.effectiveFrom));
+      // Same effective date: the later edit wins.
+      .orderBy(desc(employeeCompensation.effectiveFrom), desc(employeeCompensation.createdAt));
     return rows.map(rowToDto);
   });
 }

@@ -31,6 +31,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { SkeletonListRow } from "@/components/ui/skeleton";
 import { RTL_TEXT } from "@/theme/rtl";
 import { colors, fonts, radius, spacing, MIN_TOUCH } from "@/theme/tokens";
+import { payrollWarningText } from "@/lib/payroll-warnings";
 
 function currentMonthIso(): string {
   const d = new Date();
@@ -155,7 +156,7 @@ export default function PayrollRegisterScreen() {
                 <View style={styles.warningRow}>
                   <WarningCircle size={14} color={colors.warning} />
                   <Text style={styles.warningText} numberOfLines={2}>
-                    {topWarning.message}
+                    {payrollWarningText(topWarning)}
                   </Text>
                 </View>
               )}

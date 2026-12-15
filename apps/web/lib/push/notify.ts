@@ -100,18 +100,18 @@ export function routeForNotification(kind: string, link: string | null | undefin
  *    falls back to the Android default channel). Sales ride a separate push
  *    path (sale-alerts.ts) and never reach this function.
  */
-export function channelForKind(kind: string): "collections" | "generic" | "critical" | undefined {
-  if (kind.startsWith("collection_")) return "collections";
-  if (kind === "report" || kind === "info") return "generic";
-  if (kind === "low_stock") return "critical";
-  return undefined;
+export function channelForKind(_kind: string): "collections" | "generic" | "critical" | undefined {
+  // Owner's call (2026-12-15): every non-sale notification plays Storo's own
+  // sound. Android fixes a channel's sound at creation, and the collections /
+  // critical channels were created with the system default, so every kind
+  // now rides the `generic` channel (generic_notification.wav).
+  return "generic";
 }
 
 /** iOS sound for a notification kind. Android's channel.sound wins, but iOS
  *  takes the name here (`aps.sound`). */
-export function soundForKind(kind: string): "generic_notification.wav" | undefined {
-  if (kind === "report" || kind === "info") return "generic_notification.wav";
-  return undefined;
+export function soundForKind(_kind: string): "generic_notification.wav" | undefined {
+  return "generic_notification.wav";
 }
 
 // ─── Preference gate ─────────────────────────────────────────────────────────
