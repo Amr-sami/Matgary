@@ -7924,7 +7924,12 @@
         "lowAccuracy": "Location accuracy ({accuracy}) is wider than the shop radius ({radius}) — the server may reject it.",
         "noLocations": "The owner hasn't set store locations yet, so automatic check-in isn't possible.",
         "serverChecks": "The server verifies your location when you clock in.",
-        "outsideHint": "Move closer to the shop, then refresh your location."
+        "outsideHint": "Move closer to the shop, then refresh your location.",
+        "setHereHint": "No store location yet. If you are at the store now, save your current position as its location (100 m radius).",
+        "setHere": "Save my current location as the store",
+        "defaultName": "Store",
+        "setDone": "Store location saved.",
+        "setFailed": "Could not save the location. Try again."
       },
       "history": {
         "title": "Last 7 days",

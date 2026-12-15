@@ -334,6 +334,29 @@ export default function AttendanceScreen() {
     fence !== null && loc.kind === "fix" && accuracyExceedsRadius(loc.accuracy, fence.nearest.geofenceRadiusM);
   const mocked = loc.kind === "fix" && loc.mocked;
 
+  // The owner/manager sees "no locations" only because none exist yet: let
+  // them save where they stand as the store's location (field report
+  // 2026-12-15 — the owner was told to ask the owner).
+  const [settingLoc, setSettingLoc] = useState(false);
+  const setStoreHere = useCallback(async () => {
+    if (loc.kind !== "fix") return;
+    setSettingLoc(true);
+    try {
+      await attendance.createLocation(api, {
+        name: t("mobile.attendance.geofence.defaultName"),
+        latitude: loc.latitude,
+        longitude: loc.longitude,
+        geofenceRadiusM: 100,
+      });
+      await qc.invalidateQueries({ queryKey: ["attendance", "locations"] });
+      setNotice({ tone: "ok", text: t("mobile.attendance.geofence.setDone") });
+    } catch {
+      setNotice({ tone: "err", text: t("mobile.attendance.geofence.setFailed") });
+    } finally {
+      setSettingLoc(false);
+    }
+  }, [loc, qc, t]);
+
   // ---- submit ---------------------------------------------------------------
   const last = statusQ.data ?? null;
   const nextType: "check_in" | "check_out" =
@@ -686,7 +709,15 @@ export default function AttendanceScreen() {
                 </View>
               </View>
             ) : noLocations ? (
-              <Text style={styles.body}>{t("mobile.attendance.geofence.noLocations")}</Text>
+              <View style={{ gap: 10 }}>
+                <Text style={styles.body}>{t("mobile.attendance.geofence.setHereHint")}</Text>
+                <Button
+                  label={t("mobile.attendance.geofence.setHere")}
+                  loading={settingLoc}
+                  onPress={() => void setStoreHere()}
+                  testID="attendance-set-location"
+                />
+              </View>
             ) : canReadTeam && locationsQ.isPending ? (
               <ActivityIndicator color={colors.accent} />
             ) : (

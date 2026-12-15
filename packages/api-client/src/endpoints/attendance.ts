@@ -82,6 +82,13 @@ export async function listLocations(c: ApiClient): Promise<StoreLocation[]> {
   return res.locations ?? [];
 }
 
+export async function createLocation(
+  c: ApiClient,
+  body: { name: string; latitude: number; longitude: number; geofenceRadiusM?: number },
+): Promise<void> {
+  await c.request("/api/attendance/locations", { method: "POST", body: JSON.stringify(body) });
+}
+
 export interface ListEventsParams {
   employeeId?: string;
   /** ISO timestamps; the server defaults to start-of-month … end-of-today. */

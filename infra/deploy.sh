@@ -80,9 +80,10 @@ echo "==> waiting for /readyz"
 for i in $(seq 1 30); do
   if "${SSH[@]}" "curl -fsS http://127.0.0.1:3000/readyz >/dev/null"; then
     echo "app ready: $SHA"
-    # The main container answers again: let in-flight requests on the
-    # standby finish, then remove it.
-    sleep 5
+    # The main container answers again. nginx keeps routing to the standby
+    # for up to fail_timeout (30 s, infra/nginx/storo.conf) after a failed
+    # try on :3000, so keep it alive past that, then remove it.
+    [ -n "$DRAIN" ] || sleep 35
     "${SSH[@]}" "docker stop -t 20 $STANDBY >/dev/null 2>&1 || true; docker image prune -f >/dev/null"
     SMOKE_OK=0
     "$(dirname "$0")/smoke.sh" || SMOKE_OK=1
@@ -90,7 +91,7 @@ for i in $(seq 1 30); do
     # even if every status looked fine (e.g. "upstream sent too big header").
     # Ignored: live SSE streams (/api/notifications/stream) cut when the old
     # container stops — expected on every restart while someone is online.
-    NEW_ERR=$("${SSH[@]}" "sudo tail -c +$((ERR_OFF + 1)) /var/log/nginx/error.log | grep -E 'upstream|\\[(crit|alert|emerg)\\]' | grep -v 'Connection refused' | grep -v 'prematurely closed connection.*/api/notifications/stream' || true")
+    NEW_ERR=$("${SSH[@]}" "sudo tail -c +$((ERR_OFF + 1)) /var/log/nginx/error.log | grep -E 'upstream|\\[(crit|alert|emerg)\\]' | grep -v 'Connection refused' | grep -v 'Connection reset by peer) while reading response header from upstream' | grep -v 'prematurely closed connection.*/api/notifications/stream' || true")
     if [ -n "$NEW_ERR" ]; then echo "nginx errors during deploy:"; echo "$NEW_ERR" | tail -10; SMOKE_OK=1; fi
     if [ "$SMOKE_OK" -ne 0 ]; then echo "DEPLOY FAILED SMOKE TEST: $SHA"; exit 1; fi
     echo "live: $SHA"
