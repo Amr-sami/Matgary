@@ -29,7 +29,10 @@ const productRoute = await import("@/app/api/products/[id]/route");
 const deleteRoute = await import("@/app/api/account/delete/route");
 const { listProducts, listLowStockProducts } = await import("@/lib/repo/catalog");
 const { withTenant, withTenantDirectory } = await import("@/lib/db");
-const { products, sales, tenants } = await import("@/lib/db/schema");
+const { products, sales, tenants, users } = await import("@/lib/db/schema");
+const { db } = await import("@/lib/db");
+const { cacheGet, cacheSet } = await import("@/lib/cache");
+const { userContextKey } = await import("@/lib/session-revocation");
 
 const del = (id: string) =>
   productRoute.DELETE(new NextRequest(`http://localhost/api/products/${id}`, { method: "DELETE" }), {
@@ -80,8 +83,10 @@ describe("DELETE /api/products/[id]", () => {
 });
 
 describe("POST /api/account/delete", () => {
-  it("deletes the store immediately", async () => {
+  it("deletes the store and its accounts immediately, so the email is free again", async () => {
     const T = await fx.seedPayrollTenant("storedel");
+    // A cached context naming the store, as a signed-in owner would have.
+    await cacheSet(userContextKey(T.ownerId), { tenantId: T.tenantId }, 60);
     principal.value = { tenantId: T.tenantId, userId: T.ownerId, branchId: T.branchId, role: "owner", permissions: [] };
     const [t] = await withTenantDirectory((tx) =>
       tx.select({ slug: tenants.slug }).from(tenants).where(eq(tenants.id, T.tenantId)),
@@ -99,5 +104,9 @@ describe("POST /api/account/delete", () => {
       tx.select({ id: tenants.id }).from(tenants).where(eq(tenants.id, T.tenantId)),
     );
     expect(left).toHaveLength(0);
+    const owner = await db.select({ id: users.id }).from(users).where(eq(users.id, T.ownerId));
+    expect(owner).toHaveLength(0);
+    // The cache no longer names the deleted store.
+    expect(await cacheGet(userContextKey(T.ownerId))).toBeNull();
   });
 });

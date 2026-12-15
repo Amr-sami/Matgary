@@ -1,6 +1,7 @@
 import { and, eq, isNotNull, lte, sql } from "drizzle-orm";
 import { withTenant, withTenantDirectory } from "@/lib/db";
 import { tenants, tenantDeletions, tenantMembers, users } from "@/lib/db/schema";
+import { finishUserRevocation } from "@/lib/session-revocation";
 
 // H12 — schedule, cancel, and enforce tenant deletion with a 30-day grace.
 // Hard delete relies on the `onDelete: "cascade"` FK clauses already present
@@ -108,7 +109,33 @@ async function purgeTenant(tenantId: string, slug: string, scheduledAt: Date): P
     );
     // In the dying tenant's own context (0088): the cascade then runs as the
     // table owner through every tenant-scoped FK.
-    await withTenant(t.id, (tx) => tx.delete(tenants).where(eq(tenants.id, t.id)));
+    //
+    // The store's accounts go with it (owner's call, 2026-12-15): v1 accounts
+    // belong to one store, so a deleted store's owner and staff are removed
+    // too and the owner can sign up again with the same email (same rule as
+    // removing a team member in lib/repo/team.ts).
+    const memberIds = await withTenant(t.id, async (tx) => {
+      const members = await tx
+        .select({ userId: tenantMembers.userId })
+        .from(tenantMembers)
+        .where(eq(tenantMembers.tenantId, t.id));
+      await tx.delete(tenants).where(eq(tenants.id, t.id));
+      const ids = members.map((m) => m.userId);
+      if (ids.length > 0) {
+        await tx.execute(sql`
+          DELETE FROM users u
+           WHERE u.id IN (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})
+             AND NOT EXISTS (SELECT 1 FROM tenant_members m WHERE m.user_id = u.id)
+        `);
+      }
+      return ids;
+    });
+    // After the commit: the cached context still names the deleted store for
+    // up to a minute, and a sign-in in that window tried to register a device
+    // against it (FK error). Bust it and end every live session now.
+    for (const userId of memberIds) {
+      await finishUserRevocation(userId, "member_removed").catch(() => {});
+    }
   }
 }
 
