@@ -27,9 +27,14 @@ export const CATALOG_CACHE: CacheWindow = { maxAge: 60, swr: 300 };
 export const SETTINGS_CACHE: CacheWindow = { maxAge: 60, swr: 300 };
 export const BRANCH_CACHE: CacheWindow = { maxAge: 120, swr: 600 };
 
-export function cacheHeaders(w: CacheWindow): HeadersInit {
+export function cacheHeaders(_w: CacheWindow): HeadersInit {
+  // `no-cache`, not max-age (field report 2026-12-15): iOS's URL cache honoured
+  // max-age=60, so the app's refetch right after adding a category got the
+  // phone's stored list and the new row appeared a minute later. Freshness is
+  // the server's job (Redis, busted on every write); the client must always
+  // revalidate. The windows stay in the signature for the callers.
   return {
-    "Cache-Control": `private, max-age=${w.maxAge}, stale-while-revalidate=${w.swr}`,
+    "Cache-Control": "private, no-cache",
     Vary: "Cookie",
   };
 }
