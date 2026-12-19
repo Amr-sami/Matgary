@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { withTenant } from "@/lib/db";
 import { sales, salePayments } from "@/lib/db/schema";
+import { hasKeptSql, netLineTotal, netTotalSql, returnedQtyOf, round2 } from "@/lib/repo/sale-net";
 
 // Customer ledger — read + mutate side. Customers are derived from
 // sales.customer_phone (no separate customers table), so the "ledger"
@@ -36,8 +37,12 @@ export interface LedgerInvoice {
   lines: Array<{
     saleId: string;
     productName: string;
+    /** Pieces the customer kept (sold − returned). */
     quantity: number;
+    /** Pieces returned from this line (0 when none). */
+    returnedQuantity: number;
     pricePerUnit: number;
+    /** Value of the kept pieces. */
     lineTotal: number;
   }>;
 }
@@ -94,7 +99,9 @@ export async function getCustomerLedger(
     const filters = [
       eq(sales.tenantId, tenantId),
       inArray(sales.customerPhone, phoneVariants(customerPhone)),
-      eq(sales.isReturned, false),
+      // Fully returned lines drop out; partly returned ones stay at the
+      // value of the pieces kept (sale-net.ts).
+      hasKeptSql(),
     ];
     // Tenant-scoped by default. Legacy `sales.branch_id` filter is applied
     // only when the caller passes a non-null branch — the AI path always
@@ -128,12 +135,14 @@ export async function getCustomerLedger(
     for (const r of rows) {
       const id = r.invoiceId ?? r.id;
       const existing = byInvoice.get(id);
-      const lineTotal = Number(r.totalPrice);
-      const linePaid = Number(r.amountPaid ?? 0);
+      const lineTotal = netLineTotal(r);
+      const linePaid = Math.min(Number(r.amountPaid ?? 0), lineTotal);
+      const returnedQuantity = returnedQtyOf(r);
       const line = {
         saleId: r.id,
         productName: r.productName,
-        quantity: r.quantitySold,
+        quantity: r.quantitySold - returnedQuantity,
+        returnedQuantity,
         pricePerUnit: Number(r.pricePerUnit),
         lineTotal,
       };
@@ -170,7 +179,9 @@ export async function getCustomerLedger(
     const invoices: LedgerInvoice[] = Array.from(byInvoice.values())
       .map((acc) => ({
         ...acc,
-        balance: Math.max(0, acc.total - acc.amountPaid),
+        total: round2(acc.total),
+        amountPaid: round2(acc.amountPaid),
+        balance: round2(Math.max(0, acc.total - acc.amountPaid)),
       }))
       .sort((a, b) => b.date.getTime() - a.date.getTime());
 
@@ -187,6 +198,9 @@ export async function getCustomerLedger(
       paidBalance += inv.amountPaid;
     }
 
+    lifetimeValue = round2(lifetimeValue);
+    outstandingBalance = round2(outstandingBalance);
+    paidBalance = round2(paidBalance);
     return {
       customerName: rows[0].customerName,
       customerPhone,
@@ -237,7 +251,7 @@ export async function markCustomerAllPaid(
     const rows = await tx
       .select({
         id: sales.id,
-        totalPrice: sales.totalPrice,
+        totalPrice: sql<string>`${netTotalSql()}`,
         amountPaid: sales.amountPaid,
         invoiceId: sales.invoiceId,
       })
@@ -247,7 +261,7 @@ export async function markCustomerAllPaid(
           eq(sales.tenantId, tenantId),
           eq(sales.branchId, branchId),
           inArray(sales.customerPhone, phoneVariants(customerPhone)),
-          eq(sales.isReturned, false),
+          hasKeptSql(),
           eq(sales.isPaid, false),
         ),
       );
@@ -275,7 +289,7 @@ export async function markCustomerAllPaid(
     // them. tenant_id stays as the RLS belt-and-braces.
     await tx.execute(sql`
       UPDATE sales
-         SET amount_paid     = CAST(total_price AS numeric(14,2)),
+         SET amount_paid     = ${netTotalSql()},
              is_paid         = true,
              paid_at         = now(),
              partial_paid_at = NULL

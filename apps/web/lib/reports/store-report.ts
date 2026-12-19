@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 
 import { db, withTenant } from "@/lib/db";
 import { loadInsightsOverview } from "@/lib/repo/insights";
+import { hasKeptSql, netTotalSql } from "@/lib/repo/sale-net";
 
 /**
  * Everything the emailed store report (daily / weekly / monthly PDF) shows,
@@ -152,9 +153,9 @@ export async function buildStoreReport(
     const [deferred] = rowsOf(
       await tx.execute(sql`
         select count(distinct coalesce(invoice_id, id::text)) as n,
-               coalesce(sum(total_price::numeric - coalesce(amount_paid::numeric, 0)), 0) as outstanding
+               coalesce(sum(greatest(${netTotalSql()} - coalesce(amount_paid::numeric, 0), 0)), 0) as outstanding
         from sales
-        where tenant_id = ${tenantId} and payment_method = 'deferred' and is_paid = false and is_returned = false`),
+        where tenant_id = ${tenantId} and payment_method = 'deferred' and is_paid = false and ${hasKeptSql()}`),
     );
     const members = rowsOf(
       await tx.execute(sql`

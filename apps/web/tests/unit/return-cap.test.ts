@@ -64,6 +64,7 @@ const fake = vi.hoisted(() => {
       };
       b.where = () => b;
       b.limit = () => b;
+      b.orderBy = () => b;
       b.for = (strength: string) => {
         q.lock = strength;
         return b;
@@ -120,9 +121,29 @@ const saleRow = (quantitySold: number) => ({
   returnedQuantity: null,
 });
 
-/** Script: the sale row, then Σ(returns) for it, then (if it gets that far) the product row. */
+/**
+ * Script: the line's invoice id (none here, so no invoice-wide lock), the
+ * sale row, Σ(returns) for it, then (if it gets that far) the product row
+ * and the payment-rebalance read of the line (cash, fully paid).
+ */
 function script(quantitySold: number, alreadyReturned: number, stock = 4) {
-  fake.state.reads = [[saleRow(quantitySold)], [{ total: alreadyReturned }], [{ quantity: stock, branchId: C.BRANCH }]];
+  fake.state.reads = [
+    [{ invoiceId: null }],
+    [saleRow(quantitySold)],
+    [{ total: alreadyReturned }],
+    [{ quantity: stock, branchId: C.BRANCH }],
+    [
+      {
+        id: C.SALE,
+        totalPrice: String(100 * quantitySold),
+        quantitySold,
+        isReturned: true,
+        returnedQuantity: quantitySold,
+        amountPaid: "0",
+        isPaid: true,
+      },
+    ],
+  ];
 }
 
 async function attempt(returnedQuantity: number) {
@@ -152,7 +173,7 @@ describe("recordReturn — R25 return cap", () => {
     expect(fake.state.updates).toEqual([]);
     expect(fake.state.inserts).toEqual([]);
     // Refused from the sale + returns reads alone: the product was never touched.
-    expect(fake.state.selects.map((s) => s.table)).toEqual(["sales", "returns"]);
+    expect(fake.state.selects.map((s) => s.table)).toEqual(["sales", "sales", "returns"]);
   });
 
   it("the cap is cumulative: 3 sold, 2 already returned → 2 is refused with maxQty 1", async () => {
@@ -170,7 +191,7 @@ describe("recordReturn — R25 return cap", () => {
 
   it("exactly the remainder is accepted: stock credited, running total kept, returns + history rows written", async () => {
     script(3, 2, 4);
-    expect(await attempt(1)).toEqual({ returnId: "ret-1" });
+    expect(await attempt(1)).toEqual({ returnId: "ret-1", refundAmount: 0 });
 
     expect(fake.state.updates).toEqual([
       { table: "products", set: expect.objectContaining({ quantity: 5 }) },
@@ -188,7 +209,7 @@ describe("recordReturn — R25 return cap", () => {
 
   it("a first full return of the whole line is accepted", async () => {
     script(2, 0, 8);
-    expect(await attempt(2)).toEqual({ returnId: "ret-1" });
+    expect(await attempt(2)).toEqual({ returnId: "ret-1", refundAmount: 0 });
     expect(fake.state.updates[1]).toEqual({
       table: "sales",
       set: expect.objectContaining({ returnedQuantity: 2 }),
@@ -198,11 +219,11 @@ describe("recordReturn — R25 return cap", () => {
   it("reads the sale row FOR UPDATE so concurrent returns serialise on the cap", async () => {
     script(1, 0);
     await attempt(1);
-    expect(fake.state.selects[0]).toEqual({ table: "sales", lock: "update" });
+    expect(fake.state.selects[1]).toEqual({ table: "sales", lock: "update" });
   });
 
   it("an unknown sale is still 'البيع غير موجود' (unchanged)", async () => {
-    fake.state.reads = [[]];
+    fake.state.reads = [[], []];
     await expect(attempt(1)).rejects.toThrow("البيع غير موجود");
   });
 });

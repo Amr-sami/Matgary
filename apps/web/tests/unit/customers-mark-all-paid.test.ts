@@ -158,7 +158,8 @@ describe("markCustomerAllPaid — raw UPDATE binds no Date", () => {
     expect(text).toMatch(/paid_at\s*=\s*now\(\)/);
     expect(text).toMatch(/partial_paid_at\s*=\s*NULL/);
     expect(text).toMatch(/is_paid\s*=\s*true/);
-    expect(text).toMatch(/amount_paid\s*=\s*CAST\(total_price AS numeric\(14,2\)\)/);
+    // The kept value after returns, not the gross line total (sale-net.ts).
+    expect(text).toMatch(/amount_paid\s*=\s*ROUND\(CAST\(total_price AS numeric\(14,2\)\) \* \(quantity_sold - /);
   });
 
   it("keys the UPDATE by the ids the SELECT returned, not by one phone spelling", async () => {

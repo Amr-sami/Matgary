@@ -55,6 +55,7 @@ import {
 } from "@/lib/repo/collections";
 import { flushMatchEffects } from "@/lib/repo/collection-matching";
 import { isDigitalMethod } from "@matgary/domain/collections/types";
+import { netLineTotal, round2, netTotalSql, hasKeptSql } from "@/lib/repo/sale-net";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -2056,13 +2057,13 @@ export async function settleCustomerPayment(
     const unpaidRows = (await tx.execute(sql`
       SELECT id,
              invoice_id,
-             total_price,
+             ${netTotalSql()} AS total_price,
              amount_paid,
              sale_date
         FROM sales
        WHERE tenant_id      = ${tenantId}
          AND customer_phone = ${input.customerPhone}
-         AND is_returned    = false
+         AND ${hasKeptSql()}
          AND is_paid        = false
          ${
            input.invoiceIds && input.invoiceIds.length > 0
@@ -2110,10 +2111,12 @@ export async function settleCustomerPayment(
       const lineAlreadyPaid = Number(row.amount_paid);
       const lineOwed = Math.max(0, lineTotal - lineAlreadyPaid);
       if (lineOwed <= 0) continue;
-      const apply = Math.min(remaining, lineOwed);
-      const newPaid = lineAlreadyPaid + apply;
-      const fullyPaid = newPaid >= lineTotal;
-      remaining -= apply;
+      // Cents, not floats: 230 split over lines like 101.61 + 54.20 + …
+      // drifted to 0.0000000001 short and left the last line "unpaid".
+      const apply = round2(Math.min(remaining, lineOwed));
+      const newPaid = round2(lineAlreadyPaid + apply);
+      const fullyPaid = newPaid >= lineTotal - 0.004;
+      remaining = round2(remaining - apply);
       if (fullyPaid && row.invoice_id) {
         fullySettledInvoices.add(row.invoice_id);
       }
@@ -2363,7 +2366,23 @@ async function recordReturnTx(
   tx: Tx,
   tenantId: string,
   input: RecordReturnInput,
-): Promise<{ returnId: string }> {
+): Promise<{ returnId: string; refundAmount: number }> {
+  // Lock every line of the invoice first, in id order: the payment
+  // rebalance below rewrites them, and two returns on one invoice must take
+  // the locks in the same order.
+  const [head] = await tx
+    .select({ invoiceId: sales.invoiceId })
+    .from(sales)
+    .where(and(eq(sales.tenantId, tenantId), eq(sales.id, input.saleId)))
+    .limit(1);
+  if (head?.invoiceId) {
+    await tx
+      .select({ id: sales.id })
+      .from(sales)
+      .where(and(eq(sales.tenantId, tenantId), eq(sales.invoiceId, head.invoiceId)))
+      .orderBy(sales.id)
+      .for("update");
+  }
   // FOR UPDATE: two returns against the same line serialise here, so the
   // second one sums the first one's row below instead of racing past the
   // cap.
@@ -2454,13 +2473,80 @@ async function recordReturnTx(
   // (refunds are the owner's outgoing transfers, 03 §C.4).
   await onSaleReturned(tx, tenantId, input.saleId, created.id, input.returnedQuantity);
 
-  return { returnId: created.id };
+  const refundAmount = await rebalanceInvoicePayments(tx, tenantId, sale.invoiceId ?? null, sale.id);
+  return { returnId: created.id, refundAmount };
+}
+
+/**
+ * After a return, keep the invoice's payments where they belong (owner
+ * report 2026-12-19). Money paid against returned pieces first covers what
+ * the customer still owes for the pieces they kept on the same invoice; only
+ * what is left over is refunded. Each line ends with amount_paid ≤ its kept
+ * value and is_paid recomputed, so every receivables reader (statement,
+ * settlement, mark-all-paid, reports) can use `net − amount_paid` per line.
+ * Returns the refund due to the customer (0 when nothing was overpaid).
+ */
+async function rebalanceInvoicePayments(
+  tx: Tx,
+  tenantId: string,
+  invoiceId: string | null,
+  saleId: string,
+): Promise<number> {
+  const rows = await tx
+    .select({
+      id: sales.id,
+      totalPrice: sales.totalPrice,
+      quantitySold: sales.quantitySold,
+      isReturned: sales.isReturned,
+      returnedQuantity: sales.returnedQuantity,
+      amountPaid: sales.amountPaid,
+      isPaid: sales.isPaid,
+    })
+    .from(sales)
+    .where(
+      and(
+        eq(sales.tenantId, tenantId),
+        invoiceId ? eq(sales.invoiceId, invoiceId) : eq(sales.id, saleId),
+      ),
+    )
+    .orderBy(sales.saleDate, sales.id);
+  const lines = rows.map((r) => {
+    // amount_paid is authoritative (migration 0037 backfilled it). Do NOT
+    // read is_paid as "paid in full": a fully returned line is is_paid with
+    // amount_paid 0, and a second return in the same batch would count its
+    // whole price as paid.
+    const paid = Number(r.amountPaid ?? 0);
+    return { id: r.id, net: netLineTotal(r), paid, oldPaid: paid, oldIsPaid: r.isPaid };
+  });
+  const totalPaid = round2(lines.reduce((a, l) => a + l.paid, 0));
+  const totalNet = round2(lines.reduce((a, l) => a + l.net, 0));
+  const keep = Math.min(totalPaid, totalNet);
+  const next = lines.map((l) => Math.min(l.paid, l.net));
+  let pool = round2(keep - next.reduce((a, n) => a + n, 0));
+  for (let i = 0; i < lines.length && pool > 0.004; i++) {
+    const room = round2(lines[i]!.net - next[i]!);
+    if (room <= 0) continue;
+    const add = Math.min(room, pool);
+    next[i] = round2(next[i]! + add);
+    pool = round2(pool - add);
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]!;
+    const paid = round2(next[i]!);
+    const isPaid = paid >= l.net - 0.004;
+    if (Math.abs(paid - l.oldPaid) < 0.005 && isPaid === l.oldIsPaid) continue;
+    await tx
+      .update(sales)
+      .set({ amountPaid: String(paid), isPaid })
+      .where(and(eq(sales.tenantId, tenantId), eq(sales.id, l.id)));
+  }
+  return round2(totalPaid - keep);
 }
 
 export async function recordReturn(
   tenantId: string,
   input: RecordReturnInput,
-): Promise<{ returnId: string }> {
+): Promise<{ returnId: string; refundAmount: number }> {
   const result = await withTenant(tenantId, async (tx) => {
     // Digital collections: parts before lines (05 §4.9 lock order).
     await lockCollectionsForSales(tx, tenantId, [input.saleId]);
@@ -2480,17 +2566,19 @@ export async function recordReturns(
   tenantId: string,
   items: { saleId: string; productId: string; returnedQuantity: number }[],
   reason: string,
-): Promise<{ returnIds: string[] }> {
+): Promise<{ returnIds: string[]; refundAmount: number }> {
   const result = await withTenant(tenantId, async (tx) => {
     // Parts before lines, for every sale in the batch, once (05 §4.9).
     await lockCollectionsForSales(tx, tenantId, [...new Set(items.map((i) => i.saleId))]);
     const returnIds: string[] = [];
+    let refundAmount = 0;
     // Stable order so two concurrent batches lock lines in the same order.
     for (const item of [...items].sort((a, b) => a.saleId.localeCompare(b.saleId))) {
       const r = await recordReturnTx(tx, tenantId, { ...item, reason });
       returnIds.push(r.returnId);
+      refundAmount = round2(refundAmount + r.refundAmount);
     }
-    return { returnIds };
+    return { returnIds, refundAmount };
   });
   await bustInsightsCache(tenantId);
   return result;

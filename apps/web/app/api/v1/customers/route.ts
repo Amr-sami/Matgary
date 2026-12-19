@@ -14,6 +14,7 @@ import {
 } from "@/lib/repo/customer-cursor";
 import { zText } from "@/lib/validation/schemas";
 import { normalizeDigits } from "@matgary/domain/collections/normalize";
+import { hasKeptSql, netTotalSql } from "@/lib/repo/sale-net";
 
 // GET /api/v1/customers — the customer list, aggregated on the server.
 //
@@ -201,7 +202,7 @@ export async function GET(req: NextRequest) {
   const baseWhere = sql`
     WHERE tenant_id      = ${r.ctx.tenantId}
       AND branch_id      = ${r.ctx.branchId}
-      AND is_returned    = false
+      AND ${hasKeptSql()}
       AND customer_phone IS NOT NULL
       AND btrim(customer_phone) <> ''
   `;
@@ -245,7 +246,7 @@ export async function GET(req: NextRequest) {
         (array_agg(customer_name ORDER BY sale_date DESC, id DESC)
            FILTER (WHERE customer_name IS NOT NULL
                      AND btrim(customer_name) <> ''))[1] AS name,
-        SUM(CAST(total_price AS numeric(14,2)))::text AS total_spend,
+        SUM(${netTotalSql()})::text AS total_spend,
         COUNT(DISTINCT COALESCE(invoice_id, id::text))::int AS invoice_count,
         MAX(sale_date) AS last_purchase_at,
         -- The same instant as text at full precision, for the cursor only.
@@ -254,11 +255,11 @@ export async function GET(req: NextRequest) {
         to_char(MAX(sale_date) AT TIME ZONE 'UTC', ${LAST_PURCHASE_AT_TO_CHAR})
           AS last_purchase_at_iso,
         COALESCE(
-          SUM(GREATEST(CAST(total_price AS numeric(14,2)) - amount_paid, 0)),
+          SUM(GREATEST(${netTotalSql()} - amount_paid, 0)),
           0
         )::text AS outstanding,
         MIN(sale_date) FILTER (
-          WHERE CAST(total_price AS numeric(14,2)) - amount_paid > 0
+          WHERE ${netTotalSql()} - amount_paid > 0
         ) AS oldest_unpaid_at,
         -- Distinct customers after filtering, before LIMIT: the first page's
         -- total, without the second aggregation pass it used to cost.
