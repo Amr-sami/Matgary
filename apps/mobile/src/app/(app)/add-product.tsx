@@ -156,13 +156,15 @@ export default function AddProductScreen() {
   // Retry before Next opens up; a category without attributes is not blocked.
   const attrsBlocked = attributes.isError && !!pickedCategory?.hasAttributes;
 
-  // The rail is always four segments. The web skips step 2 when the category
-  // has no attributes, and so does goTo() here — but the step stays in the
-  // list: dropping it re-counted "step 1 of 3" to "of 4" and re-drew the rail
-  // the moment a category was tapped, mid-step (F77). Its segment is dimmed
-  // instead.
+  // The web skips step 2 when the category has no attributes, and so does
+  // goTo() here. Owner report 2026-12-19: a rail that stayed at "of 4" made
+  // Next look like it jumped from 1 to 3, so once the picked category is known
+  // to have no attributes the step leaves the count ("1 of 3 → 3 of 3").
   const hasAttrs = attrs.length > 0;
+  const attrsSkipped = category !== null && !hasAttrs && !attrsPending;
   const step = STEPS[Math.min(stepIdx, STEPS.length - 1)];
+  const shownSteps = attrsSkipped ? STEPS.filter((k) => k !== "attributes") : STEPS;
+  const shownIdx = Math.max(0, shownSteps.indexOf(step));
 
   // One shared parser (@/lib/number-field → @matgary/domain): Arabic/Persian
   // digits, "٫" and the decimal comma accepted; >2 decimals, junk, overflow
@@ -407,24 +409,15 @@ export default function AddProductScreen() {
   return (
     <Screen
       title={t("app.inventory.tools.addProduct")}
-      subtitle={t("mobile.common.step", { step: stepIdx + 1, total: STEPS.length, title: STEP_TITLES()[step] })}
+      subtitle={t("mobile.common.step", { step: shownIdx + 1, total: shownSteps.length, title: STEP_TITLES()[step] })}
       onRefresh={refresh}
       refreshing={categories.isRefetching || brands.isRefetching}
     >
       <View style={styles.rail}>
-        {STEPS.map((key, i) => {
-          const skipped = key === "attributes" && category !== null && !hasAttrs && !attrsPending;
-          return (
-            <View
-              key={key}
-              style={[styles.dot, i <= stepIdx && styles.dotActive, skipped && styles.dotSkipped]}
-            />
-          );
-        })}
+        {shownSteps.map((key, i) => (
+          <View key={key} style={[styles.dot, i <= shownIdx && styles.dotActive]} />
+        ))}
       </View>
-      {step === "details" && attrsLoadedEmpty ? (
-        <Text style={styles.railNote}>{t("mobile.product.noAttributesStep")}</Text>
-      ) : null}
 
       {step === "details" ? (
         <Card>
@@ -877,8 +870,6 @@ const styles = StyleSheet.create({
   dotActive: { backgroundColor: colors.accent },
   // The attributes segment when the category has none: kept in the rail so
   // the count never changes, dimmed so it reads as skipped.
-  dotSkipped: { backgroundColor: colors.border },
-  railNote: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary, marginTop: -spacing.sm, ...RTL_TEXT },
   form: { gap: spacing.lg },
   label: { fontFamily: fonts.medium, fontSize: 14, color: colors.textSecondary, marginBottom: spacing.sm, ...RTL_TEXT },
   hint: { fontFamily: fonts.regular, fontSize: 13, color: colors.textSecondary, marginTop: spacing.sm, marginBottom: spacing.sm, ...RTL_TEXT },

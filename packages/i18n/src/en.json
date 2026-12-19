@@ -7159,7 +7159,6 @@
       "photoFailedBlocksSave": "Photo upload failed — retry or remove it in the Photo step before saving",
       "pricePlaceholder": "e.g. 150",
       "quantityPlaceholder": "e.g. 10",
-      "noAttributesStep": "No attributes for this category — step 2 is skipped",
       "addFirstCategory": "Add your first category",
       "categoriesEmptyAskOwner": "No categories yet. Ask the store owner to add one first."
     },
