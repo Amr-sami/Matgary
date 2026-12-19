@@ -91,6 +91,7 @@ export function EmployeeScheduleCard({ userId }: { userId: string }) {
   const [days, setDays] = useState<Record<number, DayDraft>>({});
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [seeded, setSeeded] = useState<string | null>(null);
+  const [overnightOk, setOvernightOk] = useState(false);
 
   // Seed the draft from the stored row once it arrives (and after a save).
   useEffect(() => {
@@ -113,12 +114,14 @@ export function EmployeeScheduleCard({ userId }: { userId: string }) {
 
   const setDay = (d: number, patch: Partial<DayDraft>) => {
     setMsg(null);
+    setOvernightOk(false);
     setDays((prev) => ({ ...prev, [d]: { ...prev[d]!, ...patch } }));
   };
 
   /** Changing the default moves every day that still followed the old one. */
   const setDefault = (which: "start" | "end", v: string) => {
     setMsg(null);
+    setOvernightOk(false);
     const old = which === "start" ? defStart : defEnd;
     (which === "start" ? setDefStart : setDefEnd)(v);
     setDays((prev) => {
@@ -132,6 +135,13 @@ export function EmployeeScheduleCard({ userId }: { userId: string }) {
     mutationFn: async () => {
       const all = [defStart, defEnd, ...WEEK.flatMap((d) => [days[d]!.start, days[d]!.end])];
       if (all.some((v) => !HHMM.test(v))) throw new Error(t("mobile.team.schedule.badTime"));
+      const reversed = [{ start: defStart, end: defEnd }, ...WEEK.filter((d) => days[d]!.works).map((d) => days[d]!)].find(
+        (x) => x.end <= x.start,
+      );
+      if (reversed && !overnightOk) {
+        setOvernightOk(true);
+        throw new Error(t("mobile.team.schedule.endBeforeStart", { start: reversed.start, end: reversed.end }));
+      }
       let workDays = 0;
       const dayTimes: Record<string, { start: string; end: string }> = {};
       for (const d of WEEK) {
@@ -178,8 +188,9 @@ export function EmployeeScheduleCard({ userId }: { userId: string }) {
             <View style={styles.defaultRow}>
               <Text style={styles.defaultLabel}>{t("mobile.team.schedule.everyDay")}</Text>
               <View style={styles.times}>
+                <Text style={styles.dash}>{t("mobile.team.schedule.from")}</Text>
                 <TimeBox value={defStart} onChange={(v) => setDefault("start", v)} testID="schedule-default-start" />
-                <Text style={styles.dash}>–</Text>
+                <Text style={styles.dash}>{t("mobile.team.schedule.to")}</Text>
                 <TimeBox value={defEnd} onChange={(v) => setDefault("end", v)} testID="schedule-default-end" />
               </View>
             </View>
@@ -196,8 +207,9 @@ export function EmployeeScheduleCard({ userId }: { userId: string }) {
                   <Text style={styles.dayName}>{t(`mobile.notifications.reports.days.${DOW_KEYS[d]}`)}</Text>
                   {day.works ? (
                     <View style={styles.times}>
+                      <Text style={styles.dash}>{t("mobile.team.schedule.from")}</Text>
                       <TimeBox value={day.start} onChange={(v) => setDay(d, { start: v })} testID={`schedule-day-${d}-start`} />
-                      <Text style={styles.dash}>–</Text>
+                      <Text style={styles.dash}>{t("mobile.team.schedule.to")}</Text>
                       <TimeBox value={day.end} onChange={(v) => setDay(d, { end: v })} testID={`schedule-day-${d}-end`} />
                     </View>
                   ) : (
@@ -242,10 +254,13 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   dayName: { ...RTL_TEXT, flex: 1, fontFamily: fonts.semibold, fontSize: 14, color: colors.text },
-  times: { flexDirection: "row", alignItems: "center", gap: 6, direction: "ltr" },
+  // Reading order: "from" first — on the right in Arabic. A forced LTR row
+  // put the start on the left, and an owner typing 13 → 23 right-to-left
+  // saved a 23:00 start (field report 2026-12-19: a "late" alert at 23:05).
+  times: { flexDirection: "row", alignItems: "center", gap: 4 },
   dash: { color: colors.textSecondary, fontFamily: fonts.regular },
   time: {
-    width: 64,
+    width: 58,
     height: 40,
     borderRadius: radius.md,
     borderWidth: 1,

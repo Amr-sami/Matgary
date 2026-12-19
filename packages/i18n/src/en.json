@@ -7083,7 +7083,31 @@
       "noProductsHint": "Add your first product to start selling.",
       "noProductsAskOwner": "Ask the store owner to add products first.",
       "addFirstProduct": "Add your first product",
-      "customerSearchHint": "Type a name or number to pick a past customer"
+      "customerSearchHint": "Type a name or number to pick a past customer",
+      "discount": {
+        "lineTitle": "Edit item",
+        "catalogPrice": "Catalog price {price}",
+        "unitPrice": "Selling price per unit",
+        "priceLocked": "Changing the price needs the \"Change price\" permission. You can still discount the item.",
+        "priceInvalid": "Enter a price above zero",
+        "lineDiscount": "Item discount",
+        "lineTotal": "Item total",
+        "percent": "Percent %",
+        "amount": "Amount EGP",
+        "percentValue": "Discount percent",
+        "amountValue": "Discount amount",
+        "egp": "EGP",
+        "invalid": "Enter a valid number",
+        "maxPercent": "Percent must be 0 to 100",
+        "maxAmount": "Discount can't be more than {max}",
+        "afterLines": "After item discounts: {total}",
+        "apply": "Apply discount",
+        "remove": "Remove discount",
+        "addOrder": "Discount on invoice",
+        "editOrder": "Edit invoice discount",
+        "badgePercent": "{n}% off",
+        "badgeAmount": "{amount} off"
+      }
     },
     "product": {
       "details": "Product details",
@@ -7600,7 +7624,10 @@
         "saved": "Schedule saved",
         "saveFailed": "Could not save the schedule",
         "loadFailed": "Could not load the schedule",
-        "badTime": "Write the time as 09:30"
+        "badTime": "Write the time as 09:30",
+        "from": "from",
+        "to": "to",
+        "endBeforeStart": "The end time ({end}) is before the start time ({start}). Check you didn't swap them. If it really is a night shift, tap Save again."
       }
     },
     "tasks": {
@@ -9283,6 +9310,12 @@
         "body": "Your receipt has no logo or store phone yet. Add them now so receipts carry your store's details.",
         "setup": "Set up receipt"
       }
+    },
+    "permissions": {
+      "title": "Stay informed.",
+      "body": "Storo needs two permissions:\n• Notifications: for every sale, staff check-ins, stock alerts and reports.\n• Location: to check in while you are at the store.\nYour location is never tracked in the background.",
+      "allow": "Allow",
+      "later": "Later"
     }
   },
   "payLink": {

@@ -13,6 +13,7 @@ import { errorText } from "@/lib/errors";
 import { useGoBack } from "@/lib/nav";
 import { useSession } from "@/stores/session";
 import { useBlocked } from "@/stores/blocked";
+import { usePush } from "@/stores/push";
 import { colors, fonts, radius, spacing } from "@/theme/tokens";
 import { RTL_TEXT } from "@/theme/rtl";
 import { t } from "@/i18n";
@@ -111,7 +112,14 @@ export default function ChangePasswordScreen() {
       // the change was in flight is stale now. Field report 2026-12-15: the
       // "you must change your password" text stayed until a manual refresh.
       useBlocked.getState().clear();
-      void qc.invalidateQueries();
+      // reset, not invalidate: an invalidated query keeps showing its old
+      // PASSWORD_CHANGE_REQUIRED error until the refetch lands (field report
+      // 2026-12-19: the banner stayed until a pull-to-refresh).
+      void qc.resetQueries();
+      // The push token POST at sign-in was refused behind the wall; register
+      // again now (field report: staff got no notifications until they opened
+      // Settings → Notifications).
+      usePush.getState().retry();
       if (wasWall) {
         // The wall REPLACED its way into the Settings stack, so a plain back
         // would leave this form as that tab's only screen and it showed up

@@ -35,6 +35,8 @@ export interface CartLine {
   available: number;
   lineDiscountType: DiscountType;
   lineDiscountValue: number;
+  /** The catalogue price when added; shown struck through once the price is changed. */
+  catalogPrice?: number;
 }
 
 /**
@@ -57,6 +59,11 @@ interface CartState extends CartPaymentFields {
   remove: (productId: string) => void;
   setCustomer: (name: string, phone: string) => void;
   setOrderDiscount: (type: DiscountType, value: number) => void;
+  /** Unit price (override_price only — the server re-checks) and line discount. */
+  setLine: (
+    productId: string,
+    patch: { pricePerUnit: number; lineDiscountType: DiscountType; lineDiscountValue: number },
+  ) => void;
   setNote: (note: string) => void;
   /**
    * Pick a method. Clears the account, parts and payer hints, then applies
@@ -107,6 +114,7 @@ export const useCart = create<CartState>((set) => ({
             productId: product.id,
             name: product.name,
             pricePerUnit: product.price,
+            catalogPrice: product.price,
             quantity: 1,
             available: product.quantity,
             lineDiscountType: "fixed",
@@ -135,6 +143,10 @@ export const useCart = create<CartState>((set) => ({
   setCustomer: (customerName, customerPhone) => set({ customerName, customerPhone }),
   setOrderDiscount: (orderDiscountType, orderDiscountValue) =>
     set({ orderDiscountType, orderDiscountValue }),
+  setLine: (productId, patch) =>
+    set((s) => ({
+      lines: s.lines.map((l) => (l.productId === productId ? { ...l, ...patch } : l)),
+    })),
   setNote: (note) => set({ note }),
   setPaymentMethod: (method, defaultAccountId = null) =>
     set({

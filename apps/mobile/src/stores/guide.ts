@@ -30,6 +30,15 @@ export function markGuideSeen(userId: string): void {
   storage.set(seenKey(userId), true);
 }
 
+/** The one-time permissions prompt (notifications + location) on first open. */
+const permsKey = (userId: string) => `perms-asked:${userId}`;
+export function hasAskedPermissions(userId: string): boolean {
+  return storage.getBoolean(permsKey(userId)) ?? false;
+}
+export function markPermissionsAsked(userId: string): void {
+  storage.set(permsKey(userId), true);
+}
+
 type Node = { measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => void };
 
 const nodes = new Map<GuideKey, Node>();

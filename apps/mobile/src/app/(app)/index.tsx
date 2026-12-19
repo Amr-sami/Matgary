@@ -7,7 +7,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "phosphor-react-native/src/icons/ArrowCounterClockwise";
@@ -20,6 +20,8 @@ import { api } from "@/api/client";
 import { usePullRefresh } from "@/components/layout/usePullRefresh";
 import { HeaderAccessories } from "@/components/shell/HeaderAccessories";
 import { FirstVisitGuide } from "@/components/guide/FirstVisitGuide";
+import { PermissionsPrompt } from "@/components/guide/PermissionsPrompt";
+import { hasAskedPermissions } from "@/stores/guide";
 import { RenewCountdown } from "@/components/subscription/RenewCountdown";
 import { ReadOnlyBanner } from "@/components/subscription/ReadOnlyBanner";
 import { money, shortDate } from "@/lib/format";
@@ -56,6 +58,12 @@ type RecentSale = dashboardApi.RecentSale;
  * which semantic colour each carries.
  */
 export default function DashboardScreen() {
+  // First open: the permissions card, then the first-visit guide.
+  const permsUserId = useSession((st) => st.me?.user.id);
+  const [permsAsked, setPermsAsked] = useState(() =>
+    permsUserId ? hasAskedPermissions(permsUserId) : false,
+  );
+  const onPermsDone = useCallback(() => setPermsAsked(true), []);
   const insets = useSafeAreaInsets();
   const me = useSession((s) => s.me);
   const seesMonth = Boolean(me?.isOwner) || (me?.permissions?.includes("view_insights") ?? false);
@@ -102,7 +110,11 @@ export default function DashboardScreen() {
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
-      <FirstVisitGuide onStart={() => scrollRef.current?.scrollTo({ y: 0, animated: false })} />
+      {permsAsked ? (
+        <FirstVisitGuide onStart={() => scrollRef.current?.scrollTo({ y: 0, animated: false })} />
+      ) : (
+        <PermissionsPrompt onDone={onPermsDone} />
+      )}
       <RenewCountdown />
       <ReadOnlyBanner />
       <ScrollView

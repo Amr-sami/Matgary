@@ -191,6 +191,16 @@ export async function runAttendanceLateSweep(
           const grace = s.graceMinutes === -1 ? defaultGrace : s.graceMinutes;
           const thresholdMin = scheduledMin + grace;
           const nowMin = hhmmToMinutes(local.localHhmm);
+          // A same-day shift that is already over is an absence for the
+          // reports, not a "late" ping at night (field report 2026-12-19).
+          const todayEnd =
+            (s.dayTimes as Record<string, { end?: string }> | null)?.[String(local.jsDow)]?.end ??
+            String(s.shiftEnd);
+          const endMin = hhmmToMinutes(todayEnd);
+          if (endMin > scheduledMin && nowMin >= endMin) {
+            skipped += 1;
+            continue;
+          }
           if (nowMin <= thresholdMin) {
             // Grace hasn't expired yet — not late.
             notLate += 1;

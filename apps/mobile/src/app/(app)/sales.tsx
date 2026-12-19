@@ -14,6 +14,9 @@ import { CloudSlashIcon as CloudSlash } from "phosphor-react-native/src/icons/Cl
 import { MinusIcon as Minus } from "phosphor-react-native/src/icons/Minus";
 import { PlusIcon as Plus } from "phosphor-react-native/src/icons/Plus";
 import { TrashIcon as Trash } from "phosphor-react-native/src/icons/Trash";
+import { PencilSimpleIcon as PencilSimple } from "phosphor-react-native/src/icons/PencilSimple";
+import { TagIcon as Tag } from "phosphor-react-native/src/icons/Tag";
+import { CartLineSheet, OrderDiscountSheet } from "@/components/sales/DiscountSheets";
 import { WarningCircleIcon as WarningCircle } from "phosphor-react-native/src/icons/WarningCircle";
 import { ApiError, catalog, sales as salesApi } from "@matgary/api-client";
 import { calcLineDiscount } from "@matgary/domain";
@@ -161,6 +164,10 @@ export default function SalesScreen() {
   // Owners always have manage_inventory; for staff, respect the explicit grant.
   // Used to offer the "Restock" shortcut on out-of-stock search results.
   const canRestock = permissions == null || permissions.includes("manage_inventory");
+  // Unit-price override: the server refuses a changed price without it (SEC-06).
+  const canEditPrice = isOwner || (permissions ?? []).includes("override_price");
+  const [editingLineId, setEditingLineId] = useState<string | null>(null);
+  const [orderDiscOpen, setOrderDiscOpen] = useState(false);
   // Read once (not reactive) so the dev-only local notification below can
   // compose seller + branch into the body without re-rendering onSuccess.
 
@@ -916,9 +923,23 @@ export default function SalesScreen() {
                     <Text numberOfLines={2} style={styles.cartName}>
                       {l.name}
                     </Text>
-                    <Text style={styles.cartUnit}>
-                      {money(l.pricePerUnit)} × {l.quantity}
-                    </Text>
+                    {/* Tap the price to change it (override_price) or discount the line. */}
+                    <Pressable
+                      onPress={() => setEditingLineId(l.productId)}
+                      style={styles.unitBtn}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={t("mobile.pos.discount.lineTitle")}
+                      testID={`pos-line-edit-${l.productId}`}
+                    >
+                      <PencilSimple size={13} color={colors.accent} />
+                      <Text style={styles.unitBtnText}>
+                        {money(l.pricePerUnit)} × {l.quantity}
+                      </Text>
+                      {l.catalogPrice != null && l.catalogPrice !== l.pricePerUnit ? (
+                        <Text style={styles.unitStrike}>{money(l.catalogPrice)}</Text>
+                      ) : null}
+                    </Pressable>
                   </View>
                   <Pressable
                     onPress={() => cart.remove(l.productId)}
@@ -952,12 +973,38 @@ export default function SalesScreen() {
                       <Plus size={16} color={colors.accent} weight="bold" />
                     </Pressable>
                   </View>
-                  <Text style={styles.cartTotal}>{money(l.quantity * l.pricePerUnit)}</Text>
+                  <View style={styles.lineTotalCol}>
+                    {l.lineDiscountValue > 0 ? (
+                      <Text style={styles.discBadge}>
+                        {l.lineDiscountType === "percentage"
+                          ? t("mobile.pos.discount.badgePercent", { n: l.lineDiscountValue })
+                          : t("mobile.pos.discount.badgeAmount", { amount: money(l.lineDiscountValue) })}
+                      </Text>
+                    ) : null}
+                    <Text style={styles.cartTotal}>
+                      {money(
+                        l.quantity * l.pricePerUnit -
+                          calcLineDiscount(l.quantity, l.pricePerUnit, l.lineDiscountType, l.lineDiscountValue),
+                      )}
+                    </Text>
+                  </View>
                 </View>
               </View>
             ))}
           </View>
 
+          <Button
+            label={
+              cart.orderDiscountValue > 0
+                ? t("mobile.pos.discount.editOrder")
+                : t("mobile.pos.discount.addOrder")
+            }
+            icon={Tag}
+            variant="outline"
+            onPress={() => setOrderDiscOpen(true)}
+            style={styles.orderDiscBtn}
+            testID="pos-order-discount"
+          />
           <View style={styles.totals} testID="pos-cart-totals">
             <TotalRow label={t("app.sales.form.totals.subtotal")} value={money(totals.subtotalGross)} />
             {totals.lineDiscountTotal > 0 ? (
@@ -1141,6 +1188,20 @@ export default function SalesScreen() {
             : null
         }
       />
+      <CartLineSheet
+        line={cart.lines.find((l) => l.productId === editingLineId) ?? null}
+        canEditPrice={canEditPrice}
+        onClose={() => setEditingLineId(null)}
+        onSave={(patch) => editingLineId && cart.setLine(editingLineId, patch)}
+      />
+      <OrderDiscountSheet
+        visible={orderDiscOpen}
+        base={totals.afterLines}
+        initialType={cart.orderDiscountType}
+        initialValue={cart.orderDiscountValue}
+        onClose={() => setOrderDiscOpen(false)}
+        onApply={(type, value) => cart.setOrderDiscount(type, value)}
+      />
     </Screen>
   );
 }
@@ -1309,6 +1370,12 @@ const styles = StyleSheet.create({
   // does the same for its eye slot).
   trashBtn: { width: MIN_TOUCH, height: MIN_TOUCH, alignItems: "center", justifyContent: "center", marginTop: -spacing.sm, marginEnd: -((MIN_TOUCH - TRASH_ICON) / 2) },
   cartName: { fontFamily: fonts.medium, fontSize: 14, color: colors.text, ...RTL_TEXT },
+  unitBtn: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", marginTop: 2 },
+  unitBtnText: { fontFamily: fonts.medium, fontSize: 12, color: colors.accent, textDecorationLine: "underline", fontVariant: ["tabular-nums"] },
+  unitStrike: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary, textDecorationLine: "line-through" },
+  lineTotalCol: { alignItems: "flex-end", gap: 2 },
+  discBadge: { fontFamily: fonts.medium, fontSize: 11, color: colors.successStrong, backgroundColor: colors.successLight, borderRadius: radius.md, paddingHorizontal: 6, paddingVertical: 1, overflow: "hidden" },
+  orderDiscBtn: { marginTop: spacing.md },
   cartUnit: { fontFamily: fonts.regular, fontSize: 12, color: colors.textSecondary, ...RTL_TEXT },
   qty: { flexDirection: "row", alignItems: "center", gap: 4 },
   qtyBtn: { width: MIN_TOUCH, height: MIN_TOUCH, borderRadius: radius.md, borderWidth: 1, borderColor: colors.accent, alignItems: "center", justifyContent: "center" },

@@ -68,7 +68,7 @@ async function putSchedule(
   seed: PayrollTenantSeed,
   userId: string,
   shiftStart: string,
-  args: { workDays?: number; graceMinutes?: number; enabled?: boolean } = {},
+  args: { workDays?: number; graceMinutes?: number; enabled?: boolean; shiftEnd?: string } = {},
 ): Promise<void> {
   await withTenant(seed.tenantId, (tx) =>
     tx
@@ -85,7 +85,9 @@ async function putSchedule(
       tenantId: seed.tenantId,
       userId,
       shiftStart,
-      shiftEnd: "17:00:00",
+      // Default: two hours from now, so a shift that started minutes ago is
+      // still running whatever the wall clock (the sweep skips ended shifts).
+      shiftEnd: args.shiftEnd ?? nowUtcHHMM(120),
       workDays: args.workDays ?? 127, // every day on by default for the test
       graceMinutes: args.graceMinutes ?? 0,
       enabled: args.enabled ?? true,
@@ -226,6 +228,22 @@ describe("attendance.late sweep", () => {
     await putSchedule(A, staffUserA, nowUtcHHMM(-30), { graceMinutes: 0 });
     await callLateSweep();
     expect(await countLateNotifications(A.tenantId, A.ownerId)).toBeGreaterThan(0);
+  });
+
+  it("shift already over → no late alert (field report 2026-12-19)", async () => {
+    await clearLateNotifications(A.tenantId);
+    await setTenantTimezone(A.tenantId, "UTC");
+    const start = nowUtcHHMM(-180);
+    const end = nowUtcHHMM(-5);
+    // Only meaningful when the window does not wrap midnight.
+    if (end > start) {
+      await putSchedule(A, staffUserA, start, { graceMinutes: 0, shiftEnd: end });
+      await callLateSweep();
+      expect(await countLateNotifications(A.tenantId, A.ownerId)).toBe(0);
+    }
+    // Restore the running-shift state the dedupe test below relies on.
+    await putSchedule(A, staffUserA, nowUtcHHMM(-30), { graceMinutes: 0 });
+    await callLateSweep();
   });
 
   it("second sweep same day → deduped (no second row)", async () => {
