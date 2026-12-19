@@ -16,6 +16,7 @@ import { logActivity } from "@/lib/repo/activity";
 import { validateGreenApiBaseUrl } from "@/lib/whatsapp/green-api-url";
 import { validationErrorResponse } from "@/lib/api/validation";
 import { zDecimal, zText } from "@/lib/validation/schemas";
+import { LogoImageError } from "@/lib/logo-image";
 
 // Multi-store: settings are per (tenant, branch). Reads + writes are scoped
 // to the active branch from the cookie context, so each branch shows its
@@ -188,11 +189,18 @@ export async function PATCH(req: NextRequest) {
   // receiptBlockOrder is widened to string[] by the zod schema (so it can
   // accept "custom:<id>" entries without enumerating them); the repo
   // normaliser will drop anything unknown. Cast through unknown to apologise.
-  await saveShopSettings(
-    r.ctx.tenantId,
-    r.ctx.branchId,
-    parsed.data as unknown as Parameters<typeof saveShopSettings>[2],
-  );
+  try {
+    await saveShopSettings(
+      r.ctx.tenantId,
+      r.ctx.branchId,
+      parsed.data as unknown as Parameters<typeof saveShopSettings>[2],
+    );
+  } catch (err) {
+    if (err instanceof LogoImageError) {
+      return NextResponse.json({ error: err.message, code: `LOGO_${err.code}` }, { status: 400 });
+    }
+    throw err;
+  }
   // Don't echo secrets (greenApiToken, whatsappCloudToken) into audit metadata.
   const safeChanged = Object.keys(parsed.data).filter(
     (k) => k !== "greenApiToken" && k !== "whatsappCloudToken",

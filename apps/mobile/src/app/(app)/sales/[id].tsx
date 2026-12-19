@@ -100,6 +100,10 @@ function toReceipt(inv: salesApi.Invoice): ReceiptSale {
     orderDiscountAmount: 0,
     totalPrice: inv.total,
     amountPaid: inv.paymentMethod === "deferred" ? inv.amountPaid : undefined,
+    // Reprints print the same PAYMENT row the sale-time receipt did. The
+    // cashier who rang it up is not on the invoice, so it is left off.
+    payment: inv.paymentMethod ? { method: inv.paymentMethod } : null,
+    customerName: inv.customerName ?? undefined,
   };
 }
 

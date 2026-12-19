@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Image,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -955,6 +956,17 @@ function ReceiptPreview({
 }) {
   const lang = draft.receiptLanguage;
   const tracked = lang === "en" ? p.trackedEn : null;
+  // Menlo has no Arabic: iOS falls back glyph-by-glyph and the words come
+  // apart. Arabic (and bilingual) paper uses Cairo; digits stay tabular.
+  const q =
+    lang === "en"
+      ? p
+      : {
+          body: [p.body, pAr.body],
+          small: [p.small, pAr.small],
+          bold: [p.bold, pAr.bold],
+          black: [p.black, pAr.black],
+        };
   const T = (en: string, ar: string) =>
     lang === "en" ? en : lang === "ar" ? ar : `${en} · ${ar}`;
   const shopName = (server.shopName || "STORE").toUpperCase();
@@ -963,6 +975,10 @@ function ReceiptPreview({
   // receiptDate) — not the app-locale shortDate(): its month name follows
   // the APP locale, not receiptLanguage, and reorders under p.ltr.
   const dateString = receiptDate(new Date());
+  const money = (n: number) => receiptMoney(n, lang);
+  const refCode = draft.receiptReferencePrefix
+    ? `${draft.receiptReferencePrefix}-A1B2C3D4E5`
+    : "A1B2C3D4E5";
 
   const renderBlock = (key: ReceiptBlockKey) => {
     if (isCustom(key)) {
@@ -978,7 +994,7 @@ function ReceiptPreview({
         c.align === "center" ? "center" : c.align === "left" ? physicalStart : physicalEnd;
       return (
         <View style={{ alignItems: align }}>
-          <Text style={c.text ? p.body : p.muted}>
+          <Text style={c.text ? q.body : p.muted}>
             {c.text || t("app.receiptDesigner.blockBody.customEmpty")}
           </Text>
         </View>
@@ -1026,23 +1042,23 @@ function ReceiptPreview({
         });
         return (
           <>
-            <Text style={[p.bold, tracked, alignStyle("name")]}>{shopName}</Text>
+            <Text style={[q.bold, tracked, alignStyle("name")]}>{shopName}</Text>
             {showAddr ? (
-              <Text style={[p.small, alignStyle("address")]}>{draft.receiptAddress}</Text>
+              <Text style={[q.small, alignStyle("address")]}>{draft.receiptAddress}</Text>
             ) : null}
             {draft.shopPhone ? (
               <Text style={[p.ltr, alignStyle("phone")]}>{T("TEL", "هاتف")}: {draft.shopPhone}</Text>
             ) : null}
             {showSlog ? (
-              <Text style={[p.small, alignStyle("slogan")]}>{draft.receiptSlogan}</Text>
+              <Text style={[q.small, alignStyle("slogan")]}>{draft.receiptSlogan}</Text>
             ) : null}
             {showTaxReg ? (
-              <Text style={[p.small, alignStyle("taxReg")]}>
+              <Text style={[q.small, alignStyle("taxReg")]}>
                 {T("TAX REG", "س.ت")}: {draft.receiptTaxRegistration}
               </Text>
             ) : null}
             {showTaxCard ? (
-              <Text style={[p.small, alignStyle("taxCard")]}>
+              <Text style={[q.small, alignStyle("taxCard")]}>
                 {T("TAX CARD", "ب.ض")}: {draft.receiptTaxCardNumber}
               </Text>
             ) : null}
@@ -1051,10 +1067,20 @@ function ReceiptPreview({
       }
       case "purchaseDate":
         return (
-          <View style={p.row}>
-            <Text style={p.body}>{shopName}</Text>
-            <Text style={[p.body, p.ltr]}>{dateString}</Text>
-          </View>
+          <>
+            <View style={p.row}>
+              <Text style={q.body}>{T("DATE", "التاريخ")}</Text>
+              <Text style={[q.body, p.ltr]}>{dateString}</Text>
+            </View>
+            <View style={p.row}>
+              <Text style={q.body}>{T("RECEIPT", "رقم الفاتورة")}</Text>
+              <Text style={[q.body, p.ltr]}>#{refCode}</Text>
+            </View>
+            <View style={p.row}>
+              <Text style={q.body}>{T("CASHIER", "الكاشير")}</Text>
+              <Text style={q.body}>{T("Amr", "عمرو")}</Text>
+            </View>
+          </>
         );
       case "items":
         // Two items + one line discount makes the preview feel like a real
@@ -1062,54 +1088,55 @@ function ReceiptPreview({
         // sale data.
         return (
           <>
-            <Text style={[p.black, tracked, p.center]}>{T("*** RECEIPT ***", "*** فاتورة ***")}</Text>
+            <Text style={[q.body, q.bold]}>{T("Shirt · Blue", "قميص · أزرق")}</Text>
             <View style={p.row}>
-              <Text style={p.body}>{T("SHIRT · BLUE", "قميص · أزرق")}</Text>
-              <Text style={[p.body, p.ltr]}>{receiptMoney(250)}</Text>
+              <Text style={[q.body, p.ltr]}>2 × {money(125)}</Text>
+              <Text style={[q.body, p.ltr]}>{money(250)}</Text>
             </View>
-            <Text style={[p.small, p.muted]}>x2 @ {receiptMoney(125)}</Text>
+            <Text style={[q.body, q.bold, p.itemGap]}>{T("Cap · Black", "كاب · أسود")}</Text>
             <View style={p.row}>
-              <Text style={p.body}>{T("CAP · BLACK", "كاب · أسود")}</Text>
-              <Text style={[p.body, p.ltr]}>{receiptMoney(80)}</Text>
+              <Text style={[q.body, p.ltr]}>1 × {money(80)}</Text>
+              <Text style={[q.body, p.ltr]}>{money(80)}</Text>
             </View>
-            <Text style={[p.small, p.muted]}>
-              {T("DISCOUNT", "الخصم")} (- {receiptMoney(10)})
-            </Text>
+            <View style={p.row}>
+              <Text style={q.body}>{T("DISCOUNT", "الخصم")}</Text>
+              <Text style={[q.body, p.ltr]}>- {money(10)}</Text>
+            </View>
           </>
         );
       case "totals":
         return (
           <>
             <View style={p.row}>
-              <Text style={p.body}>{T("SUBTOTAL", "المجموع")}</Text>
-              <Text style={[p.body, p.ltr]}>{receiptMoney(330)}</Text>
+              <Text style={q.body}>{T("SUBTOTAL", "المجموع")}</Text>
+              <Text style={[q.body, p.ltr]}>{money(330)}</Text>
             </View>
             <View style={p.row}>
-              <Text style={p.body}>{T("LINE DISCOUNTS", "خصومات الأصناف")}</Text>
-              <Text style={[p.body, p.ltr]}>- {receiptMoney(10)}</Text>
+              <Text style={q.body}>{T("LINE DISCOUNTS", "خصومات الأصناف")}</Text>
+              <Text style={[q.body, p.ltr]}>- {money(10)}</Text>
             </View>
             {showLoyaltyRows ? (
               <View style={p.row}>
-                <Text style={p.body}>{T("CREDIT APPLIED", "رصيد مستخدم")}</Text>
-                <Text style={[p.body, p.ltr]}>{receiptMoney(-10)}</Text>
+                <Text style={q.body}>{T("CREDIT APPLIED", "رصيد مستخدم")}</Text>
+                <Text style={[q.body, p.ltr]}>{money(-10)}</Text>
               </View>
             ) : null}
-            <View style={p.hr} />
+            <View style={p.rule} />
             <View style={p.row}>
-              <Text style={[p.body, p.black]}>{T("TOTAL AMOUNT", "الإجمالي")}</Text>
-              <Text style={[p.body, p.black, tracked, p.ltr]}>{receiptMoney(showLoyaltyRows ? 310 : 320)}</Text>
+              <Text style={[p.total, q.black]}>{T("TOTAL", "الإجمالي")}</Text>
+              <Text style={[p.total, q.black, tracked, p.ltr]}>{money(showLoyaltyRows ? 310 : 320)}</Text>
             </View>
             <View style={p.row}>
-              <Text style={[p.body, p.small]}>{T("PAID BY", "طريقة الدفع")}</Text>
-              <Text style={[p.body, p.small, p.ltr]}>{T("Cash", "نقدي")}</Text>
+              <Text style={[q.body, q.bold]}>{T("PAYMENT", "الدفع")}</Text>
+              <Text style={[q.body, q.bold]}>{T("Cash", "كاش")}</Text>
             </View>
           </>
         );
       case "loyalty":
         return showLoyaltyRows ? (
           <View style={p.row}>
-            <Text style={p.body}>{T("POINTS EARNED", "نقاط مكتسبة")}</Text>
-            <Text style={[p.body, p.ltr]}>+9</Text>
+            <Text style={q.body}>{T("POINTS EARNED", "نقاط مكتسبة")}</Text>
+            <Text style={[q.body, p.ltr]}>+9</Text>
           </View>
         ) : (
           <Text style={p.muted}>{t("app.receiptDesigner.blockBody.loyaltyDisabled")}</Text>
@@ -1117,9 +1144,6 @@ function ReceiptPreview({
       case "footer": {
         const showPol =
           draft.receiptShowReturnPolicy && draft.receiptReturnPolicy.trim();
-        const refCode = draft.receiptReferencePrefix
-          ? `${draft.receiptReferencePrefix}-A1B2C3D4E5`
-          : "A1B2C3D4E5";
         const alignStyle = (key: string) => ({
           textAlign: alignOf(draft.receiptBlockAlignments, key) as
             | "left"
@@ -1128,17 +1152,16 @@ function ReceiptPreview({
         });
         return (
           <>
-            <Text style={[p.bold, tracked, p.center]}>
-              {T("THANK YOU FOR SHOPPING!", "شكراً لتسوقكم معنا")}
-            </Text>
             {showPol ? (
-              <Text style={[p.small, alignStyle("returnPolicy")]}>{draft.receiptReturnPolicy}</Text>
+              <Text style={[q.body, q.bold, alignStyle("returnPolicy")]}>{draft.receiptReturnPolicy}</Text>
             ) : null}
             {draft.receiptFooterText ? (
-              <Text style={[p.small, alignStyle("footerText")]}>{draft.receiptFooterText}</Text>
+              <Text style={[q.body, q.bold, alignStyle("footerText")]}>{draft.receiptFooterText}</Text>
             ) : null}
-            <View style={p.hr} />
-            <Text style={[p.center, p.body, p.ltr]}>#{refCode}</Text>
+            {showPol || draft.receiptFooterText ? <View style={p.hr} /> : null}
+            <Text style={[q.body, tracked, p.center]}>
+              {T("THANK YOU FOR SHOPPING WITH US", "شكراً لتسوقكم معنا")}
+            </Text>
           </>
         );
       }
@@ -1160,7 +1183,7 @@ function ReceiptPreview({
         ) : (
           order.map((k, i) => (
             <View key={k}>
-              {i > 0 ? <View style={p.hr} /> : null}
+              {i > 0 && order[i - 1] !== "logo" ? <View style={p.hr} /> : null}
               {renderBlock(k)}
             </View>
           ))
@@ -1176,6 +1199,16 @@ function ReceiptPreview({
 // below are what carry the look, not a private palette.
 const PAPER_INK = colors.text;
 const PAPER_BG = colors.bg;
+// The paper's face (html.ts): DejaVu Sans Mono — Menlo on iOS is the same
+// design; Android's "monospace" is its sibling. Arabic falls back to the OS.
+const PAPER_MONO = Platform.select({ ios: "Menlo", default: "monospace" });
+const PAPER_MONO_BOLD = Platform.select({ ios: "Menlo-Bold", default: "monospace" });
+const pAr = StyleSheet.create({
+  body: { fontFamily: fonts.regular, fontVariant: ["tabular-nums"] },
+  small: { fontFamily: fonts.regular, fontVariant: ["tabular-nums"] },
+  bold: { fontFamily: fonts.bold, fontVariant: ["tabular-nums"] },
+  black: { fontFamily: fonts.bold },
+});
 const p = StyleSheet.create({
   paperWrap: {
     borderWidth: 1,
@@ -1196,12 +1229,14 @@ const p = StyleSheet.create({
     padding: spacing.md,
     gap: 2,
   },
-  body: { ...RTL_TEXT, fontFamily: fonts.regular, fontSize: 12, color: PAPER_INK, lineHeight: 18 },
-  small: { ...RTL_TEXT, fontFamily: fonts.regular, fontSize: 11, color: PAPER_INK, lineHeight: 16 },
-  bold: { ...RTL_TEXT, fontFamily: fonts.bold, fontSize: 13, color: PAPER_INK, lineHeight: 20 },
+  body: { ...RTL_TEXT, fontFamily: PAPER_MONO, fontSize: 11.5, color: PAPER_INK, lineHeight: 17 },
+  small: { ...RTL_TEXT, fontFamily: PAPER_MONO, fontSize: 10.5, color: PAPER_INK, lineHeight: 15 },
+  bold: { ...RTL_TEXT, fontFamily: PAPER_MONO_BOLD, fontWeight: "700", fontSize: 12, color: PAPER_INK, lineHeight: 18 },
+  total: { ...RTL_TEXT, fontSize: 15, color: PAPER_INK, lineHeight: 21 },
+  itemGap: { marginTop: 6 },
   // No letterSpacing here: tracking pulls Arabic's cursive joins apart. It is
   // applied per render (`tracked`) only when the labels are English.
-  black: { ...RTL_TEXT, fontFamily: fonts.bold },
+  black: { ...RTL_TEXT, fontFamily: PAPER_MONO_BOLD, fontWeight: "700" },
   trackedEn: { letterSpacing: 1 },
   center: { textAlign: "center", alignItems: "center", alignSelf: "stretch" },
   // Thermal-print convention, mirrors html.ts `.num { direction: ltr }`: money,
@@ -1210,7 +1245,9 @@ const p = StyleSheet.create({
   ltr: { writingDirection: "ltr", fontVariant: ["tabular-nums"] },
   muted: { fontFamily: fonts.regular, fontSize: 10, color: colors.textSecondary, textAlign: "center" },
   row: { flexDirection: "row", justifyContent: "space-between", gap: spacing.sm },
-  hr: { height: 1, backgroundColor: PAPER_INK, marginVertical: 4, opacity: 0.8 },
+  // Dashed between blocks, solid above TOTAL — as on the paper.
+  hr: { borderTopWidth: 1, borderStyle: "dashed", borderColor: PAPER_INK, marginVertical: 6 },
+  rule: { height: 1.5, backgroundColor: PAPER_INK, marginVertical: 5 },
   logoPlaceholder: { backgroundColor: colors.neutralTint, borderRadius: radius.md, marginBottom: 4 },
 });
 

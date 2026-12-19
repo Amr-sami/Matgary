@@ -18,6 +18,7 @@ import {
   acceptPickerResult,
   pickLibraryPhoto,
   uploadErrorText,
+  uploadPart,
   type PickResult,
 } from "@/lib/productPhoto";
 import { Screen } from "@/components/layout/Screen";
@@ -294,11 +295,7 @@ export default function AddProductScreen() {
   const uploadPhoto = async (file: PhotoFile) => {
     setPhoto({ ...file, status: "uploading", error: undefined });
     try {
-      const { url } = await catalog.uploadProductImage(api, {
-        uri: file.uri,
-        name: file.name,
-        type: file.type,
-      });
+      const { url } = await catalog.uploadProductImage(api, uploadPart(file));
       // The cashier may have picked again meanwhile — only the latest wins.
       setPhoto((cur) => (cur?.uri === file.uri ? { ...cur, status: "ready", url } : cur));
     } catch (err) {

@@ -4,8 +4,8 @@
 // the mobile HTML/PDF (apps/mobile/src/receipt/html.ts), the web receipt and
 // invoice receipt, the WhatsApp PDF (apps/web/lib/pdfReceipt.ts) — prints the
 // same rows from this one helper:
-//   - only for instapay, wallet and card (D13-5); cash and deferred receipts
-//     stay byte-identical to before;
+//   - for every sale (owner request 2026-12-19, superseding D13-5's
+//     digital-only rule): Cash / Visa / InstaPay / Vodafone Cash / On account;
 //   - the receiving account as an ASCII mask (06 accountMask: "***0150",
 //     "***@instapay"), at most 4 (split transfers, Q5) — thermal code pages
 //     lack "•" and "…", so anything else is dropped;
@@ -24,14 +24,17 @@ export interface ReceiptPayment {
 }
 
 export const RECEIPT_PAYMENT_LABELS = {
-  paidBy: { en: "PAID BY", ar: "طريقة الدفع" },
+  paidBy: { en: "PAYMENT", ar: "الدفع" },
+  cash: { en: "Cash", ar: "كاش" },
+  card: { en: "Visa", ar: "فيزا" },
   instapay: { en: "InstaPay", ar: "إنستاباي" },
-  wallet: { en: "Mobile wallet", ar: "محفظة موبايل" },
-  card: { en: "Card", ar: "بطاقة" },
+  wallet: { en: "Vodafone Cash", ar: "فودافون كاش" },
+  deferred: { en: "On account", ar: "آجل" },
 } as const;
 
-/** D13-5: the methods that print a row. */
-const PRINTED = new Set(["instapay", "wallet", "card"]);
+type PrintedMethod = "cash" | "card" | "instapay" | "wallet" | "deferred";
+/** The methods that print a row (every real one). */
+const PRINTED = new Set<string>(["cash", "card", "instapay", "wallet", "deferred"]);
 /** ASCII only (06 §4.3); 1..32 chars. */
 const MASK_RE = /^[A-Za-z0-9*@._ -]{1,32}$/;
 /** Split transfers carry at most 4 parts (Q5). */
@@ -55,11 +58,13 @@ export function receiptPaymentRows(
   if (!p || typeof p !== "object" || typeof p.method !== "string" || !PRINTED.has(p.method)) return [];
   const pick = (x: Pair): string =>
     lang === "ar" ? x.ar : lang === "en" ? x.en : order === "ar-en" ? `${x.ar}${joiner}${x.en}` : `${x.en}${joiner}${x.ar}`;
-  const method = pick(RECEIPT_PAYMENT_LABELS[p.method as "instapay" | "wallet" | "card"]);
+  const method = pick(RECEIPT_PAYMENT_LABELS[p.method as PrintedMethod]);
   const label = pick(RECEIPT_PAYMENT_LABELS.paidBy);
   // `p` may come straight from a request body (the WhatsApp PDF routes take
   // the invoice as z.unknown()), so every field is checked, never trusted.
-  const raw: readonly unknown[] = Array.isArray(p.accountMasks) ? p.accountMasks : [];
+  // Masks only mean something for a transfer to the shop's account.
+  const raw: readonly unknown[] =
+    p.method !== "cash" && p.method !== "deferred" && Array.isArray(p.accountMasks) ? p.accountMasks : [];
   const masks = raw
     .filter((m): m is string => typeof m === "string" && MASK_RE.test(m))
     .slice(0, RECEIPT_MAX_MASKS);

@@ -3,6 +3,7 @@ import type { PDFDocument, PDFImage } from "pdf-lib";
 import { withTenant } from "@/lib/db";
 import { shopSettings } from "@/lib/db/schema";
 import { getShopSettings } from "@/lib/repo/settings";
+import { logoForPdf } from "@/lib/logo-image";
 
 /**
  * The store's OWN uploaded logo for server-rendered PDFs (WhatsApp receipt,
@@ -36,7 +37,7 @@ export async function tenantPdfLogo(
     if (branchId) {
       const s = await getShopSettings(tenantId, branchId);
       if (s.receiptLogoSize === "hidden") return null;
-      return decodeLogoDataUri(s.receiptLogoUrl);
+      return await logoForPdf(s.receiptLogoUrl);
     }
     const [row] = await withTenant(tenantId, (tx) =>
       tx
@@ -46,7 +47,7 @@ export async function tenantPdfLogo(
         .limit(1),
     );
     if (!row || row.size === "hidden") return null;
-    return decodeLogoDataUri(row.logoPath);
+    return await logoForPdf(row.logoPath);
   } catch {
     return null;
   }

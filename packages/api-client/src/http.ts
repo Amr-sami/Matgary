@@ -66,6 +66,12 @@ export interface UploadFilePart {
   name: string;
   /** MIME type, e.g. image/jpeg. */
   type: string;
+  /**
+   * Reads the file's bytes. Required on native since Expo 57: the global
+   * fetch is expo/fetch, which rejects RN's `{uri}` descriptor ("Unsupported
+   * FormDataPart implementation") and only accepts parts with `bytes()`.
+   */
+  bytes?: () => Promise<Uint8Array>;
 }
 
 /** Refresh this long before the token actually expires. */

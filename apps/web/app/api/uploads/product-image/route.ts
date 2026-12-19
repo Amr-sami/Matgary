@@ -6,6 +6,7 @@ import {
 } from "@/lib/api/auth-helpers";
 import { saveTenantUpload, UploadValidationError } from "@/lib/uploads";
 import { saveShopSettings, sanitizeLogoDataUri } from "@/lib/repo/settings";
+import { LogoImageError, normalizeLogo } from "@/lib/logo-image";
 
 /**
  * POST /api/uploads/product-image — multipart `file` (jpg/png/webp, ≤ 3 MB;
@@ -18,8 +19,8 @@ import { saveShopSettings, sanitizeLogoDataUri } from "@/lib/repo/settings";
  * logo, but writes it as a data URI into settings.receiptLogoUrl (the historic
  * logo_path column) because receipts render as self-contained HTML/PDF on the
  * web, in WhatsApp and inside expo-print — none of which can follow an
- * authenticated or even a relative URL. That path is owner-only and capped by
- * the existing 256 KB data-URI limit.
+ * authenticated or even a relative URL. That path is owner-only; the stored
+ * logo is the small normalised WebP from lib/logo-image.ts.
  */
 /**
  * Largest multipart body we are willing to buffer: the 3 MB file cap from
@@ -76,8 +77,11 @@ export async function POST(req: NextRequest) {
   }
 }
 
-const LOGO_MAX_BYTES = 190 * 1024; // base64 of this stays under the 256 KB DTO cap
-
+/**
+ * Any JPG / PNG / WebP up to the 3 MB upload cap; the server trims, resizes
+ * (≤ 320 px) and re-encodes it as a small WebP (lib/logo-image.ts), so the
+ * owner never has to prepare the file and nothing large is stored.
+ */
 async function saveReceiptLogo(mime: string, buffer: Buffer) {
   const r = await requireTenantWithBranch();
   if (!r.ok) return r.response;
@@ -86,20 +90,34 @@ async function saveReceiptLogo(mime: string, buffer: Buffer) {
   }
   if (!["image/jpeg", "image/png", "image/webp"].includes(mime)) {
     return NextResponse.json(
-      { error: "نوع الملف غير مدعوم — استخدم JPG أو PNG أو WebP" },
+      { error: "نوع الملف غير مدعوم — استخدم JPG أو PNG أو WebP", code: "LOGO_BAD_TYPE" },
       { status: 400 },
     );
   }
-  if (buffer.byteLength > LOGO_MAX_BYTES) {
-    return NextResponse.json(
-      { error: "الشعار كبير جداً — الحد الأقصى 190 كيلوبايت" },
-      { status: 400 },
-    );
+  // Magic bytes must match the declared type before sharp ever sees it.
+  const sniffed = sanitizeLogoDataUri(`data:${mime};base64,${buffer.toString("base64")}`);
+  if (!sniffed || !matchesMagic(mime, buffer)) {
+    return NextResponse.json({ error: "الملف لا يطابق نوعه المُعلَن", code: "LOGO_NOT_AN_IMAGE" }, { status: 400 });
   }
-  const dataUri = sanitizeLogoDataUri(`data:${mime};base64,${buffer.toString("base64")}`);
-  if (!dataUri) {
-    return NextResponse.json({ error: "الملف لا يطابق نوعه المُعلَن" }, { status: 400 });
+  let logo;
+  try {
+    logo = await normalizeLogo(buffer);
+  } catch (err) {
+    if (err instanceof LogoImageError) {
+      return NextResponse.json({ error: err.message, code: `LOGO_${err.code}` }, { status: 400 });
+    }
+    throw err;
   }
-  await saveShopSettings(r.ctx.tenantId, r.ctx.branchId, { receiptLogoUrl: dataUri });
-  return NextResponse.json({ url: dataUri }, { status: 201 });
+  await saveShopSettings(r.ctx.tenantId, r.ctx.branchId, { receiptLogoUrl: logo.dataUri });
+  return NextResponse.json(
+    { url: logo.dataUri, width: logo.width, height: logo.height, bytes: logo.bytes },
+    { status: 201 },
+  );
+}
+
+function matchesMagic(mime: string, b: Buffer): boolean {
+  if (mime === "image/png") return b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (mime === "image/jpeg") return b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+  if (mime === "image/webp") return b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP";
+  return false;
 }

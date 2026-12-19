@@ -7,7 +7,6 @@
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { generateReceiptPdf, type PdfInvoiceData } from "@/lib/pdfReceipt";
 import { receiptPaymentInfo, receiptPaymentRows } from "@/lib/receipt-strings";
@@ -23,34 +22,6 @@ const base: PdfInvoiceData = {
   shopPhone: "0100",
 };
 
-/** Every decompressed content stream of the PDF, as latin1 text. */
-function pdfText(bytes: Uint8Array): string {
-  const buf = Buffer.from(bytes);
-  const s = buf.toString("latin1");
-  let out = "";
-  const re = /stream\r?\n/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(s))) {
-    const start = m.index + m[0].length;
-    const end = s.indexOf("endstream", start);
-    if (end < 0) break;
-    const chunk = buf.subarray(start, end);
-    try {
-      out += inflateSync(chunk).toString("latin1");
-    } catch {
-      out += chunk.toString("latin1");
-    }
-  }
-  return out;
-}
-
-/** pdf-lib writes WinAnsi text as <hex> strings; decode them all. */
-function shownText(bytes: Uint8Array): string {
-  return [...pdfText(bytes).matchAll(/<([0-9A-Fa-f]+)>\s*Tj/g)]
-    .map((m) => Buffer.from(m[1]!, "hex").toString("latin1"))
-    .join("\n");
-}
-
 describe("receiptPaymentInfo (13 §4.15)", () => {
   it("masks each account with 06's accountMask; empty accounts → method only", () => {
     expect(
@@ -59,23 +30,31 @@ describe("receiptPaymentInfo (13 §4.15)", () => {
     expect(receiptPaymentInfo("wallet", [])).toEqual({ method: "wallet", accountMasks: [] });
     expect(receiptPaymentInfo(null, [])).toBeUndefined();
     expect(receiptPaymentRows(receiptPaymentInfo("instapay", [{ accountLast4: "0150" }]), "ar")).toEqual([
-      { label: "طريقة الدفع", value: "إنستاباي ***0150" },
+      { label: "الدفع", value: "إنستاباي ***0150" },
     ]);
   });
 });
 
 describe("generateReceiptPdf payment row (13 §4.15)", () => {
-  it("prints PAID BY + method + mask after the total; a cash PDF prints no row", async () => {
-    const withPay = shownText(await generateReceiptPdf({ ...base, payment: { method: "instapay", accountMasks: ["***0150"] } }));
-    expect(withPay).toContain("PAID BY");
+  it("prints PAYMENT + method (+ mask for transfers) after the total, for every method", async () => {
+    const drawn = async (payment?: unknown) => {
+      const t: string[] = [];
+      await generateReceiptPdf({ ...base, ...(payment ? { payment: payment as never } : {}) }, null, t);
+      return t;
+    };
+    const withPay = await drawn({ method: "instapay", accountMasks: ["***0150"] });
+    expect(withPay).toContain("PAYMENT");
     expect(withPay).toContain("InstaPay ***0150");
-    expect(withPay.indexOf("TOTAL AMOUNT")).toBeLessThan(withPay.indexOf("PAID BY"));
-    expect(withPay).not.toMatch(/pending|awaiting|confirm/i);
+    expect(withPay.indexOf("TOTAL")).toBeLessThan(withPay.indexOf("PAYMENT"));
+    expect(withPay.join("\n")).not.toMatch(/pending|awaiting|confirm/i);
 
-    const cash = shownText(await generateReceiptPdf({ ...base, payment: { method: "cash", accountMasks: ["***0150"] } }));
-    const none = shownText(await generateReceiptPdf(base));
-    expect(cash).not.toContain("PAID BY");
-    expect(none).not.toContain("PAID BY");
+    // Owner request 2026-12-19: cash prints too (no mask); Visa / Vodafone Cash wording.
+    const cash = await drawn({ method: "cash", accountMasks: ["***0150"] });
+    expect(cash).toContain("Cash");
+    expect(cash.join("\n")).not.toContain("***0150");
+    expect(await drawn({ method: "card" })).toContain("Visa");
+    expect(await drawn({ method: "wallet" })).toContain("Vodafone Cash");
+    expect(await drawn()).not.toContain("PAYMENT");
   });
 
   it("an untrusted payment shape never throws", async () => {

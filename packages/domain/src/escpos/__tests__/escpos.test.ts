@@ -210,25 +210,28 @@ test("saleToTicket mirrors the web receipt blocks and money formatting", () => {
 
 import { receiptPaymentRows, RECEIPT_PAYMENT_LABELS } from "../../receipt/payment";
 
-test("receiptPaymentRows: cash / deferred / unknown / missing print nothing", () => {
-  for (const method of ["cash", "deferred", "initial", "", "INSTAPAY"]) {
+test("receiptPaymentRows: every method prints (cash and on-account without masks); unknown / missing print nothing", () => {
+  assert.deepEqual(receiptPaymentRows({ method: "cash", accountMasks: ["***0150"] }, "en"), [{ label: "PAYMENT", value: "Cash" }]);
+  assert.deepEqual(receiptPaymentRows({ method: "cash" }, "ar"), [{ label: "الدفع", value: "كاش" }]);
+  assert.deepEqual(receiptPaymentRows({ method: "deferred" }, "en"), [{ label: "PAYMENT", value: "On account" }]);
+  for (const method of ["initial", "", "INSTAPAY"]) {
     assert.deepEqual(receiptPaymentRows({ method, accountMasks: ["***0150"] }, "ar"), []);
   }
   assert.deepEqual(receiptPaymentRows(null, "en"), []);
   assert.deepEqual(receiptPaymentRows(undefined, "bilingual"), []);
   // Untrusted shapes (the PDF routes pass the body through): never throw.
   assert.deepEqual(receiptPaymentRows("instapay" as never, "en"), []);
-  assert.deepEqual(receiptPaymentRows({ method: "instapay", accountMasks: "***0150" as never }, "en"), [{ label: "PAID BY", value: "InstaPay" }]);
-  assert.deepEqual(receiptPaymentRows({ method: "wallet", accountMasks: [42, null, "***0150"] as never }, "en"), [{ label: "PAID BY", value: "Mobile wallet ***0150" }]);
+  assert.deepEqual(receiptPaymentRows({ method: "instapay", accountMasks: "***0150" as never }, "en"), [{ label: "PAYMENT", value: "InstaPay" }]);
+  assert.deepEqual(receiptPaymentRows({ method: "wallet", accountMasks: [42, null, "***0150"] as never }, "en"), [{ label: "PAYMENT", value: "Vodafone Cash ***0150" }]);
 });
 
 test("receiptPaymentRows: one mask → one row; none → the method alone; several → method row + one row per mask", () => {
   assert.deepEqual(receiptPaymentRows({ method: "instapay", accountMasks: ["***0150"] }, "ar"), [
-    { label: "طريقة الدفع", value: "إنستاباي ***0150" },
+    { label: "الدفع", value: "إنستاباي ***0150" },
   ]);
-  assert.deepEqual(receiptPaymentRows({ method: "card" }, "en"), [{ label: "PAID BY", value: "Card" }]);
+  assert.deepEqual(receiptPaymentRows({ method: "card" }, "en"), [{ label: "PAYMENT", value: "Visa" }]);
   assert.deepEqual(receiptPaymentRows({ method: "wallet", accountMasks: ["***1234", "***@instapay"] }, "en"), [
-    { label: "PAID BY", value: "Mobile wallet" },
+    { label: "PAYMENT", value: "Vodafone Cash" },
     { label: "", value: "***1234" },
     { label: "", value: "***@instapay" },
   ]);
@@ -236,9 +239,9 @@ test("receiptPaymentRows: one mask → one row; none → the method alone; sever
 
 test("receiptPaymentRows: non-ASCII, over-long or markup masks are dropped; at most 4 masks", () => {
   const bad = ["•••• 12", "x".repeat(40), "<b>", "ah…@instapay"];
-  assert.deepEqual(receiptPaymentRows({ method: "instapay", accountMasks: bad }, "en"), [{ label: "PAID BY", value: "InstaPay" }]);
+  assert.deepEqual(receiptPaymentRows({ method: "instapay", accountMasks: bad }, "en"), [{ label: "PAYMENT", value: "InstaPay" }]);
   assert.deepEqual(receiptPaymentRows({ method: "instapay", accountMasks: [...bad, "***0150"] }, "en"), [
-    { label: "PAID BY", value: "InstaPay ***0150" },
+    { label: "PAYMENT", value: "InstaPay ***0150" },
   ]);
   const five = ["***0001", "***0002", "***0003", "***0004", "***0005"];
   const rows = receiptPaymentRows({ method: "wallet", accountMasks: five }, "ar");
@@ -248,10 +251,10 @@ test("receiptPaymentRows: non-ASCII, over-long or markup masks are dropped; at m
 
 test("receiptPaymentRows: bilingual joiners and order", () => {
   assert.deepEqual(receiptPaymentRows({ method: "instapay", accountMasks: ["***0150"] }, "bilingual"), [
-    { label: "PAID BY · طريقة الدفع", value: "InstaPay · إنستاباي ***0150" },
+    { label: "PAYMENT · الدفع", value: "InstaPay · إنستاباي ***0150" },
   ]);
   assert.deepEqual(receiptPaymentRows({ method: "wallet" }, "bilingual", " / ", "ar-en"), [
-    { label: "طريقة الدفع / PAID BY", value: "محفظة موبايل / Mobile wallet" },
+    { label: "الدفع / PAYMENT", value: "فودافون كاش / Vodafone Cash" },
   ]);
   // 03 §B.9: never the bare loyalty word.
   assert.notEqual(RECEIPT_PAYMENT_LABELS.wallet.ar, "محفظة");
@@ -278,12 +281,14 @@ test("saleToTicket: the payment row sits after the total; no status word anywher
     assert.ok(!STATUS_WORDS.test(text), `no status word (${lang})`);
   }
   const ar = saleToTicket({ ...baseSale, payment: { method: "wallet", accountMasks: ["***9876"] } }, { shopName: "x" }, "ar");
-  assert.ok(ar.lines.some((l) => l.kind === "row" && l.start === "طريقة الدفع" && l.end === "محفظة موبايل ***9876"));
+  assert.ok(ar.lines.some((l) => l.kind === "row" && l.start === "الدفع" && l.end === "فودافون كاش ***9876"));
 });
 
-test("saleToTicket: no payment, or a cash payment → identical to the ticket without the field", () => {
+test("saleToTicket: no payment → identical to the ticket without the field; cash prints «الدفع  كاش» with no mask", () => {
   const plain = saleToTicket(baseSale, { shopName: "متجري", qrPayload: "https://x" }, "ar");
   assert.deepEqual(saleToTicket({ ...baseSale, payment: undefined }, { shopName: "متجري", qrPayload: "https://x" }, "ar"), plain);
-  assert.deepEqual(saleToTicket({ ...baseSale, payment: { method: "cash", accountMasks: ["***1"] } }, { shopName: "متجري", qrPayload: "https://x" }, "ar"), plain);
+  const cash = saleToTicket({ ...baseSale, payment: { method: "cash", accountMasks: ["***1"] } }, { shopName: "متجري", qrPayload: "https://x" }, "ar");
+  assert.ok(cash.lines.some((l) => l.kind === "row" && l.start === "الدفع" && l.end === "كاش"));
+  assert.equal(cash.lines.length, plain.lines.length + 1);
   assert.deepEqual(textReceipt(saleToTicket({ ...baseSale, payment: null }, { shopName: "a" }, "en"), { width: 58 }), textReceipt(saleToTicket(baseSale, { shopName: "a" }, "en"), { width: 58 }));
 });

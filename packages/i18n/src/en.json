@@ -7873,9 +7873,11 @@
       "addLogo": "Add logo",
       "logoUploading": "Uploading the logo…",
       "logoUploaded": "Logo updated",
-      "logoTooBig": "Logo too big — pick an image under 190 KB",
+      "logoTooBig": "Image too large — pick one under 3 MB",
+      "logoTooSmall": "Image too small — at least 64 px",
+      "logoNotImage": "That file isn't an image — try a JPG or PNG",
       "logoUploadFailed": "Couldn't upload the logo — try again",
-      "logoHint": "JPG or PNG up to 190 KB — a square image prints best on receipts"
+      "logoHint": "JPG, PNG or WebP up to 3 MB, at least 64 px. We trim the margins and shrink it for you — a white or transparent background prints cleanest"
     },
     "signup": {
       "emailTaken": "This email is already registered",

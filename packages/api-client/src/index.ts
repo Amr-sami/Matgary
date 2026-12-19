@@ -4,6 +4,7 @@ export type {
   AuthTokens,
   RequestOptions,
   TokenStore,
+  UploadFilePart,
 } from "./http";
 export { ApiError, classify, readValidationFields, VALIDATION_CODES } from "./errors";
 export type { ApiErrorKind, ValidationFieldIssue } from "./errors";

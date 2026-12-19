@@ -70,6 +70,8 @@ export interface ReceiptCartLine {
 
 export interface ReceiptCart {
   lines: ReceiptCartLine[];
+  /** Printed as CUSTOMER when set. */
+  customerName?: string;
   orderDiscountType: DiscountType;
   orderDiscountValue: number;
 }
@@ -119,8 +121,10 @@ export function toReceiptSale(
     orderDiscountAmount,
     totalPrice: result.total,
     amountPaid: result.paymentMethod === "deferred" ? extra.amountPaid ?? 0 : extra.amountPaid,
-    // instapay / wallet / card print a method row; cash / deferred print none.
+    // Every method prints a PAYMENT row (Cash / Visa / InstaPay / Vodafone Cash).
     payment: { method: result.paymentMethod, accountMasks: extra.accountMasks ?? null },
+    cashierName: useSession.getState().me?.user.name?.trim() || undefined,
+    customerName: cart.customerName?.trim() || undefined,
   };
 }
 

@@ -6,6 +6,7 @@ import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { DomainError } from "@/lib/errors";
 import { validateGreenApiBaseUrl } from "@/lib/whatsapp/green-api-url";
 import { cacheDel, cacheRemember, tenantKey } from "@/lib/cache";
+import { LogoImageError, normalizeLogoDataUri } from "@/lib/logo-image";
 
 // 5 min: settings change rarely, and saveShopSettings busts the key anyway,
 // so a stale read window only opens up after a manual edit in the DB.
@@ -124,7 +125,9 @@ export const RECEIPT_FONT_FAMILIES: readonly ReceiptFontFamily[] = [
   "tajawal",
   "lemonada",
 ];
-const LOGO_DATA_URI_MAX = 256 * 1024; // ~256 KB after base64 — comfortable for thermal logos.
+// Input cap for a logo data URI (web designer sends ≤ ~300 KB; it is
+// normalised to a ~5–25 KB WebP before it is stored).
+const LOGO_DATA_URI_MAX = 4 * 1024 * 1024;
 
 export type ReceiptLogoSize = "hidden" | "small" | "medium" | "large";
 export const RECEIPT_LOGO_SIZES: readonly ReceiptLogoSize[] = [
@@ -438,6 +441,14 @@ export async function saveShopSettings(
   branchId: string,
   patch: Partial<ShopSettingsDto>,
 ): Promise<void> {
+  // Every stored logo is the small WebP from normalizeLogo (lib/logo-image),
+  // whichever client sent it — resized outside the transaction.
+  let normalizedLogo: string | null = null;
+  if (patch.receiptLogoUrl !== undefined && patch.receiptLogoUrl) {
+    const clean = sanitizeLogoDataUri(patch.receiptLogoUrl);
+    if (!clean) throw new LogoImageError("NOT_AN_IMAGE", "الملف مش صورة صالحة");
+    normalizedLogo = await normalizeLogoDataUri(clean);
+  }
   await withTenant(tenantId, async (tx) => {
     const set: Record<string, unknown> = { updatedAt: new Date() };
     if (patch.shopName !== undefined) set.shopName = patch.shopName;
@@ -523,8 +534,8 @@ export async function saveShopSettings(
     if (patch.receiptLogoUrl !== undefined) {
       // Empty string clears the column → receipt prints no logo. Anything else has to pass the data-URI sanitiser; bad
       // values are dropped silently to avoid a 500 from a malformed paste.
-      const clean = sanitizeLogoDataUri(patch.receiptLogoUrl);
-      set.logoPath = clean.length > 0 ? clean : null;
+      // Already normalised before the transaction (see below).
+      set.logoPath = normalizedLogo;
     }
     // Custom blocks must be written FIRST so the block-order normaliser can
     // see the new IDs in the same transaction. If both fields are present,

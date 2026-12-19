@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 import * as ImagePicker from "expo-image-picker";
-import { ApiError } from "@matgary/api-client";
+import { File } from "expo-file-system";
+import { ApiError, type UploadFilePart } from "@matgary/api-client";
 import { t } from "@/i18n";
 
 /**
@@ -95,4 +96,13 @@ export async function pickLibraryPhoto(opts: {
     return { kind: "pickFailed" };
   }
   return acceptPickerResult(res, opts.maxBytes ?? MAX_PHOTO_BYTES, opts.base);
+}
+
+/**
+ * The multipart part for a picked file. expo/fetch (the global fetch since
+ * Expo 57) only sends parts it can read with `bytes()`; a bare `{uri}` makes
+ * every upload fail before it leaves the phone.
+ */
+export function uploadPart(file: { uri: string; name: string; type: string }): UploadFilePart {
+  return { uri: file.uri, name: file.name, type: file.type, bytes: () => new File(file.uri).bytes() };
 }
