@@ -605,25 +605,54 @@ export default function ReceiptSettingsScreen() {
             </Text>
           </Card>
 
-          {/* حجم الشعار */}
-          <Card title={t("app.settingsPage.receiptCard.logoSize")}>
-            <View style={styles.chips}>
-              {settings.RECEIPT_LOGO_SIZES.map((k) => (
-                <Chip
-                  key={k}
-                  label={t(`app.settingsPage.receiptLogoSize.${k}`)}
-                  active={draft.receiptLogoSize === k}
-                  onPress={() => update("receiptLogoSize", k)}
+          {/* الشعار: الشعار الحالي + إظهار/إخفاء + الحجم */}
+          <Card title={t("mobile.settings.logoCardTitle")}>
+            <View style={styles.logoRow}>
+              <View style={styles.logoThumb}>
+                {server.receiptLogoUrl ? (
+                  <Image
+                    source={{ uri: server.receiptLogoUrl }}
+                    style={styles.logoThumbImg}
+                    resizeMode="contain"
+                    accessibilityLabel={t("mobile.settings.logoCardTitle")}
+                  />
+                ) : (
+                  <Camera size={22} color={colors.textSecondary} />
+                )}
+              </View>
+              <View style={{ flex: 1 }}>
+                <ToggleRow
+                  testID="receipt-toggle-logo"
+                  label={t("mobile.settings.showLogo")}
+                  hint={
+                    server.receiptLogoUrl
+                      ? undefined
+                      : `${t("app.receiptDesigner.logoEmptyTitle")} ${t("app.receiptDesigner.logoEmptySubtitle")}`
+                  }
+                  value={draft.receiptLogoSize !== "hidden"}
+                  onValueChange={(v) => update("receiptLogoSize", v ? "small" : "hidden")}
                 />
-              ))}
+              </View>
             </View>
-            <Text style={[styles.hint, { marginTop: spacing.sm }]}>
-              {t("app.settingsPage.receiptCard.logoHint")}
-            </Text>
-            {!server.receiptLogoUrl ? (
-              <Text style={styles.hint}>
-                {t("app.receiptDesigner.logoEmptyTitle")} {t("app.receiptDesigner.logoEmptySubtitle")}
-              </Text>
+            {draft.receiptLogoSize !== "hidden" ? (
+              <>
+                <Text style={[styles.hint, { marginTop: spacing.sm }]}>
+                  {t("app.settingsPage.receiptCard.logoSize")}
+                </Text>
+                <View style={styles.chips}>
+                  {settings.RECEIPT_LOGO_SIZES.filter((k) => k !== "hidden").map((k) => (
+                    <Chip
+                      key={k}
+                      label={t(`app.settingsPage.receiptLogoSize.${k}`)}
+                      active={draft.receiptLogoSize === k}
+                      onPress={() => update("receiptLogoSize", k)}
+                    />
+                  ))}
+                </View>
+                <Text style={[styles.hint, { marginTop: spacing.sm }]}>
+                  {t("app.settingsPage.receiptCard.logoHint")}
+                </Text>
+              </>
             ) : null}
             <Text style={styles.hint}>{t("mobile.settings.logoHint")}</Text>
             <Pressable
@@ -1265,6 +1294,19 @@ const styles = StyleSheet.create({
   },
   logoBtnPressed: { opacity: 0.7 },
   logoBtnText: { ...RTL_TEXT, fontFamily: fonts.medium, fontSize: 13, color: colors.accent },
+  logoRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  logoThumb: {
+    width: 64,
+    height: 64,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.neutralTint,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  logoThumbImg: { width: 56, height: 56 },
   logoMsg: { fontFamily: fonts.regular, fontSize: 13, color: colors.success, marginTop: spacing.xs, ...RTL_TEXT },
   logoMsgError: { color: colors.danger },
   notice: {

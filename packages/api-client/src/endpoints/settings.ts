@@ -244,6 +244,15 @@ export function settingsFieldsEqual(
       }
       continue;
     }
+    // Map-valued fields (receiptBlockAlignments) are copied into the draft,
+    // so compare by value: `!==` made every untouched page look edited.
+    if (x && y && typeof x === "object" && typeof y === "object") {
+      const ox = x as Record<string, unknown>;
+      const oy = y as Record<string, unknown>;
+      const kx = Object.keys(ox);
+      if (kx.length !== Object.keys(oy).length || kx.some((k) => ox[k] !== oy[k])) return false;
+      continue;
+    }
     if (x !== y) return false;
   }
   return true;

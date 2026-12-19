@@ -7869,6 +7869,8 @@
       "retry": "إعادة المحاولة",
       "loyaltyRateMax": "الحد الأقصى {max} — قلّل القيمة قبل الحفظ.",
       "fixFieldsFirst": "صحّح الحقول المحددة قبل الحفظ",
+      "logoCardTitle": "الشعار",
+      "showLogo": "إظهار الشعار على الفاتورة",
       "changeLogo": "تغيير الشعار",
       "addLogo": "إضافة شعار",
       "logoUploading": "جارٍ رفع الشعار…",

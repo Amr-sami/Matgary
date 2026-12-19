@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { withTenant } from "@/lib/db";
 import { branches, shopSettings, tenants } from "@/lib/db/schema";
 import { DEFAULT_MESSAGE_TEMPLATE } from "@/lib/settings.defaults";
@@ -536,6 +536,12 @@ export async function saveShopSettings(
       // values are dropped silently to avoid a 500 from a malformed paste.
       // Already normalised before the transaction (see below).
       set.logoPath = normalizedLogo;
+      // A new logo on a branch whose receipts hide the logo would upload
+      // "fine" and never print. Unless this same patch picks a size, show it
+      // small (the thermal-friendly size).
+      if (normalizedLogo && patch.receiptLogoSize === undefined) {
+        set.receiptLogoSize = sql`CASE WHEN ${shopSettings.receiptLogoSize} = 'hidden' THEN 'small' ELSE ${shopSettings.receiptLogoSize} END`;
+      }
     }
     // Custom blocks must be written FIRST so the block-order normaliser can
     // see the new IDs in the same transaction. If both fields are present,

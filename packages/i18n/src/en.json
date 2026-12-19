@@ -7869,6 +7869,8 @@
       "retry": "Retry",
       "loyaltyRateMax": "Maximum is {max} — lower the value before saving.",
       "fixFieldsFirst": "Fix the highlighted fields before saving",
+      "logoCardTitle": "Logo",
+      "showLogo": "Show logo on receipt",
       "changeLogo": "Change logo",
       "addLogo": "Add logo",
       "logoUploading": "Uploading the logo…",
